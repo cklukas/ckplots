@@ -4,6 +4,8 @@
 version: 2
 on:
   branches: [main]
+  tags: [v*]
+  workflow_dispatch: true
 jobs:
   - name: build-test
     runs_on: [linux]
