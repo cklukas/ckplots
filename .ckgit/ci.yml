@@ -1,0 +1,26 @@
+# ckplots builds its libraries and runs its test suite, SVG goldens included,
+# on every push. The libraries need CMake, a C++20 compiler and the standard
+# library only; Ninja is used when the runner has it.
+version: 2
+on:
+  branches: [main]
+jobs:
+  - name: build-test
+    runs_on: [linux]
+    steps:
+      - name: configure
+        script: |
+          generator=""
+          if command -v ninja >/dev/null 2>&1; then generator="-G Ninja"; fi
+          cmake -S . -B "$TMPDIR/build" $generator -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCKPLOTS_BUILD_TESTS=ON -DCKPLOTS_WARNINGS_AS_ERRORS=ON
+      - name: build
+        script: |
+          cmake --build "$TMPDIR/build" --parallel 4
+      - name: test
+        script: |
+          ctest --test-dir "$TMPDIR/build" --output-on-failure --parallel 4
+      - name: install
+        script: |
+          cmake --install "$TMPDIR/build" --prefix "$TMPDIR/install"
+          test -f "$TMPDIR/install/lib/cmake/ckplots/ckplotsConfig.cmake"
