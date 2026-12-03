@@ -15,3 +15,7 @@
   font embedding and PNG encoding (`cplot::set_svg_font_embedder`,
   `cplot::set_svg_pixel_encoder`), and tables of any type as chart data
   (`cplot::table_traits`).
+- A chart error is thrown after its `catch` handler has finished, never from
+  inside it (`render_chart`, `heatmap`): throwing from within the handler
+  crashed the Windows C++ runtime (MSVC 19.52, clang-cl AddressSanitizer).
+- Tests: `MICROTEST_TRACE=1` names each test case before it runs; CTest sets it.

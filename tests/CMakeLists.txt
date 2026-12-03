@@ -9,5 +9,7 @@ target_include_directories(ckplots_tests PRIVATE
 target_link_libraries(ckplots_tests PRIVATE ckplots::ckplots)
 ckplots_target(ckplots_tests)
 add_test(NAME ckplots COMMAND ckplots_tests)
+# MICROTEST_TRACE names each case before it runs, so a crash (which skips the
+# summary line) still shows in --output-on-failure which case it was.
 set_tests_properties(ckplots PROPERTIES
-    ENVIRONMENT "CDIAGRAM_GOLDEN_DIR=${CMAKE_CURRENT_SOURCE_DIR}/golden")
+    ENVIRONMENT "CDIAGRAM_GOLDEN_DIR=${CMAKE_CURRENT_SOURCE_DIR}/golden;MICROTEST_TRACE=1")
