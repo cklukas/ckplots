@@ -33,4 +33,6 @@
   to does not compile with MSVC. `strtod_c` falls back to `strtod` when the
   "C" locale cannot be created, as it does on POSIX. The tests build under
   MSVC with warnings as errors.
+- CI: an optional `windows-build-test` job builds with MSVC and Ninja,
+  warnings as errors, and runs the test suite on a Windows runner.
 - Tests: `MICROTEST_TRACE=1` names each test case before it runs; CTest sets it.

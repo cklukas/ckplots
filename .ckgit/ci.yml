@@ -1,6 +1,11 @@
 # ckplots builds its libraries and runs its test suite, SVG goldens included,
 # on every push. The libraries need CMake, a C++20 compiler and the standard
 # library only; Ninja is used when the runner has it.
+#
+# The Windows job builds and tests the same with MSVC and Ninja from the
+# runner's staged toolchain (.ckgit/windows-build-test.cmake). It is optional:
+# the run's result comes from the Linux job, and when no Windows runner is
+# online the Windows job is skipped rather than keeping the run pending.
 version: 2
 on:
   branches: [main]
@@ -26,3 +31,13 @@ jobs:
         script: |
           cmake --install "$TMPDIR/build" --prefix "$TMPDIR/install"
           test -f "$TMPDIR/install/lib/cmake/ckplots/ckplotsConfig.cmake"
+  - name: windows-build-test
+    runs_on: [windows, x64]
+    optional: true
+    steps:
+      - name: configure
+        run: [cmake.exe, -DCKPLOTS_CI_STEP=configure, -P, .ckgit/windows-build-test.cmake]
+      - name: build
+        run: [cmake.exe, -DCKPLOTS_CI_STEP=build, -P, .ckgit/windows-build-test.cmake]
+      - name: test
+        run: [cmake.exe, -DCKPLOTS_CI_STEP=test, -P, .ckgit/windows-build-test.cmake]
