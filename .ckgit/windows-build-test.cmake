@@ -28,10 +28,13 @@ function(run)
 endfunction()
 
 if(CKPLOTS_CI_STEP STREQUAL "configure")
-    # Each job starts from a fresh build tree.
+    # Each job starts from a fresh build tree. The compiler checks build in
+    # Release too: their Debug default compiles with /Zi, whose PDB server
+    # the runner's sandbox does not reach (C1902).
     file(REMOVE_RECURSE "${build}")
     run("${CMAKE_COMMAND}" -S "${source}" -B "${build}" -G Ninja
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl.exe
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release
+        -DCMAKE_CXX_COMPILER=cl.exe
         -DCKPLOTS_BUILD_TESTS=ON -DCKPLOTS_WARNINGS_AS_ERRORS=ON)
 elseif(CKPLOTS_CI_STEP STREQUAL "build")
     run("${CMAKE_COMMAND}" --build "${build}" --parallel 2)
