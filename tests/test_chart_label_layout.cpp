@@ -116,7 +116,7 @@ TEST_CASE("rotated category tick bounds fit ordinary and reversed subplot cells"
     for (bool reversed : {false, true}) {
         Figure fig;
         fig.size(1200, 480).subplots(1, 2);
-        for (std::size_t panel = 0; panel < 2; ++panel) {
+        for (int panel = 0; panel < 2; ++panel) {
             auto& axes = fig.axes(0, panel);
             axes.bar(labels, {1, 2, 3, 4, 5, 6});
             axes.x_axis().reverse(reversed);

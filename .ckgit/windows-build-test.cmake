@@ -37,7 +37,8 @@ if(CKPLOTS_CI_STEP STREQUAL "configure")
         -DCMAKE_CXX_COMPILER=cl.exe
         -DCKPLOTS_BUILD_TESTS=ON -DCKPLOTS_WARNINGS_AS_ERRORS=ON)
 elseif(CKPLOTS_CI_STEP STREQUAL "build")
-    run("${CMAKE_COMMAND}" --build "${build}" --parallel 2)
+    # -k 0: report every failing file in one run, not only the first.
+    run("${CMAKE_COMMAND}" --build "${build}" --parallel 2 -- -k 0)
 elseif(CKPLOTS_CI_STEP STREQUAL "test")
     find_program(ctest_program NAMES ctest.exe HINTS "${cmake_bin}" REQUIRED)
     run("${ctest_program}" --test-dir "${build}" --output-on-failure)
