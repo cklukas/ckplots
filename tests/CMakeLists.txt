@@ -13,3 +13,12 @@ add_test(NAME ckplots COMMAND ckplots_tests)
 # summary line) still shows in --output-on-failure which case it was.
 set_tests_properties(ckplots PROPERTIES
     ENVIRONMENT "CDIAGRAM_GOLDEN_DIR=${CMAKE_CURRENT_SOURCE_DIR}/golden;MICROTEST_TRACE=1")
+
+# Input bounds run on their own with a short timeout: a lost bound turns a
+# refusal into a run of minutes, which should fail here, not stall the suite.
+add_executable(ckplots_bounds_tests bounds/test_bounds.cpp test_main.cpp)
+target_include_directories(ckplots_bounds_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ckplots_bounds_tests PRIVATE ckplots::ckplots)
+ckplots_target(ckplots_bounds_tests)
+add_test(NAME ckplots_bounds COMMAND ckplots_bounds_tests)
+set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 120 ENVIRONMENT "MICROTEST_TRACE=1")

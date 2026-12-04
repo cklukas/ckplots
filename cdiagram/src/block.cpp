@@ -67,6 +67,7 @@ Block parse_block(const std::string& token) {
     if (colon != std::string::npos) {
         std::int64_t n = 0;
         if (cworks::parse_int(t.substr(colon + 1), n) && n > 0) {
+            if (n > 1024) throw Error(cworks::validation_failed("block: span exceeds 1024 columns"));
             b.span = static_cast<int>(n);
             t = t.substr(0, colon);
         }
@@ -109,8 +110,10 @@ cplot::Scene build_block(std::string_view source, const RenderOptions& options) 
         const std::size_t number = lines[li].number;
         if (line.rfind("columns ", 0) == 0) {
             std::int64_t n = 0;
-            if (cworks::parse_int(cworks::trim(line.substr(8)), n) && n > 0)
+            if (cworks::parse_int(cworks::trim(line.substr(8)), n) && n > 0) {
+                if (n > 1024) throw Error(cworks::validation_failed("block: exceeds 1024 columns"));
                 columns = static_cast<int>(n);
+            }
             continue;
         }
         const std::string keyword = line.substr(0, line.find_first_of(" \t"));

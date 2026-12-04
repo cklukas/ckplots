@@ -8,6 +8,7 @@
 // locale) so the layout is byte-deterministic.
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,8 @@ bool parse_date(const std::string& s, double& day) {
         !cworks::parse_int(s.substr(a + 1, b - a - 1), m) ||
         !cworks::parse_int(s.substr(b + 1), d))
         return false;
+    if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31)
+        throw Error(cworks::validation_failed("gantt: date is out of range"));
     day = static_cast<double>(days_from_civil(y, m, d));
     return true;
 }
@@ -234,6 +237,8 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
         max_day = std::max(max_day, t.end);
     }
     const double span = std::max(1.0, max_day - min_day);
+    if (!std::isfinite(max_day) || !std::isfinite(min_day) || span > 3650)
+        throw Error(cworks::validation_failed("gantt: timespan exceeds 3650 days"));
 
     const Font font = theme.base_font();
     const Font title_font = theme.title_font();

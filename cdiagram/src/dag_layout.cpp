@@ -11,6 +11,8 @@
 #include <map>
 #include <numeric>
 #include <utility>
+#include "cdiagram/error.hpp"
+#include <cworks/app_error.hpp>
 
 namespace cdiagram::detail {
 
@@ -284,6 +286,8 @@ struct Arc {
 } // namespace
 
 DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
+    if (graph.nodes.size() > 1024 || graph.edges.size() > 4096 || graph.clusters.size() > 128)
+        throw Error(cworks::validation_failed("graph exceeds 1024 nodes, 4096 edges, or 128 clusters"));
     DagResult result;
     const int n = static_cast<int>(graph.nodes.size());
     if (n == 0) return result;
@@ -439,6 +443,8 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         c.push_back(a);
         for (int r = rank[static_cast<std::size_t>(a)] + 1;
              r < rank[static_cast<std::size_t>(b)]; ++r) {
+            if (lrank.size() >= 16384)
+                throw Error(cworks::validation_failed("graph exceeds 16384 routing points"));
             c.push_back(static_cast<int>(lrank.size()));
             lrank.push_back(r);
             lcluster.push_back(through);

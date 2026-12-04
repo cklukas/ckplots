@@ -82,12 +82,16 @@ cplot::Scene build_packet(std::string_view source, const RenderOptions& options)
             diagnose_unrecognized(options, "packet-beta", number, range, kKnown);
             continue;
         }
+        if (e > 65535) throw Error(cworks::validation_failed("packet: bit positions must not exceed 65535"));
         fields.push_back({static_cast<int>(s), static_cast<int>(e), label});
     }
     if (fields.empty()) throw Error(cworks::validation_failed("packet: no fields"));
 
     // Mermaid packet configuration; each key feeds the constant it names.
-    const int bits_per_row = std::max(1, static_cast<int>(matter.number("bitsPerRow").value_or(32.0)));
+    const double configured_bits = matter.number("bitsPerRow").value_or(32.0);
+    if (!(configured_bits >= 1 && configured_bits <= 1024))
+        throw Error(cworks::validation_failed("packet: bitsPerRow must be between 1 and 1024"));
+    const int bits_per_row = static_cast<int>(configured_bits);
     const bool show_bits = matter.boolean("showBits").value_or(true);
 
     const Font font = theme.base_font();
@@ -110,6 +114,7 @@ cplot::Scene build_packet(std::string_view source, const RenderOptions& options)
     int max_bit = 0;
     for (const Field& f : fields) max_bit = std::max(max_bit, f.end);
     const int rows = max_bit / bits_per_row + 1;
+    if (rows > 1024) throw Error(cworks::validation_failed("packet: exceeds 1024 rows"));
 
     Canvas canvas;
     canvas.background = sty.page;

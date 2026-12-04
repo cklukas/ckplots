@@ -18,4 +18,14 @@
 - A chart error is thrown after its `catch` handler has finished, never from
   inside it (`render_chart`, `heatmap`): throwing from within the handler
   crashed the Windows C++ runtime (MSVC 19.52, clang-cl AddressSanitizer).
+- Input bounds: a numeric range in the source is refused as invalid input
+  (ValidationFailed) before any geometry is built, instead of running for
+  minutes. Packet bit positions stop at 65535, `bitsPerRow` lies between 1
+  and 1024 (it was clamped to at least 1 before) and a packet has at most 1024
+  rows; block `columns` and spans stop at 1024; Gantt dates lie in the years
+  1 to 9999 and a chart spans at most 3650 days; the layered graph layout
+  takes at most 1024 nodes, 4096 edges, 128 clusters and 16384 routing
+  points. `packet-beta` with `0-2147483647` and a Gantt task of
+  `100000000000d` did not finish before. A separate CTest entry with a short
+  timeout (`ckplots_bounds`) covers each bound.
 - Tests: `MICROTEST_TRACE=1` names each test case before it runs; CTest sets it.
