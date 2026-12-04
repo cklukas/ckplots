@@ -28,4 +28,9 @@
   points. `packet-beta` with `0-2147483647` and a Gantt task of
   `100000000000d` did not finish before. A separate CTest entry with a short
   timeout (`ckplots_bounds`) covers each bound.
+- Windows: number parsing uses the Microsoft C runtime's `_create_locale` and
+  `_strtod_l` again; the POSIX `newlocale`/`strtod_l` path it had fallen back
+  to does not compile with MSVC. `strtod_c` falls back to `strtod` when the
+  "C" locale cannot be created, as it does on POSIX. The tests build under
+  MSVC with warnings as errors.
 - Tests: `MICROTEST_TRACE=1` names each test case before it runs; CTest sets it.

@@ -22,3 +22,11 @@ target_link_libraries(ckplots_bounds_tests PRIVATE ckplots::ckplots)
 ckplots_target(ckplots_bounds_tests)
 add_test(NAME ckplots_bounds COMMAND ckplots_bounds_tests)
 set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 120 ENVIRONMENT "MICROTEST_TRACE=1")
+
+# The tests read their settings with std::getenv, which the Microsoft C
+# runtime marks deprecated (C4996) in favour of _dupenv_s; under /WX that
+# warning would fail the build. The libraries themselves read no environment.
+if(MSVC)
+    target_compile_definitions(ckplots_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_definitions(ckplots_bounds_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()

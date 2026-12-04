@@ -27,8 +27,8 @@ namespace {
 // threads without a lock. Deliberately never freed — it lives for the whole
 // process (a single static handle, not a per-call allocation).
 #ifdef _WIN32
-_locale_t c_locale() {
-    static _locale_t loc = _create_locale(LC_ALL, "C");
+::_locale_t c_locale() {
+    static ::_locale_t loc = ::_create_locale(LC_ALL, "C");
     return loc;
 }
 #else
@@ -296,7 +296,9 @@ std::string format_c(const char* fmt, ...) {
 
 double strtod_c(const char* str, char** end) {
 #ifdef _WIN32
-    return _strtod_l(str, end, c_locale());
+    const ::_locale_t c = c_locale();
+    if (!c) return std::strtod(str, end); // _create_locale failed: ambient fallback
+    return ::_strtod_l(str, end, c);
 #else
     const ::locale_t c = c_locale();
     if (!c) return std::strtod(str, end); // newlocale failed: ambient fallback
