@@ -6,6 +6,8 @@ add_executable(ckplots_tests ${_ckplots_test_sources})
 target_include_directories(ckplots_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/cdiagram/src)
+target_compile_definitions(ckplots_tests PRIVATE
+    CKPLOTS_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
 target_link_libraries(ckplots_tests PRIVATE ckplots::ckplots)
 ckplots_target(ckplots_tests)
 add_test(NAME ckplots COMMAND ckplots_tests)
