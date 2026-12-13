@@ -1868,7 +1868,7 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
             if (i < bar_labels_.size() && !bar_labels_[i].empty()) {
                 Font font = ctx.theme.tick_font();
                 font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
-                const double text_w = font.size * static_cast<double>(bar_labels_[i].size()) * 0.58;
+                const double text_w = default_text_measurer().measure(bar_labels_[i], font).width;
                 if (text_w + 6.0 <= extent_px) {
                     const double lum = 0.2126 * fill_color.r + 0.7152 * fill_color.g + 0.0722 * fill_color.b;
                     TextItem label;
@@ -1884,6 +1884,22 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
         } else {
             out.emplace_back(std::in_place_type<RectItem>,
                              RectItem{{center + group_lo, lo, bar_width, extent_px}, style});
+            if (i < bar_labels_.size() && !bar_labels_[i].empty()) {
+                Font font = ctx.theme.tick_font();
+                font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
+                const TextMetrics tm = default_text_measurer().measure(bar_labels_[i], font);
+                if (tm.width + 6.0 <= bar_width && tm.height + 4.0 <= extent_px) {
+                    const double lum = 0.2126 * fill_color.r + 0.7152 * fill_color.g + 0.0722 * fill_color.b;
+                    TextItem label;
+                    label.pos = {center + group_lo + bar_width / 2.0, lo + extent_px / 2.0};
+                    label.text = bar_labels_[i];
+                    label.font = font;
+                    label.color = lum > 140.0 ? Color{20, 20, 20, 1.0} : Color{250, 250, 250, 1.0};
+                    label.halign = HAlign::Center;
+                    label.valign = VAlign::Middle;
+                    out.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                }
+            }
         }
     }
 }
