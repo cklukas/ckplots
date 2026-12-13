@@ -7,6 +7,7 @@
 #include <cmath>
 #include <utility>
 
+#include <ckplots/math.hpp>
 #include <cplot/text.hpp>
 
 namespace cdiagram::detail {
@@ -52,7 +53,7 @@ Point diamond_border(Point center, double w, double h, Point toward) {
 
 Point circle_border(Point center, double radius, Point toward) {
     const double dx = toward.x - center.x, dy = toward.y - center.y;
-    const double len = std::hypot(dx, dy);
+    const double len = ckplots::math::hypot(dx, dy);
     if (len < 1e-9) return center;
     return {center.x + dx / len * radius, center.y + dy / len * radius};
 }
@@ -61,7 +62,7 @@ Point stadium_border(Point center, double w, double h, Point toward) {
     if (w <= h) return box_border(center, w, h, toward);  // not a horizontal pill
     const double r = h / 2.0, a = w / 2.0 - r;
     double dx = toward.x - center.x, dy = toward.y - center.y;
-    const double len = std::hypot(dx, dy);
+    const double len = ckplots::math::hypot(dx, dy);
     if (len < 1e-9) return center;
     dx /= len;
     dy /= len;
@@ -90,7 +91,7 @@ std::vector<Point> retract_end(std::vector<Point> route, double dist) {
         const Point end = route.back();
         const Point prev = route[route.size() - 2];
         const double dx = end.x - prev.x, dy = end.y - prev.y;
-        const double len = std::hypot(dx, dy);
+        const double len = ckplots::math::hypot(dx, dy);
         if (len >= remaining) {
             const double t = remaining / len;
             route.back() = {end.x - dx * t, end.y - dy * t};
@@ -105,12 +106,12 @@ std::vector<Point> retract_end(std::vector<Point> route, double dist) {
 Point polyline_midpoint(const std::vector<Point>& points) {
     double total = 0.0;
     for (std::size_t i = 1; i < points.size(); ++i)
-        total += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        total += ckplots::math::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
     const double half = total / 2.0;
     double acc = 0.0;
     for (std::size_t i = 1; i < points.size(); ++i) {
         const double seg =
-            std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+            ckplots::math::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
         if (acc + seg >= half) {
             const double t = seg > 1e-9 ? (half - acc) / seg : 0.0;
             return {points[i - 1].x + (points[i].x - points[i - 1].x) * t,
@@ -149,7 +150,7 @@ void LabelLayout::add(const std::vector<Point>& route, std::string text, const F
     // chord direction no longer describes the line near its middle).
     double total = 0.0;
     for (std::size_t i = 1; i < route.size(); ++i)
-        total += std::hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
+        total += ckplots::math::hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
     const double half = total / 2.0;
     Point mid = route.back();
     double dx = route.back().x - route.front().x;
@@ -158,7 +159,7 @@ void LabelLayout::add(const std::vector<Point>& route, std::string text, const F
     for (std::size_t i = 1; i < route.size(); ++i) {
         const double sx = route[i].x - route[i - 1].x;
         const double sy = route[i].y - route[i - 1].y;
-        const double seg = std::hypot(sx, sy);
+        const double seg = ckplots::math::hypot(sx, sy);
         if (acc + seg >= half) {
             const double t = seg > 1e-9 ? (half - acc) / seg : 0.0;
             mid = {route[i - 1].x + sx * t, route[i - 1].y + sy * t};
@@ -170,7 +171,7 @@ void LabelLayout::add(const std::vector<Point>& route, std::string text, const F
         }
         acc += seg;
     }
-    const double len = std::hypot(dx, dy);
+    const double len = ckplots::math::hypot(dx, dy);
     if (len < 1e-9) {
         dx = 1.0;
         dy = 0.0;
@@ -340,7 +341,7 @@ double Canvas::text_block(Point top, const std::vector<std::string>& lines, Font
 void Canvas::arrow_head(Point tip, Point from, double length, double spread, Color fill) {
     double dx = tip.x - from.x;
     double dy = tip.y - from.y;
-    const double len = std::hypot(dx, dy);
+    const double len = ckplots::math::hypot(dx, dy);
     if (len < 1e-9) {
         dx = 1.0;
         dy = 0.0;

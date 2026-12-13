@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/format.hpp>
 
@@ -113,7 +114,7 @@ void validate(const TableHeatmapChart& chart) {
 double luminance(Color c) {
     const auto channel = [](std::uint8_t v) {
         const double s = v / 255.0;
-        return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+        return s <= 0.03928 ? s / 12.92 : ckplots::math::pow((s + 0.055) / 1.055, 2.4);
     };
     return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
 }

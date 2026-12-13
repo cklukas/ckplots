@@ -144,12 +144,12 @@ double Scale::forward_value(double value) const {
         // Log position is base-independent: the base factor cancels in the
         // normalized ratio, so all log kinds share one mapping (the base
         // matters only for tick placement).
-        return std::log(value > 0 ? value : lo_);
+        return ckplots::math::log(value > 0 ? value : lo_);
     case ScaleKind::Symlog: {
         const double ax = std::abs(value);
         if (ax <= linthresh_) return value / linthresh_; // linear core → [-1, 1]
         const double sign = value < 0 ? -1.0 : 1.0;
-        return sign * (1.0 + std::log10(ax / linthresh_));
+        return sign * (1.0 + ckplots::math::log10(ax / linthresh_));
     }
     case ScaleKind::Custom:
         return forward_(value);

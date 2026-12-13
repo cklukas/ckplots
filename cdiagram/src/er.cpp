@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
@@ -294,7 +295,7 @@ void draw_cardinality(Canvas& canvas, Point at, Point out_dir, const std::string
 
 Point unit(Point a, Point b) {
     const double dx = b.x - a.x, dy = b.y - a.y;
-    const double len = std::hypot(dx, dy);
+    const double len = ckplots::math::hypot(dx, dy);
     return len < 1e-9 ? Point{1.0, 0.0} : Point{dx / len, dy / len};
 }
 

@@ -12,6 +12,7 @@
 #include <numeric>
 #include <utility>
 #include "cdiagram/error.hpp"
+#include <ckplots/math.hpp>
 #include <cworks/app_error.hpp>
 
 namespace cdiagram::detail {
@@ -825,7 +826,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         // (reversed) direction.
         const Point ca = end_point(pair.first), cb = end_point(pair.second);
         const double cdx = cb.x - ca.x, cdy = cb.y - ca.y;
-        const double clen = std::hypot(cdx, cdy);
+        const double clen = ckplots::math::hypot(cdx, cdy);
         if (clen < 1e-9) continue;
         const double px = -cdy / clen, py = cdx / clen;
         for (std::size_t j = 0; j < group.size(); ++j) {

@@ -701,7 +701,7 @@ void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, 
     for (std::size_t i = 1; i < run.size(); ++i) {
         const Point a = run[i - 1];
         const Point b = run[i];
-        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        const double length = ckplots::math::hypot(b.x - a.x, b.y - a.y);
         const int steps = std::max(1, static_cast<int>(std::ceil(length / kSpacing)));
         for (int k = 0; k <= steps; ++k) {
             if (k == 0 && i > 1) continue; // shared with the previous segment
@@ -3381,7 +3381,7 @@ Kde compute_kde(const std::vector<double>& raw, double bandwidth, int samples = 
         double density = 0;
         for (double v : vals) {
             const double u = (x - v) / h;
-            density += std::exp(-0.5 * u * u);
+            density += ckplots::math::exp(-0.5 * u * u);
         }
         density *= norm;
         kde.xs[static_cast<std::size_t>(i)] = x;

@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
@@ -113,7 +114,7 @@ constexpr double kClusterTintCap = 0.18;
 double cluster_tint_total(int depth) {
     // 1-(1-a)^(depth+1) is the accumulation of depth+1 coats of alpha a.
     return std::min(kClusterTintCap,
-                    1.0 - std::pow(1.0 - kClusterTintPerLevel, depth + 1));
+                    1.0 - ckplots::math::pow(1.0 - kClusterTintPerLevel, depth + 1));
 }
 
 double cluster_tint_alpha(int depth) {
@@ -695,13 +696,13 @@ NodeBox size_node(const Node& node, const Font& font, double line_h) {
     case Shape::Circle: {
         // The text box inscribes in the circle only if the diameter spans
         // its diagonal, so size from hypot(text_w, text_h), not max(w, h).
-        const double d = std::hypot(text_w, text_h) + 2.0 * pad_x;
+        const double d = ckplots::math::hypot(text_w, text_h) + 2.0 * pad_x;
         box.size = {d, d};
         break;
     }
     case Shape::DoubleCircle: {
         // As Circle, plus room for the outer ring.
-        const double d = std::hypot(text_w, text_h) + 2.0 * pad_x + 10.0;
+        const double d = ckplots::math::hypot(text_w, text_h) + 2.0 * pad_x + 10.0;
         box.size = {d, d};
         break;
     }
@@ -976,7 +977,7 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
             canvas.arrow_head(tip, from, 10.0, 8.0, col);
             break;
         case EdgeMarker::Circle: {
-            const double len = std::hypot(tip.x - from.x, tip.y - from.y);
+            const double len = ckplots::math::hypot(tip.x - from.x, tip.y - from.y);
             const double ux = len > 1e-9 ? (tip.x - from.x) / len : 1.0;
             const double uy = len > 1e-9 ? (tip.y - from.y) / len : 0.0;
             ShapeStyle dot;
@@ -985,7 +986,7 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
             break;
         }
         case EdgeMarker::Cross: {
-            const double len = std::hypot(tip.x - from.x, tip.y - from.y);
+            const double len = ckplots::math::hypot(tip.x - from.x, tip.y - from.y);
             const double ux = len > 1e-9 ? (tip.x - from.x) / len : 1.0;
             const double uy = len > 1e-9 ? (tip.y - from.y) / len : 0.0;
             const Point c{tip.x - ux * 5.0, tip.y - uy * 5.0};
