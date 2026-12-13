@@ -836,7 +836,8 @@ private:
     bool value_labels_ = false;
 };
 
-/// Floating (range) bars: one bar per category spanning low..high.
+/// Floating (range) bars: one bar per category spanning low..high, or a
+/// row-grouped timeline when multiple intervals share a category row.
 /// Unlike regular bars there is no zero baseline.
 class RangeBarSeries : public SeriesBase<RangeBarSeries> {
 public:
@@ -847,6 +848,14 @@ public:
     RangeBarSeries& set_data(std::vector<std::string> categories,
                              std::span<const double> low, std::span<const double> high);
     RangeBarSeries& horizontal(bool value = true);
+    /// Group multiple intervals sharing the same category onto one row slot
+    /// (row-grouped timeline layout).
+    RangeBarSeries& group_rows(bool value = true);
+    /// Optional per-bar text labels drawn inside bars that are wide enough.
+    RangeBarSeries& bar_labels(std::vector<std::string> labels);
+    /// Assign distinct palette colours per bar label (in first-appearance
+    /// order) and emit matching legend entries.
+    RangeBarSeries& color_by_label(bool value = true);
 
     Extent extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
@@ -855,15 +864,25 @@ public:
     bool wants_category_x() const override { return !horizontal_; }
     bool wants_category_y() const override { return horizontal_; }
     bool is_bar_like() const override { return true; }
-    std::vector<std::string> category_names() const override { return categories_; }
+    std::vector<std::string> category_names() const override;
     bool legend_filled() const override { return true; }
+    std::vector<LegendItemInfo> legend_items(Color resolved_color,
+                                             const Theme& theme) const override;
 
     bool is_horizontal() const { return horizontal_; }
+    bool is_row_grouped() const { return group_rows_; }
+    bool is_colored_by_label() const { return color_by_label_; }
 
 private:
+    std::vector<std::string> unique_rows() const;
+    std::vector<std::string> label_order() const;
+
     std::vector<std::string> categories_;
     std::vector<double> low_, high_;
+    std::vector<std::string> bar_labels_;
     bool horizontal_ = false;
+    bool group_rows_ = false;
+    bool color_by_label_ = false;
 };
 
 /// Gantt / timeline chart: one horizontal bar per task, the first task on

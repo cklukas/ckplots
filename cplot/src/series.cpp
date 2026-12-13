@@ -1729,11 +1729,85 @@ RangeBarSeries& RangeBarSeries::horizontal(bool value) {
     return *this;
 }
 
+RangeBarSeries& RangeBarSeries::group_rows(bool value) {
+    group_rows_ = value;
+    return *this;
+}
+
+RangeBarSeries& RangeBarSeries::bar_labels(std::vector<std::string> labels) {
+    if (!labels.empty() && labels.size() != low_.size()) {
+        throw Error(cworks::validation_failed(
+            "range bar series: bar_labels must match data length (" +
+            std::to_string(labels.size()) + " vs " + std::to_string(low_.size()) + ")"));
+    }
+    bar_labels_ = std::move(labels);
+    return *this;
+}
+
+RangeBarSeries& RangeBarSeries::color_by_label(bool value) {
+    color_by_label_ = value;
+    return *this;
+}
+
+std::vector<std::string> RangeBarSeries::unique_rows() const {
+    std::vector<std::string> rows;
+    for (const std::string& c : categories_) {
+        if (std::find(rows.begin(), rows.end(), c) == rows.end()) {
+            rows.push_back(c);
+        }
+    }
+    return rows;
+}
+
+std::vector<std::string> RangeBarSeries::label_order() const {
+    std::vector<std::string> order;
+    const auto& src = bar_labels_.empty() ? categories_ : bar_labels_;
+    for (const std::string& l : src) {
+        if (!l.empty() && std::find(order.begin(), order.end(), l) == order.end()) {
+            order.push_back(l);
+        }
+    }
+    return order;
+}
+
+std::vector<std::string> RangeBarSeries::category_names() const {
+    if (!group_rows_) return categories_;
+    std::vector<std::string> rows = unique_rows();
+    if (horizontal_) {
+        std::reverse(rows.begin(), rows.end());
+    }
+    return rows;
+}
+
+std::vector<LegendItemInfo> RangeBarSeries::legend_items(Color resolved_color,
+                                                         const Theme& theme) const {
+    if (!color_by_label_) return Series::legend_items(resolved_color, theme);
+    const std::vector<std::string> order = label_order();
+    if (order.empty()) return Series::legend_items(resolved_color, theme);
+    std::vector<LegendItemInfo> items;
+    items.reserve(order.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        LegendItemInfo item;
+        item.label = order[i];
+        item.color = theme.series_color(i);
+        item.filled = true;
+        item.square = true;
+        items.push_back(std::move(item));
+    }
+    return items;
+}
+
 Extent RangeBarSeries::extent() const {
     Extent e;
+    const std::vector<std::string> rows = group_rows_ ? category_names() : std::vector<std::string>{};
     for (std::size_t i = 0; i < low_.size(); ++i) {
         if (is_missing(low_[i]) || is_missing(high_[i])) continue;
-        const double c = static_cast<double>(i) + 0.5;
+        std::size_t slot = i;
+        if (group_rows_) {
+            const auto it = std::find(rows.begin(), rows.end(), categories_[i]);
+            slot = it != rows.end() ? static_cast<std::size_t>(it - rows.begin()) : 0;
+        }
+        const double c = static_cast<double>(slot) + 0.5;
         if (horizontal_) {
             e.include(low_[i], c);
             e.include(high_[i], c);
@@ -1747,9 +1821,6 @@ Extent RangeBarSeries::extent() const {
 
 void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
                                     std::vector<SceneItem>& out) const {
-    ShapeStyle style;
-    style.fill = ctx.color;
-
     const Scale& cat_scale = horizontal_ ? ctx.y : ctx.x;
     const Scale& val_scale = horizontal_ ? ctx.x : ctx.y;
     const double band = cat_scale.band_width();
@@ -1757,6 +1828,9 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
     const double bar_width = group_width / static_cast<double>(ctx.bar_group_count);
     const double group_lo =
         -group_width / 2.0 + static_cast<double>(ctx.bar_group_index) * bar_width;
+
+    const std::vector<std::string> rows = group_rows_ ? category_names() : std::vector<std::string>{};
+    const std::vector<std::string> order = color_by_label_ ? label_order() : std::vector<std::string>{};
 
     for (std::size_t i = 0; i < low_.size(); ++i) {
         if (is_missing(low_[i]) || is_missing(high_[i])) {
@@ -1766,15 +1840,50 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
             detail::reject_unsupported_interpolate(missing_, "range bar");
             continue;
         }
-        const double center = cat_scale.map_category(i);
+        std::size_t slot = i;
+        if (group_rows_) {
+            const auto it = std::find(rows.begin(), rows.end(), categories_[i]);
+            slot = it != rows.end() ? static_cast<std::size_t>(it - rows.begin()) : 0;
+        }
+        const double center = cat_scale.map_category(slot);
         const double a = val_scale.map(low_[i]);
         const double b = val_scale.map(high_[i]);
         const double lo = std::min(a, b);
         const double extent_px = std::max(1.0, std::abs(b - a));
+
+        Color fill_color = ctx.color;
+        if (color_by_label_ && !order.empty()) {
+            const std::string& key = bar_labels_.empty() ? categories_[i] : bar_labels_[i];
+            const auto it = std::find(order.begin(), order.end(), key);
+            if (it != order.end()) {
+                fill_color = ctx.theme.series_color(static_cast<std::size_t>(it - order.begin()));
+            }
+        }
+        ShapeStyle style;
+        style.fill = fill_color;
+
         if (horizontal_) {
-            out.emplace_back(std::in_place_type<RectItem>, RectItem{{lo, center + group_lo, extent_px, bar_width}, style});
+            out.emplace_back(std::in_place_type<RectItem>,
+                             RectItem{{lo, center + group_lo, extent_px, bar_width}, style});
+            if (i < bar_labels_.size() && !bar_labels_[i].empty()) {
+                Font font = ctx.theme.tick_font();
+                font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
+                const double text_w = font.size * static_cast<double>(bar_labels_[i].size()) * 0.58;
+                if (text_w + 6.0 <= extent_px) {
+                    const double lum = 0.2126 * fill_color.r + 0.7152 * fill_color.g + 0.0722 * fill_color.b;
+                    TextItem label;
+                    label.pos = {lo + extent_px / 2.0, center + group_lo + bar_width / 2.0};
+                    label.text = bar_labels_[i];
+                    label.font = font;
+                    label.color = lum > 140.0 ? Color{20, 20, 20, 1.0} : Color{250, 250, 250, 1.0};
+                    label.halign = HAlign::Center;
+                    label.valign = VAlign::Middle;
+                    out.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                }
+            }
         } else {
-            out.emplace_back(std::in_place_type<RectItem>, RectItem{{center + group_lo, lo, bar_width, extent_px}, style});
+            out.emplace_back(std::in_place_type<RectItem>,
+                             RectItem{{center + group_lo, lo, bar_width, extent_px}, style});
         }
     }
 }
