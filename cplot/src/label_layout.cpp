@@ -98,18 +98,41 @@ Point closest_point_on_rect(Point p, const RectF& r) {
     return {std::clamp(p.x, r.x, r.x + r.w), std::clamp(p.y, r.y, r.y + r.h)};
 }
 
-std::optional<Segment> make_leader_segment(Point anchor, double clearance, const RectF& box) {
-    const Point target = closest_point_on_rect(anchor, box);
+std::optional<Segment> make_leader_segment(Point anchor, double clearance, const RectF& tight_box,
+                                           double min_gap) {
+    const Point target = closest_point_on_rect(anchor, tight_box);
     const double dx = target.x - anchor.x;
     const double dy = target.y - anchor.y;
     const double dist = ckplots::math::hypot(dx, dy);
     const double start_offset = clearance + 1.5;
-    const double end_gap = 1.0;
-    if (dist <= start_offset + end_gap + 2.0) return std::nullopt;
+    const double end_gap = 1.5;
+    if (dist <= clearance + min_gap || dist <= start_offset + end_gap + 1.5) return std::nullopt;
     const double ux = dx / dist;
     const double uy = dy / dist;
     return Segment{{anchor.x + ux * start_offset, anchor.y + uy * start_offset},
                    {target.x - ux * end_gap, target.y - uy * end_gap}};
+}
+
+bool box_or_link_hits_stroke(Point anchor, double clearance, const RectF& box,
+                             const std::vector<std::pair<Point, Point>>& stroke_segments) {
+    const Point target = closest_point_on_rect(anchor, box);
+    const double dx = target.x - anchor.x;
+    const double dy = target.y - anchor.y;
+    const double dist = ckplots::math::hypot(dx, dy);
+    const Point link_start =
+        dist > clearance + 0.5
+            ? Point{anchor.x + (dx / dist) * (clearance + 0.5),
+                    anchor.y + (dy / dist) * (clearance + 0.5)}
+            : anchor;
+    const double incident_r2 = (clearance + 1.5) * (clearance + 1.5);
+    for (const auto& d : stroke_segments) {
+        // Never place a label box on top of any data line.
+        if (segment_intersects_rect(d.first, d.second, box)) return true;
+        // Never allow a non-incident data line to separate a dot from its label.
+        if (point_to_segment_dist_sq(anchor, d.first, d.second) <= incident_r2) continue;
+        if (segments_intersect(link_start, target, d.first, d.second)) return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -209,7 +232,8 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
     std::vector<LabelPlacement> labels;
     labels.reserve(requests.size());
     for (const PointLabelRequest& request : requests) {
-        TextItem text{request.anchor, request.text, font, color, HAlign::Left, VAlign::Middle};
+        const Font req_font = request.bold ? font.with_weight(FontWeight::Bold) : font;
+        TextItem text{request.anchor, request.text, req_font, color, HAlign::Left, VAlign::Middle};
         labels.push_back(point_label(std::move(text), request.anchor, request.clearance, plot,
                                      measurer));
     }
@@ -243,9 +267,13 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
         if (!requests[i].required) order.push_back(i);
 
     std::vector<RectF> relatives;
+    std::vector<RectF> tight_relatives;
     relatives.reserve(labels.size());
-    for (const LabelPlacement& label : labels)
+    tight_relatives.reserve(labels.size());
+    for (const LabelPlacement& label : labels) {
         relatives.push_back(text_bounds(label.text, measurer, 2.0));
+        tight_relatives.push_back(text_bounds(label.text, measurer, 0.0));
+    }
 
     std::vector<RectF> kept_boxes;
     std::vector<std::size_t> kept;
@@ -254,36 +282,110 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
     std::vector<std::size_t> unplaced;
     std::size_t remaining = 4000000;
 
+    const auto leader_clear = [&](const Segment& seg, const PointLabelRequest& req) {
+        constexpr double kLeaderClearanceSq = 2.0 * 2.0;
+        const double own_incident_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
+        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
+                        [&](const std::optional<Segment>& l) {
+                            return l && segment_distance_sq(seg.a, seg.b, l->a, l->b) <
+                                            kLeaderClearanceSq;
+                        }))
+            return false;
+        if (std::any_of(kept_boxes.begin(), kept_boxes.end(), [&](const RectF& k) {
+                return segment_intersects_rect(seg.a, seg.b, inflate_rect(k, 1.5));
+            }))
+            return false;
+        if (std::any_of(markers.begin(), markers.end(), [&](const RectF& m) {
+                if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) return false;
+                return segment_intersects_rect(seg.a, seg.b, inflate_rect(m, 1.0));
+            }))
+            return false;
+        if (std::any_of(stroke_segments.begin(), stroke_segments.end(),
+                        [&](const std::pair<Point, Point>& d) {
+                            if (point_to_segment_dist_sq(req.anchor, d.first, d.second) <=
+                                own_incident_r2)
+                                return false;
+                            return segments_intersect(seg.a, seg.b, d.first, d.second);
+                        }))
+            return false;
+        return true;
+    };
+
     // Phase 1: keep every label that fits cleanly in one of its eight adjacent
-    // (Ring 0) positions without a leader line.
+    // (Ring 0) positions without touching any marker, kept label, kept leader,
+    // or data line (and without a data line separating the dot from its label).
+    // Diagonal or above/below Ring-0 placements whose visual gap is large also
+    // get a short non-crossing connector line when leader_lines is enabled.
     for (const std::size_t i : order) {
+        const PointLabelRequest& req = requests[i];
         const LabelPlacement& label = labels[i];
         const RectF& relative = relatives[i];
+        const RectF& tight_rel = tight_relatives[i];
         std::vector<Point> tries{label.text.pos};
         for (const Point p : label.positions)
             if (p.x != label.text.pos.x || p.y != label.text.pos.y) tries.push_back(p);
+        // Prefer tight left/right (connector-free) Ring-0 slots before
+        // diagonal/vertical slots when both are clear of kept obstacles.
+        std::optional<Point> best_p;
+        std::optional<RectF> best_box;
+        std::optional<Segment> best_leader;
         bool placed = false;
         for (const Point p : tries) {
             const RectF box = box_at(label, relative, p);
             if (!inside(box)) continue;
-            const std::size_t cost = markers.size() + kept_boxes.size();
+            const std::size_t cost =
+                markers.size() + kept_boxes.size() + kept_leaders.size() + stroke_segments.size();
             if (cost > remaining) {
                 remaining = 0;
                 break;
             }
             remaining -= cost;
+            const RectF tight_box = box_at(label, tight_rel, p);
+            const RectF box_pad = inflate_rect(box, 1.5);
             const bool clear =
                 std::none_of(markers.begin(), markers.end(),
                              [&](const RectF& m) { return overlaps(box, m); }) &&
                 std::none_of(kept_boxes.begin(), kept_boxes.end(),
-                             [&](const RectF& k) { return overlaps(box, k); });
+                             [&](const RectF& k) { return overlaps(box, k); }) &&
+                std::none_of(kept_leaders.begin(), kept_leaders.end(),
+                             [&](const std::optional<Segment>& l) {
+                                 return l && segment_intersects_rect(l->a, l->b, box_pad);
+                             }) &&
+                !box_or_link_hits_stroke(req.anchor, req.clearance, inflate_rect(tight_box, 0.8),
+                                         stroke_segments);
             if (!clear) continue;
-            kept_boxes.push_back(box);
+
+            std::optional<Segment> short_leader;
+            if (options.leader_lines) {
+                const Point target = closest_point_on_rect(req.anchor, tight_box);
+                const double dx = std::abs(target.x - req.anchor.x);
+                const double dy = std::abs(target.y - req.anchor.y);
+                const bool needs_connector =
+                    (dy > 1e-3 && dx > 1e-3) || (dx < 1e-3 && dy >= req.clearance + 1.5);
+                if (needs_connector) {
+                    short_leader = make_leader_segment(req.anchor, req.clearance, tight_box, 1.5);
+                    if (short_leader && !leader_clear(*short_leader, req)) continue;
+                }
+            }
+
+            if (!short_leader) {
+                best_p = p;
+                best_box = box;
+                best_leader = std::nullopt;
+                break;
+            }
+            if (!best_p) {
+                best_p = p;
+                best_box = box;
+                best_leader = short_leader;
+            }
+        }
+        if (best_p) {
+            kept_boxes.push_back(*best_box);
             kept.push_back(i);
-            kept_positions.push_back(p);
-            kept_leaders.push_back(std::nullopt);
+            kept_positions.push_back(*best_p);
+            kept_leaders.push_back(best_leader);
             placed = true;
-            break;
         }
         if (!placed) unplaced.push_back(i);
     }
@@ -293,27 +395,78 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
     const bool try_leaders = options.leader_lines && options.max_distance > 0.0;
     std::vector<double> rings;
     if (try_leaders) {
-        constexpr std::array<double, 5> kSteps{18.0, 30.0, 44.0, 60.0, 76.0};
+        constexpr std::array<double, 7> kSteps{4.0, 10.0, 18.0, 30.0, 44.0, 60.0, 76.0};
         for (double d : kSteps)
             if (d <= options.max_distance + 1e-6) rings.push_back(d);
         if (rings.empty() || rings.back() < options.max_distance - 4.0)
             rings.push_back(options.max_distance);
     }
-    static const std::array<Point, 16> kDirections{{
+    static const std::array<Point, 24> kDirections{{
         {1, 0}, {-1, 0}, {0, -1}, {0, 1},
         {1, -1}, {-1, -1}, {1, 1}, {-1, 1},
         {2, -1}, {-2, -1}, {1, -2}, {-1, -2},
         {2, 1}, {-2, 1}, {1, 2}, {-1, 2},
+        {3, -1}, {-3, -1}, {1, -3}, {-1, -3},
+        {3, 1}, {-3, 1}, {1, 3}, {-1, 3},
     }};
 
     for (const std::size_t i : unplaced) {
         const PointLabelRequest& req = requests[i];
         const LabelPlacement& label = labels[i];
         const RectF& relative = relatives[i];
+        const RectF& tight_rel = tight_relatives[i];
         bool placed = false;
 
-        if (try_leaders && remaining > 0) {
-            const double own_incident_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
+        // Before jumping to outer rings, try a slightly tighter cardinal/diagonal
+        // nudge (including left/right-shifted above/below positions) for dots
+        // wedged in a narrow gap between a data line and a neighbour.
+        if (!placed && remaining > 0) {
+            const double tight_clear = req.clearance + 1.5;
+            const double shift = std::min(tight_rel.w * 0.35, 36.0);
+            struct Nudge {
+                double dx;
+                double dy;
+                double x_shift;
+            };
+            const std::array<Nudge, 12> kNudges{{
+                {0, -1, 0.0},   {0, -1, -shift}, {0, -1, shift},
+                {0, 1, 0.0},    {0, 1, -shift},  {0, 1, shift},
+                {1, 0, 0.0},    {-1, 0, 0.0},    {1, -1, 0.0},
+                {-1, -1, 0.0},  {1, 1, 0.0},     {-1, 1, 0.0},
+            }};
+            for (const Nudge n : kNudges) {
+                const double x = req.anchor.x + n.dx * (tight_clear + tight_rel.w / 2.0) -
+                                 tight_rel.w / 2.0 + n.x_shift;
+                const double y = req.anchor.y + n.dy * (tight_clear + tight_rel.h / 2.0) -
+                                 tight_rel.h / 2.0;
+                const Point pos{label.text.pos.x + x - tight_rel.x,
+                                label.text.pos.y + y - tight_rel.y};
+                const RectF box = box_at(label, relative, pos);
+                if (!inside(box)) continue;
+                const RectF tight_box = box_at(label, tight_rel, pos);
+                const RectF box_pad = inflate_rect(box, 1.5);
+                const bool clear =
+                    std::none_of(markers.begin(), markers.end(),
+                                 [&](const RectF& m) { return overlaps(tight_box, m); }) &&
+                    std::none_of(kept_boxes.begin(), kept_boxes.end(),
+                                 [&](const RectF& k) { return overlaps(box, k); }) &&
+                    std::none_of(kept_leaders.begin(), kept_leaders.end(),
+                                 [&](const std::optional<Segment>& l) {
+                                     return l && segment_intersects_rect(l->a, l->b, box_pad);
+                                 }) &&
+                    !box_or_link_hits_stroke(req.anchor, req.clearance,
+                                             inflate_rect(tight_box, 0.8), stroke_segments);
+                if (!clear) continue;
+                kept_boxes.push_back(box);
+                kept.push_back(i);
+                kept_positions.push_back(pos);
+                kept_leaders.push_back(std::nullopt);
+                placed = true;
+                break;
+            }
+        }
+
+        if (!placed && try_leaders && remaining > 0) {
             for (const double ring_d : rings) {
                 bool found_on_ring = false;
                 double best_stroke = std::numeric_limits<double>::infinity();
@@ -326,13 +479,16 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
                     const double dlen = ckplots::math::hypot(dir_raw.x, dir_raw.y);
                     const double ux = dir_raw.x / dlen;
                     const double uy = dir_raw.y / dlen;
-                    const double tx =
-                        std::abs(ux) > 1e-9 ? (relative.w / 2.0) / std::abs(ux) : 1e9;
-                    const double ty =
-                        std::abs(uy) > 1e-9 ? (relative.h / 2.0) / std::abs(uy) : 1e9;
-                    const double half_proj = std::min(tx, ty);
-                    const double raw_cx = req.anchor.x + ux * (req.clearance + ring_d + half_proj);
-                    const double raw_cy = req.anchor.y + uy * (req.clearance + ring_d + half_proj);
+                    const double tip_x = req.anchor.x + ux * (req.clearance + ring_d);
+                    const double tip_y = req.anchor.y + uy * (req.clearance + ring_d);
+                    const double raw_bx = ux > 0.25    ? tip_x
+                                          : ux < -0.25 ? tip_x - relative.w
+                                                       : tip_x - relative.w / 2.0;
+                    const double raw_by = uy > 0.5    ? tip_y
+                                          : uy < -0.5 ? tip_y - relative.h
+                                                      : tip_y - relative.h / 2.0;
+                    const double raw_cx = raw_bx + relative.w / 2.0;
+                    const double raw_cy = raw_by + relative.h / 2.0;
                     const double min_cx = plot.x + relative.w / 2.0 + 1.0;
                     const double max_cx = plot.x + plot.w - relative.w / 2.0 - 1.0;
                     const double min_cy = plot.y + relative.h / 2.0 + 1.0;
@@ -358,22 +514,25 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
                         const RectF box = box_at(label, relative, pos);
                         if (!inside(box)) continue;
 
+                        const RectF tight_box = box_at(label, tight_rel, pos);
                         const std::optional<Segment> seg =
-                            make_leader_segment(req.anchor, req.clearance, box);
+                            make_leader_segment(req.anchor, req.clearance, tight_box, 1.5);
                         if (!seg) continue;
-                        const double seg_len = ckplots::math::hypot(seg->b.x - seg->a.x, seg->b.y - seg->a.y);
+                        const double seg_len =
+                            ckplots::math::hypot(seg->b.x - seg->a.x, seg->b.y - seg->a.y);
                         if (seg_len > options.max_distance + 12.0) continue;
 
                         const std::size_t work =
                             markers.size() * 2 + kept_boxes.size() * 2 + kept_leaders.size() * 2 +
-                            stroke_segments.size();
+                            stroke_segments.size() * 2;
                         if (work > remaining) {
                             remaining = 0;
                             break;
                         }
                         remaining -= work;
 
-                        // 1. Label box must clear all markers, kept labels, and kept leaders.
+                        // 1. Label box must clear all markers, kept labels, kept leaders,
+                        //    and data lines (and no data line may separate dot and label).
                         if (std::any_of(markers.begin(), markers.end(),
                                         [&](const RectF& m) { return overlaps(box, m); }))
                             continue;
@@ -386,37 +545,13 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
                                             return l && segment_intersects_rect(l->a, l->b, box_pad);
                                         }))
                             continue;
+                        if (box_or_link_hits_stroke(req.anchor, req.clearance,
+                                                    inflate_rect(tight_box, 0.8), stroke_segments))
+                            continue;
 
                         // 2. Leader line must never cross other leaders, other labels,
                         //    other markers, or non-incident data-line segments.
-                        constexpr double kLeaderClearanceSq = 2.0 * 2.0;
-                        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
-                                        [&](const std::optional<Segment>& l) {
-                                            return l && segment_distance_sq(seg->a, seg->b, l->a,
-                                                                            l->b) <
-                                                            kLeaderClearanceSq;
-                                        }))
-                            continue;
-                        if (std::any_of(kept_boxes.begin(), kept_boxes.end(),
-                                        [&](const RectF& k) {
-                                            return segment_intersects_rect(seg->a, seg->b,
-                                                                           inflate_rect(k, 1.5));
-                                        }))
-                            continue;
-                        if (std::any_of(markers.begin(), markers.end(), [&](const RectF& m) {
-                                if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) return false;
-                                return segment_intersects_rect(seg->a, seg->b, inflate_rect(m, 1.0));
-                            }))
-                            continue;
-                        if (std::any_of(stroke_segments.begin(), stroke_segments.end(),
-                                        [&](const std::pair<Point, Point>& d) {
-                                            if (dist_sq(req.anchor, d.first) <= own_incident_r2 ||
-                                                dist_sq(req.anchor, d.second) <= own_incident_r2)
-                                                return false;
-                                            return segments_intersect(seg->a, seg->b, d.first,
-                                                                      d.second);
-                                        }))
-                            continue;
+                        if (!leader_clear(*seg, req)) continue;
 
                         double stroke_ov = 0.0;
                         for (const RectF& sb : strokes) stroke_ov += overlap(box, sb);

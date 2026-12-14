@@ -379,6 +379,7 @@ struct LegendItemInfo {
     Marker marker = Marker::None;
     bool filled = false;
     bool square = false; ///< draw a filled square swatch (bars, areas)
+    bool bold = false;   ///< render the legend label in bold
 };
 
 /// Data extent of a series in data coordinates.
@@ -398,6 +399,7 @@ struct PointLabelRequest {
     Point anchor;          ///< the data point, in pixels
     double clearance = 0;  ///< marker extent around the anchor the text keeps off
     bool required = false; ///< drawn even where no clear position exists
+    bool bold = false;     ///< draw this point's label in bold
 };
 
 /// Everything a series needs to turn data into scene items.
@@ -430,6 +432,8 @@ struct GeomContext {
     /// Exact pixel segments of every data line drawn, so point-label leader
     /// lines never cross data lines.
     std::vector<std::pair<Point, Point>>* stroke_segments = nullptr;
+    /// True when the series requests bold labels (point labels & legend).
+    bool bold = false;
 };
 
 } // namespace detail
@@ -448,6 +452,7 @@ public:
         return stroke_width_ > 0 ? stroke_width_ : fallback;
     }
     bool is_visible() const { return visible_; }
+    bool is_bold() const { return bold_; }
     MissingPolicy missing_policy() const { return missing_; }
     bool uses_y2() const { return y2_; }
     bool uses_x2() const { return x2_; }
@@ -463,6 +468,7 @@ public:
     void set_uses_y2(bool v) { y2_ = v; }
     void set_uses_x2(bool v) { x2_ = v; }
     void set_hit_id_value(std::uint64_t id) { hit_id_ = id; }
+    void set_bold_value(bool v) { bold_ = v; }
 
     // -- internal pipeline hooks ------------------------------------------
     virtual Extent extent() const = 0;
@@ -519,6 +525,7 @@ protected:
     std::optional<Color> color_;
     double stroke_width_ = -1.0; ///< <= 0 means "use theme default"
     bool visible_ = true;
+    bool bold_ = false;
     bool y2_ = false;
     bool x2_ = false;
     std::uint64_t hit_id_ = 0;
@@ -543,6 +550,11 @@ public:
     }
     Derived& visible(bool value) {
         visible_ = value;
+        return self();
+    }
+    /// Render this series' point labels and legend entry in bold.
+    Derived& bold(bool value = true) {
+        bold_ = value;
         return self();
     }
     Derived& missing(MissingPolicy policy) {

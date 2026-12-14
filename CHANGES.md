@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.1 — 2026-12-14
+
+- Point labels now avoid data-line strokes as a hard constraint (no label sits
+  on top of a data/Pareto line, and no data line separates a dot from its
+  label).
+- Added short non-crossing grey connector lines for diagonal and above/below
+  adjacent placements, tighter horizontal-slide fallback for narrow corridors,
+  and preference for connector-free left/right slots when clear.
+- Added `bold: true` series option (`SeriesBase::bold()` and Mermaid `{bold: true}`),
+  rendering both the series' point labels and its legend entry in bold.
+
 ## 0.1.0 — 2026-12-14
 
 - First release as a library of its own: the diagram parsers and layout, the

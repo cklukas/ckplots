@@ -68,6 +68,7 @@ Braces after a series title set how it is drawn:
 | `marker` | `circle` (default), `square`, `diamond`, `triangle`, `cross`, `plus`, `none` | lines and scatter series; a scatter series needs a marker |
 | `color` | `#rgb`, `#rrggbb` or a CSS colour name | every series |
 | `step` | `post`, `pre`, `mid` | lines on a numeric x axis of a vertical chart: a staircase through the points |
+| `bold` | `true`, `false` (default `false`) | every series: renders its point labels and legend entry in bold |
 
 A step line through the points that no other point beats in both measures
 draws a Pareto front. The renderer reports an unknown option, a value that is not

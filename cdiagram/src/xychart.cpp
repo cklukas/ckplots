@@ -263,11 +263,12 @@ struct DataPoint {
     bool required = false; ///< `!"label"`: shown even where it cannot be placed clear
 };
 
-/// `{marker: diamond, color: "#d62728", step: post}` after a series title.
+/// `{marker: diamond, color: "#d62728", step: post, bold: true}` after a series title.
 struct SeriesOptions {
     std::optional<cplot::Marker> marker;
     std::optional<cplot::Color> color;
     std::optional<cplot::StepMode> step;
+    std::optional<bool> bold;
     NumberSpan step_span; ///< where `step` was written, for a refusal
 };
 
@@ -374,7 +375,7 @@ std::vector<ListItem> split_parts(const std::string& text, std::size_t from, std
 }
 
 const std::vector<std::string>& option_keys() {
-    static const std::vector<std::string> keys = {"marker", "color", "step"};
+    static const std::vector<std::string> keys = {"marker", "color", "step", "bold"};
     return keys;
 }
 
@@ -448,6 +449,10 @@ SeriesOptions series_options(const LineStarts& starts, const SourceLine& line, S
             if (!options.color)
                 refuse(starts, line, value_part.column, value_part.length,
                        "'" + value + "' is not a colour: write #rgb, #rrggbb or a CSS colour name");
+        } else if (key == "bold") {
+            if (value == "true") options.bold = true;
+            else if (value == "false") options.bold = false;
+            else refuse_choice(starts, line, value_part, "a boolean", value, {"true", "false"});
         } else {
             if (kind != SeriesKind::Line)
                 refuse(starts, line, key_part.column, key_part.length,
@@ -712,6 +717,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
                                            : panel.bar(categories, entry.values);
         bar.hit_id(id).label(label);
         if (entry.options.color) bar.color(*entry.options.color);
+        if (entry.options.bold) bar.bold(*entry.options.bold);
         // A bar's whisker runs along the value axis whichever way the bar
         // faces. Its lower half crosses the bar, so it takes the axis colour:
         // in the bar's own colour it would vanish where it matters.
@@ -724,6 +730,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
         auto& bar = panel.xbar(positions(entry.values.size(), x_axis), entry.values);
         bar.hit_id(id).label(label);
         if (entry.options.color) bar.color(*entry.options.color);
+        if (entry.options.bold) bar.bold(*entry.options.bold);
         return;
     }
 
@@ -743,6 +750,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
             series.hit_id(id).label(label);
             series.marker(marker, size);
             if (entry.options.color) series.color(*entry.options.color);
+            if (entry.options.bold) series.bold(*entry.options.bold);
             if (labelled) series.point_labels(names).required_point_labels(required);
             if (entry.error) series.y_error(entry.error->lower, entry.error->upper);
         };
@@ -751,6 +759,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
             scatter.hit_id(id).label(label);
             scatter.marker(entry.options.marker.value_or(cplot::Marker::Circle)).marker_size(4.0);
             if (entry.options.color) scatter.color(*entry.options.color);
+            if (entry.options.bold) scatter.bold(*entry.options.bold);
             if (labelled) scatter.point_labels(names).required_point_labels(required);
             if (entry.error) scatter.y_error(entry.error->lower, entry.error->upper);
         } else if (entry.options.step) {
@@ -770,6 +779,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
         cplot::StepSeries& step = panel.step(xs, entry.values, *entry.options.step);
         step.marker(marker, 3.5).hit_id(id).label(label);
         if (entry.options.color) step.color(*entry.options.color);
+        if (entry.options.bold) step.bold(*entry.options.bold);
         if (entry.error) step.y_error(entry.error->lower, entry.error->upper);
         return;
     }
@@ -780,6 +790,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
                      : panel.line(positions(entry.values.size(), x_axis), entry.values);
     line.marker(marker, 3.5).hit_id(id).label(label);
     if (entry.options.color) line.color(*entry.options.color);
+    if (entry.options.bold) line.bold(*entry.options.bold);
     // A line's values run along x once the chart is on its side.
     if (entry.error) {
         if (horizontal)

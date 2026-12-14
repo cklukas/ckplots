@@ -592,6 +592,20 @@ TEST_CASE("xychart pointLabels front matter styles or disables leader lines and 
     CHECK(bad_dist);
 }
 
+TEST_CASE("xychart bold series option renders point labels and legend entry in bold") {
+    const std::string svg = cplot::SvgRenderer().render(render(
+        "---\nconfig:\n  xyChart:\n    showLegend: true\n    legendPosition: bottom\n---\n"
+        "xychart-beta\n"
+        "  x-axis \"x\" 0 --> 10\n"
+        "  y-axis \"y\" 0 --> 10\n"
+        "  scatter \"Front\" {color: \"#7b6cff\", bold: true} [(2, 8, !\"best\")]\n"
+        "  scatter \"Other\" [(6, 4, \"plain\")]\n"));
+    CHECK(svg.find("font-weight=\"bold\" fill=\"#595959\">best</text>") != std::string::npos);
+    CHECK(svg.find("font-weight=\"bold\" fill=\"#262626\">Front</text>") != std::string::npos);
+    CHECK(svg.find("font-weight=\"bold\" fill=\"#262626\">Other</text>") == std::string::npos);
+    CHECK_THROWS_AS(render("xychart-beta\n  scatter {bold: maybe} [(1, 2)]\n"), cdiagram::Error);
+}
+
 // -- heatmap-beta ---------------------------------------------------------
 
 namespace {

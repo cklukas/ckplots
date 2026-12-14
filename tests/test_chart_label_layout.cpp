@@ -276,16 +276,18 @@ TEST_CASE("point label leader lines can be styled or disabled") {
     }
     CHECK(styled_leaders >= 1u);
 
-    // Disabling leader lines emits no leader lines and places fewer labels.
+    // Disabling leader lines emits no leader lines.
     PointLabelLayout off;
     off.leader_lines = false;
+    off.leader_color = Color::rgb(0xCC0000);
+    off.leader_width = 1.4;
     const Scene s_off = build(off);
-    const auto boxes_styled = text_boxes(s_styled);
-    const auto boxes_off = text_boxes(s_off);
-    std::size_t count_styled = 0, count_off = 0;
-    for (const std::string& name : names) {
-        if (boxes_styled.count(name)) ++count_styled;
-        if (boxes_off.count(name)) ++count_off;
+    std::size_t off_leaders = 0;
+    for (const auto& placed : collect_items(s_off.root)) {
+        if (const auto* line = std::get_if<LineItem>(placed.item);
+            line && line->style.cap == LineCap::Round &&
+            std::abs(line->style.stroke_width - 1.4) < 1e-6)
+            ++off_leaders;
     }
-    CHECK(count_styled > count_off);
+    CHECK_EQ(off_leaders, 0u);
 }

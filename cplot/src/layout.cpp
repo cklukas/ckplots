@@ -676,7 +676,8 @@ LegendMetrics measure_legend(const std::vector<LegendItemInfo>& entries, const T
     LegendMetrics m;
     const Font legend_font = theme.legend_font();
     for (const auto& e : entries) {
-        const TextMetrics tm_ = tm.measure(e.label, legend_font);
+        const Font entry_font = e.bold ? legend_font.with_weight(FontWeight::Bold) : legend_font;
+        const TextMetrics tm_ = tm.measure(e.label, entry_font);
         m.text_w = std::max(m.text_w, tm_.width);
         m.entry_h = std::max(m.entry_h, tm_.height + 6.0);
     }
@@ -1063,7 +1064,7 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
         TextItem label;
         label.pos = {sx + swatch_w + gap, cy};
         label.text = e.label;
-        label.font = legend_font;
+        label.font = e.bold ? legend_font.with_weight(FontWeight::Bold) : legend_font;
         label.color = theme.text_color;
         label.halign = HAlign::Left;
         label.valign = VAlign::Middle;
@@ -1676,6 +1677,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                                 nullptr};
         ctx.point_labels = &point_labels;
         ctx.marker_bounds = &marker_bounds;
+        ctx.bold = s->is_bold();
         if (labels_points) {
             ctx.stroke_bounds = &stroke_bounds;
             ctx.stroke_segments = &stroke_segments;

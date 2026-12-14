@@ -721,7 +721,7 @@ void request_point_label(const detail::GeomContext& ctx, Point anchor, std::stri
                          double clearance, bool required) {
     if (text.empty() || ctx.point_labels == nullptr) return;
     ctx.point_labels->push_back(
-        detail::PointLabelRequest{std::move(text), anchor, clearance, required});
+        detail::PointLabelRequest{std::move(text), anchor, clearance, required, ctx.bold});
 }
 
 /// Bubble point label: centered on the bubble (its "on-bubble identifier"
@@ -773,6 +773,7 @@ std::vector<LegendItemInfo> Series::legend_items(Color resolved_color,
     item.color = resolved_color;
     item.marker = legend_marker();
     item.filled = legend_filled();
+    item.bold = bold_;
     item.square = legend_filled() && (legend_marker() == Marker::None || is_bar_like());
     return {item};
 }
