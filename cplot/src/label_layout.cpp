@@ -283,10 +283,10 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
     std::size_t remaining = 4000000;
 
     const auto leader_clear = [&](const Segment& seg, const PointLabelRequest& req) {
-        constexpr double kLeaderClearanceSq = 2.0 * 2.0;
         const double own_incident_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
         if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
                         [&](const std::optional<Segment>& l) {
+                            constexpr double kLeaderClearanceSq = 2.0 * 2.0;
                             return l && segment_distance_sq(seg.a, seg.b, l->a, l->b) <
                                             kLeaderClearanceSq;
                         }))
