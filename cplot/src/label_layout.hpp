@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <utility>
 #include <vector>
+#include "cplot/axes.hpp"
 #include "cplot/scene.hpp"
 #include "cplot/series.hpp"
 #include "cplot/text.hpp"
@@ -35,22 +37,37 @@ void place_labels(std::vector<LabelPlacement>& labels,
                         const std::vector<LabelObstacle>& obstacles,
                         const TextMeasurer& measurer);
 
+/// Result of placing one panel's point labels: leader segments (drawn below
+/// labels) and the kept text items, each in request order.
+struct PlacedPointLabels {
+    std::vector<LineItem> leaders;
+    std::vector<TextItem> labels;
+};
+
 /// Place the point labels of one panel and decide which of them are drawn.
 ///
-/// Every label first takes its best position among eight around its point
-/// (place_labels, with all markers as obstacles). Then, required labels
-/// first and the rest in request order, each label keeps the first of its
-/// positions, best first, that lies inside `plot` and covers neither a marker
-/// nor a label already kept; an optional label with no such position is left
-/// out. A required label is always kept. `strokes` (boxes along data lines)
-/// are avoided where a label has the choice, but never cost it its place.
-/// The work is bounded: once a fixed
-/// comparison budget is spent, the optional labels not yet kept are left
-/// out, so the result is deterministic on any input.
-std::vector<TextItem> place_point_labels(const std::vector<PointLabelRequest>& requests,
-                                         const std::vector<RectF>& markers,
-                                         const std::vector<RectF>& strokes, RectF plot,
-                                         const Font& font, Color color,
-                                         const TextMeasurer& measurer);
+/// Phase 1: Every label first takes its best position among eight adjacent
+/// positions around its point (`place_labels`, with all markers as obstacles).
+/// Required labels first and optional labels in request order keep the first
+/// adjacent position that lies inside `plot` and covers neither a marker nor a
+/// label already kept.
+///
+/// Phase 2 (when `options.leader_lines` is true and `options.max_distance > 0`):
+/// Labels that did not find a clean adjacent slot search concentric outer rings
+/// up to `options.max_distance` and connect back to their dot with a leader
+/// line. A candidate is accepted only if its box is inside `plot`, overlaps no
+/// marker, label, or existing leader, and its leader segment crosses no other
+/// leader, no non-incident data-line segment (`stroke_segments`), no label, and
+/// no other marker. Required labels fall back to their best adjacent position
+/// if no clean outer slot exists; optional labels are omitted.
+PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
+                                     const std::vector<RectF>& markers,
+                                     const std::vector<RectF>& strokes,
+                                     const std::vector<std::pair<Point, Point>>& stroke_segments,
+                                     RectF plot,
+                                     const Font& font, Color color,
+                                     const PointLabelLayout& options,
+                                     Color default_leader_color,
+                                     const TextMeasurer& measurer);
 
 } // namespace cplot::detail

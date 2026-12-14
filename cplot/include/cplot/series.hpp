@@ -427,6 +427,9 @@ struct GeomContext {
     /// Small boxes along every data line drawn: point labels avoid them
     /// where they can, but a label is not left out for crossing a line.
     std::vector<RectF>* stroke_bounds = nullptr;
+    /// Exact pixel segments of every data line drawn, so point-label leader
+    /// lines never cross data lines.
+    std::vector<std::pair<Point, Point>>* stroke_segments = nullptr;
 };
 
 } // namespace detail

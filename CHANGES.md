@@ -1,13 +1,15 @@
 # Changes
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-12-14
 
 - First release as a library of its own: the diagram parsers and layout, the
   chart engine with its scene model and SVG writer, and the base they share.
 - XY chart extensions: scatter series, (x, y) point lists, point labels placed
-  clear of markers and each other (`!` keeps a label), series options
-  (marker, colour, staircase), logarithmic axes, a legend of titled series,
-  and a subtitle.
+  clear of markers and each other (`!` keeps a label), automatic farther-out
+  label placement with non-crossing leader lines (on by default in a subtle
+  theme-aware grey, configurable via `config.xyChart.pointLabels`), series
+  options (marker, colour, staircase), logarithmic axes, a legend of titled
+  series, and a subtitle.
 - `heatmap-beta`: a table of values coloured by value, with failed and empty
   cells, a prefix column, a summary column, row groups, a subtitle and a
   colour legend; YlGnBu by default.

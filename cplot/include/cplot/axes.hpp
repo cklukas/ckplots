@@ -100,6 +100,15 @@ struct Annotation {
     double dy = 0.0;
 };
 
+/// Configuration for scatter/line point-label placement and leader lines.
+struct PointLabelLayout {
+    bool leader_lines = true;          ///< allow farther-out placement with leader lines
+    std::optional<Color> leader_color; ///< nullopt = theme muted gray
+    double leader_width = 0.8;         ///< leader stroke width in px
+    DashPattern leader_dash;           ///< empty = solid
+    double max_distance = 72.0;        ///< max extra radial offset in px beyond adjacent ring
+};
+
 /// One plotting area: axes, grid, series, legend, annotations.
 class Axes {
 public:
@@ -132,6 +141,10 @@ public:
     }
     Axes& legend(LegendPosition position) {
         legend_ = position;
+        return *this;
+    }
+    Axes& point_label_options(PointLabelLayout options) {
+        point_label_options_ = std::move(options);
         return *this;
     }
 
@@ -453,6 +466,7 @@ public:
     const std::string& title_text() const { return title_; }
     const std::string& subtitle_text() const { return subtitle_; }
     LegendPosition legend_position() const { return legend_; }
+    const PointLabelLayout& point_label_options() const { return point_label_options_; }
     const std::vector<std::unique_ptr<Series>>& series_list() const { return series_; }
     const std::vector<Annotation>& annotations() const { return annotations_; }
     const std::vector<HitPoint>& hit_points() const { return hit_points_; }
@@ -468,6 +482,7 @@ private:
     Axis y2_axis_;
     Axis x2_axis_;
     LegendPosition legend_ = LegendPosition::Auto;
+    PointLabelLayout point_label_options_;
     std::vector<std::unique_ptr<Series>> series_;
     std::vector<Annotation> annotations_;
     std::vector<HitPoint> hit_points_;

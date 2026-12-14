@@ -695,12 +695,14 @@ void emit_data_marker(std::vector<SceneItem>& out, const detail::GeomContext& ct
 /// Tell the panel where a data line runs, as boxes every few pixels along
 /// it, so point labels can keep off the line where they have the choice.
 void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
-    if (ctx.stroke_bounds == nullptr) return;
+    if (ctx.stroke_bounds == nullptr && ctx.stroke_segments == nullptr) return;
     constexpr double kSpacing = 6.0;
     const double half = width / 2.0 + 1.0;
     for (std::size_t i = 1; i < run.size(); ++i) {
         const Point a = run[i - 1];
         const Point b = run[i];
+        if (ctx.stroke_segments != nullptr) ctx.stroke_segments->push_back({a, b});
+        if (ctx.stroke_bounds == nullptr) continue;
         const double length = ckplots::math::hypot(b.x - a.x, b.y - a.y);
         const int steps = std::max(1, static_cast<int>(std::ceil(length / kSpacing)));
         for (int k = 0; k <= steps; ++k) {

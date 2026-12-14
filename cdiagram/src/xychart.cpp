@@ -618,6 +618,55 @@ bool log_scale(const FrontMatter& matter, const RenderOptions& options, const ch
     return false;
 }
 
+/// config.xyChart.pointLabels.*: optional tuning for farther-out point labels
+/// and their leader lines. Defaults keep leader lines enabled in a subtle
+/// theme-aware gray so chart markdown needs no extra keys.
+cplot::PointLabelLayout point_label_options(const FrontMatter& matter,
+                                             const RenderOptions& options) {
+    cplot::PointLabelLayout out;
+    if (const std::optional<bool> enabled = matter.boolean("pointLabels.leaderLines"))
+        out.leader_lines = *enabled;
+    if (const std::optional<std::string> color = matter.text("pointLabels.leaderColor")) {
+        if (const std::optional<cplot::Color> parsed = cplot::parse_css_color(*color))
+            out.leader_color = *parsed;
+        else
+            diagnose_unsupported(options, kType, 1, "pointLabels.leaderColor",
+                                 "expects a CSS colour, got '" + *color + "'");
+    }
+    if (const std::optional<double> width = matter.number("pointLabels.leaderWidth")) {
+        if (*width > 0.0 && std::isfinite(*width))
+            out.leader_width = *width;
+        else
+            diagnose_unsupported(options, kType, 1, "pointLabels.leaderWidth",
+                                 "expects a positive number");
+    }
+    if (const std::optional<std::string> dash = matter.text("pointLabels.leaderDash")) {
+        if (*dash == "solid" || *dash == "none") {
+            out.leader_dash = {};
+        } else if (*dash == "dashed") {
+            out.leader_dash = cplot::DashPattern{{4.0, 3.0}};
+        } else if (*dash == "dotted") {
+            out.leader_dash = cplot::DashPattern{{1.5, 2.5}};
+        } else {
+            cplot::DashPattern parsed = cplot::DashPattern::parse(*dash);
+            if (!parsed.empty())
+                out.leader_dash = std::move(parsed);
+            else
+                diagnose_unsupported(options, kType, 1, "pointLabels.leaderDash",
+                                     "expects solid, dashed, dotted or an SVG dasharray, got '" +
+                                         *dash + "'");
+        }
+    }
+    if (const std::optional<double> max_dist = matter.number("pointLabels.maxDistance")) {
+        if (*max_dist > 0.0 && std::isfinite(*max_dist))
+            out.max_distance = *max_dist;
+        else
+            diagnose_unsupported(options, kType, 1, "pointLabels.maxDistance",
+                                 "expects a positive number");
+    }
+    return out;
+}
+
 /// config.xyChart.legendPosition, Auto (inside the plot) when absent.
 cplot::LegendPosition legend_position(const FrontMatter& matter, const RenderOptions& options) {
     const std::optional<std::string> written = matter.text("legendPosition");
@@ -932,11 +981,12 @@ cplot::Scene build_xychart(std::string_view source,
 
     const bool show_legend = matter.boolean("showLegend").value_or(false);
     const cplot::LegendPosition legend_at = legend_position(matter, options);
+    const cplot::PointLabelLayout label_opts = point_label_options(matter, options);
     const double width = matter.dimension("width", 760.0);
     const double height = matter.dimension("height", 460.0);
     cplot::Scene scene = render_chart(
         options, "xychart-beta", width, height,
-        [horizontal, log_x, log_y, show_legend, legend_at, title = std::move(title),
+        [horizontal, log_x, log_y, show_legend, legend_at, label_opts, title = std::move(title),
          subtitle = std::move(subtitle),
          x_axis = std::move(x_axis), y_axis = std::move(y_axis),
          categories = std::move(categories),
@@ -944,6 +994,7 @@ cplot::Scene build_xychart(std::string_view source,
             cplot::Axes& panel = figure.axes();
             panel.title(std::move(title));
             panel.subtitle(std::move(subtitle));
+            panel.point_label_options(label_opts);
             cplot::Axis& category_axis = horizontal ? panel.y_axis() : panel.x_axis();
             cplot::Axis& value_axis = horizontal ? panel.x_axis() : panel.y_axis();
             category_axis.label(x_axis.label);

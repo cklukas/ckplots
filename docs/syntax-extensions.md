@@ -43,12 +43,21 @@ categories or a horizontal chart refuses them, and bars always take one value
 per category.
 
 A point may carry a label as its third entry, `(12, 80, model-a)`, quoted when
-it contains a comma or a parenthesis. The renderer places each label beside its
-point, in one of eight positions, so that it covers no marker of any series,
-no other label and no part of the plot edge, and stays off the lines where it
-can. A label that finds no room is left out, so a crowded chart stays legible.
-Write `!` before a label that must show regardless, `(4, 77, !"best model")`;
-it is drawn at the best position found.
+it contains a comma or a parenthesis. The renderer first tries eight positions
+directly beside the point, so that the label covers no marker of any series, no
+other label and no part of the plot edge, and stays off the lines where it can.
+When all eight adjacent slots are blocked, the renderer searches farther-out
+rings and connects the label back to its point with a thin grey leader line
+that never crosses other leader lines, data lines, labels or markers; a label
+that still finds no room is left out. Write `!` before a label that must show
+regardless, `(4, 77, !"best model")`; it is drawn at the best position found.
+
+No extra keys are needed to get leader lines, as they are on by default in a
+theme-aware grey. Front matter under `config: xyChart: pointLabels:` can turn
+them off or style them: `leaderLines` (`true` or `false`), `leaderColor` (a CSS
+colour), `leaderWidth` (stroke width in px, default `0.8`), `leaderDash`
+(`solid`, `dashed`, `dotted`, or an SVG dasharray such as `"3,2"`), and
+`maxDistance` (maximum reach in px, default `72`).
 
 ## XY charts: series options
 

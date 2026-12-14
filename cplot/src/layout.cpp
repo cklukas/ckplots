@@ -1648,6 +1648,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     std::vector<detail::PointLabelRequest> point_labels;
     std::vector<RectF> marker_bounds;
     std::vector<RectF> stroke_bounds;
+    std::vector<std::pair<Point, Point>> stroke_segments;
     const bool labels_points =
         std::any_of(axes.series_list().begin(), axes.series_list().end(), [](const auto& s) {
             return s->is_visible() && s->requests_point_labels();
@@ -1675,7 +1676,10 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                                 nullptr};
         ctx.point_labels = &point_labels;
         ctx.marker_bounds = &marker_bounds;
-        if (labels_points) ctx.stroke_bounds = &stroke_bounds;
+        if (labels_points) {
+            ctx.stroke_bounds = &stroke_bounds;
+            ctx.stroke_segments = &stroke_segments;
+        }
         if (s->is_bar_like() && !stacked) ++bar_index;
 
         if (stacked) {
@@ -1743,10 +1747,16 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     for (const auto& [series, ctx] : overlays) series->build_overlay_geometry(ctx, panel.marks);
     // Point labels last among the data marks: placed once every series has
     // drawn, so each keeps clear of all markers and of the other labels.
-    for (TextItem& label :
-         detail::place_point_labels(point_labels, marker_bounds, stroke_bounds, plot,
-                                    theme.tick_font(),
-                                    theme.muted_text_color, default_text_measurer()))
+    // Leader lines (when a label moves onto an outer ring) sit below text.
+    const Color default_leader_color{theme.muted_text_color.r, theme.muted_text_color.g,
+                                     theme.muted_text_color.b, 0.65};
+    detail::PlacedPointLabels placed_labels = detail::place_point_labels(
+        point_labels, marker_bounds, stroke_bounds, stroke_segments, plot, theme.tick_font(),
+        theme.muted_text_color, axes.point_label_options(), default_leader_color,
+        default_text_measurer());
+    for (LineItem& leader : placed_labels.leaders)
+        panel.marks.emplace_back(std::in_place_type<LineItem>, std::move(leader));
+    for (TextItem& label : placed_labels.labels)
         panel.marks.emplace_back(std::in_place_type<TextItem>, std::move(label));
 
     // Line annotations sit above data marks but below axes and labels.

@@ -541,6 +541,57 @@ TEST_CASE("xychart front matter keys of the wrong shape are diagnosed, not fatal
     CHECK(legend);
 }
 
+TEST_CASE("xychart pointLabels front matter styles or disables leader lines and diagnoses bad values") {
+    const std::string crowded =
+        "xychart-beta\n"
+        "  x-axis \"x\" 0 --> 100\n"
+        "  y-axis \"y\" 0 --> 100\n"
+        "  scatter \"cluster\" [(48, 48, \"p-sw\"), (50, 48, \"p-s\"), (52, 48, \"p-se\"), "
+        "(48, 50, \"p-w\"), (50, 50, \"p-center\"), (52, 50, \"p-e\"), "
+        "(48, 52, \"p-nw\"), (50, 52, \"p-n\"), (52, 52, \"p-ne\")]\n";
+
+    auto to_svg = [](const std::string& src) { return cplot::SvgRenderer().render(render(src)); };
+
+    // Styled leader lines: dashed + custom colour appear in the SVG.
+    const std::string svg_styled = to_svg(
+        "---\nconfig:\n  xyChart:\n    pointLabels:\n"
+        "      leaderColor: \"#cc3300\"\n"
+        "      leaderWidth: 1.25\n"
+        "      leaderDash: dashed\n"
+        "      maxDistance: 80\n---\n" +
+        crowded);
+    CHECK(svg_styled.find("#CC3300") != std::string::npos);
+    CHECK(svg_styled.find("stroke-dasharray") != std::string::npos);
+
+    // Disabled: no leader lines with that custom style are drawn.
+    const std::string svg_off = to_svg(
+        "---\nconfig:\n  xyChart:\n    pointLabels:\n"
+        "      leaderLines: false\n"
+        "      leaderColor: \"#cc3300\"\n---\n" +
+        crowded);
+    CHECK(svg_off.find("#CC3300") == std::string::npos);
+
+    // Invalid values are diagnosed without failing the chart.
+    const cworks::Diagnostics d = cdiagram::check(
+        "---\nconfig:\n  xyChart:\n    pointLabels:\n"
+        "      leaderColor: not-a-color\n"
+        "      leaderWidth: -1\n"
+        "      leaderDash: zigzag\n"
+        "      maxDistance: 0\n---\n"
+        "xychart-beta\n  scatter [(1, 2)]\n");
+    bool bad_color = false, bad_width = false, bad_dash = false, bad_dist = false;
+    for (const cworks::Diagnostic& diag : d) {
+        bad_color = bad_color || diag.message.find("pointLabels.leaderColor") != std::string::npos;
+        bad_width = bad_width || diag.message.find("pointLabels.leaderWidth") != std::string::npos;
+        bad_dash = bad_dash || diag.message.find("pointLabels.leaderDash") != std::string::npos;
+        bad_dist = bad_dist || diag.message.find("pointLabels.maxDistance") != std::string::npos;
+    }
+    CHECK(bad_color);
+    CHECK(bad_width);
+    CHECK(bad_dash);
+    CHECK(bad_dist);
+}
+
 // -- heatmap-beta ---------------------------------------------------------
 
 namespace {

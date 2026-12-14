@@ -5,7 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
+#include <optional>
 #include <tuple>
+#include <ckplots/math.hpp>
 
 namespace cplot::detail {
 namespace {
@@ -19,6 +23,94 @@ struct Candidate {
     Point position;
     RectF bounds;
 };
+
+struct Segment {
+    Point a;
+    Point b;
+};
+
+double dist_sq(Point p, Point q) {
+    const double dx = p.x - q.x;
+    const double dy = p.y - q.y;
+    return dx * dx + dy * dy;
+}
+
+double point_to_segment_dist_sq(Point p, Point a, Point b) {
+    const double vx = b.x - a.x;
+    const double vy = b.y - a.y;
+    const double len2 = vx * vx + vy * vy;
+    if (len2 <= 1e-12) return dist_sq(p, a);
+    const double t = std::clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / len2, 0.0, 1.0);
+    return dist_sq(p, {a.x + t * vx, a.y + t * vy});
+}
+
+double cross2d(Point a, Point b, Point c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+bool on_segment_bbox(Point p, Point a, Point b) {
+    constexpr double kEps = 1e-9;
+    return p.x >= std::min(a.x, b.x) - kEps && p.x <= std::max(a.x, b.x) + kEps &&
+           p.y >= std::min(a.y, b.y) - kEps && p.y <= std::max(a.y, b.y) + kEps;
+}
+
+bool segments_intersect(Point a, Point b, Point c, Point d) {
+    constexpr double kEps = 1e-9;
+    const double d1 = cross2d(c, d, a);
+    const double d2 = cross2d(c, d, b);
+    const double d3 = cross2d(a, b, c);
+    const double d4 = cross2d(a, b, d);
+    if (((d1 > kEps && d2 < -kEps) || (d1 < -kEps && d2 > kEps)) &&
+        ((d3 > kEps && d4 < -kEps) || (d3 < -kEps && d4 > kEps)))
+        return true;
+    if (std::abs(d1) <= kEps && on_segment_bbox(a, c, d)) return true;
+    if (std::abs(d2) <= kEps && on_segment_bbox(b, c, d)) return true;
+    if (std::abs(d3) <= kEps && on_segment_bbox(c, a, b)) return true;
+    if (std::abs(d4) <= kEps && on_segment_bbox(d, a, b)) return true;
+    return false;
+}
+
+double segment_distance_sq(Point a, Point b, Point c, Point d) {
+    if (segments_intersect(a, b, c, d)) return 0.0;
+    return std::min({point_to_segment_dist_sq(a, c, d), point_to_segment_dist_sq(b, c, d),
+                     point_to_segment_dist_sq(c, a, b), point_to_segment_dist_sq(d, a, b)});
+}
+
+RectF inflate_rect(const RectF& r, double pad) {
+    return {r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad};
+}
+
+bool point_in_rect(Point p, const RectF& r) {
+    return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+}
+
+bool segment_intersects_rect(Point a, Point b, const RectF& r) {
+    if (point_in_rect(a, r) || point_in_rect(b, r)) return true;
+    const Point tl{r.x, r.y};
+    const Point tr{r.x + r.w, r.y};
+    const Point br{r.x + r.w, r.y + r.h};
+    const Point bl{r.x, r.y + r.h};
+    return segments_intersect(a, b, tl, tr) || segments_intersect(a, b, tr, br) ||
+           segments_intersect(a, b, br, bl) || segments_intersect(a, b, bl, tl);
+}
+
+Point closest_point_on_rect(Point p, const RectF& r) {
+    return {std::clamp(p.x, r.x, r.x + r.w), std::clamp(p.y, r.y, r.y + r.h)};
+}
+
+std::optional<Segment> make_leader_segment(Point anchor, double clearance, const RectF& box) {
+    const Point target = closest_point_on_rect(anchor, box);
+    const double dx = target.x - anchor.x;
+    const double dy = target.y - anchor.y;
+    const double dist = ckplots::math::hypot(dx, dy);
+    const double start_offset = clearance + 1.5;
+    const double end_gap = 1.0;
+    if (dist <= start_offset + end_gap + 2.0) return std::nullopt;
+    const double ux = dx / dist;
+    const double uy = dy / dist;
+    return Segment{{anchor.x + ux * start_offset, anchor.y + uy * start_offset},
+                   {target.x - ux * end_gap, target.y - uy * end_gap}};
+}
 
 } // namespace
 
@@ -104,11 +196,15 @@ void place_labels(std::vector<LabelPlacement>& labels,
         labels[i].text.pos = candidates[i][chosen[i]].position;
 }
 
-std::vector<TextItem> place_point_labels(const std::vector<PointLabelRequest>& requests,
-                                         const std::vector<RectF>& markers,
-                                         const std::vector<RectF>& strokes, RectF plot,
-                                         const Font& font, Color color,
-                                         const TextMeasurer& measurer) {
+PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
+                                     const std::vector<RectF>& markers,
+                                     const std::vector<RectF>& strokes,
+                                     const std::vector<std::pair<Point, Point>>& stroke_segments,
+                                     RectF plot,
+                                     const Font& font, Color color,
+                                     const PointLabelLayout& options,
+                                     Color default_leader_color,
+                                     const TextMeasurer& measurer) {
     if (requests.empty()) return {};
     std::vector<LabelPlacement> labels;
     labels.reserve(requests.size());
@@ -146,22 +242,27 @@ std::vector<TextItem> place_point_labels(const std::vector<PointLabelRequest>& r
     for (std::size_t i = 0; i < requests.size(); ++i)
         if (!requests[i].required) order.push_back(i);
 
+    std::vector<RectF> relatives;
+    relatives.reserve(labels.size());
+    for (const LabelPlacement& label : labels)
+        relatives.push_back(text_bounds(label.text, measurer, 2.0));
+
     std::vector<RectF> kept_boxes;
     std::vector<std::size_t> kept;
     std::vector<Point> kept_positions;
+    std::vector<std::optional<Segment>> kept_leaders;
+    std::vector<std::size_t> unplaced;
     std::size_t remaining = 4000000;
+
+    // Phase 1: keep every label that fits cleanly in one of its eight adjacent
+    // (Ring 0) positions without a leader line.
     for (const std::size_t i : order) {
-        LabelPlacement& label = labels[i];
-        const RectF relative = text_bounds(label.text, measurer, 2.0);
-        if (requests[i].required) {
-            kept_boxes.push_back(box_at(label, relative, label.text.pos));
-            kept.push_back(i);
-            kept_positions.push_back(label.text.pos);
-            continue;
-        }
+        const LabelPlacement& label = labels[i];
+        const RectF& relative = relatives[i];
         std::vector<Point> tries{label.text.pos};
         for (const Point p : label.positions)
             if (p.x != label.text.pos.x || p.y != label.text.pos.y) tries.push_back(p);
+        bool placed = false;
         for (const Point p : tries) {
             const RectF box = box_at(label, relative, p);
             if (!inside(box)) continue;
@@ -180,7 +281,175 @@ std::vector<TextItem> place_point_labels(const std::vector<PointLabelRequest>& r
             kept_boxes.push_back(box);
             kept.push_back(i);
             kept_positions.push_back(p);
+            kept_leaders.push_back(std::nullopt);
+            placed = true;
             break;
+        }
+        if (!placed) unplaced.push_back(i);
+    }
+
+    // Phase 2: for labels that had no clean adjacent slot, search concentric
+    // outer rings and connect to the dot with a non-crossing leader line.
+    const bool try_leaders = options.leader_lines && options.max_distance > 0.0;
+    std::vector<double> rings;
+    if (try_leaders) {
+        constexpr std::array<double, 5> kSteps{18.0, 30.0, 44.0, 60.0, 76.0};
+        for (double d : kSteps)
+            if (d <= options.max_distance + 1e-6) rings.push_back(d);
+        if (rings.empty() || rings.back() < options.max_distance - 4.0)
+            rings.push_back(options.max_distance);
+    }
+    static const std::array<Point, 16> kDirections{{
+        {1, 0}, {-1, 0}, {0, -1}, {0, 1},
+        {1, -1}, {-1, -1}, {1, 1}, {-1, 1},
+        {2, -1}, {-2, -1}, {1, -2}, {-1, -2},
+        {2, 1}, {-2, 1}, {1, 2}, {-1, 2},
+    }};
+
+    for (const std::size_t i : unplaced) {
+        const PointLabelRequest& req = requests[i];
+        const LabelPlacement& label = labels[i];
+        const RectF& relative = relatives[i];
+        bool placed = false;
+
+        if (try_leaders && remaining > 0) {
+            const double own_incident_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
+            for (const double ring_d : rings) {
+                bool found_on_ring = false;
+                double best_stroke = std::numeric_limits<double>::infinity();
+                double best_len = std::numeric_limits<double>::infinity();
+                Point best_pos{};
+                RectF best_box{};
+                Segment best_leader{};
+
+                for (const Point dir_raw : kDirections) {
+                    const double dlen = ckplots::math::hypot(dir_raw.x, dir_raw.y);
+                    const double ux = dir_raw.x / dlen;
+                    const double uy = dir_raw.y / dlen;
+                    const double tx =
+                        std::abs(ux) > 1e-9 ? (relative.w / 2.0) / std::abs(ux) : 1e9;
+                    const double ty =
+                        std::abs(uy) > 1e-9 ? (relative.h / 2.0) / std::abs(uy) : 1e9;
+                    const double half_proj = std::min(tx, ty);
+                    const double raw_cx = req.anchor.x + ux * (req.clearance + ring_d + half_proj);
+                    const double raw_cy = req.anchor.y + uy * (req.clearance + ring_d + half_proj);
+                    const double min_cx = plot.x + relative.w / 2.0 + 1.0;
+                    const double max_cx = plot.x + plot.w - relative.w / 2.0 - 1.0;
+                    const double min_cy = plot.y + relative.h / 2.0 + 1.0;
+                    const double max_cy = plot.y + plot.h - relative.h / 2.0 - 1.0;
+                    if (min_cx > max_cx || min_cy > max_cy) continue;
+
+                    // Test the natural ray position first, then a plot-clamped
+                    // shift (helps dots close to the right/top plot border).
+                    std::array<Point, 2> centers{{{raw_cx, raw_cy},
+                                                  {std::clamp(raw_cx, min_cx, max_cx),
+                                                   std::clamp(raw_cy, min_cy, max_cy)}}};
+                    const std::size_t n_centers =
+                        (std::abs(centers[0].x - centers[1].x) < 0.5 &&
+                         std::abs(centers[0].y - centers[1].y) < 0.5)
+                            ? 1
+                            : 2;
+
+                    for (std::size_t ci = 0; ci < n_centers; ++ci) {
+                        const double bx = centers[ci].x - relative.w / 2.0;
+                        const double by = centers[ci].y - relative.h / 2.0;
+                        const Point pos{label.text.pos.x + bx - relative.x,
+                                        label.text.pos.y + by - relative.y};
+                        const RectF box = box_at(label, relative, pos);
+                        if (!inside(box)) continue;
+
+                        const std::optional<Segment> seg =
+                            make_leader_segment(req.anchor, req.clearance, box);
+                        if (!seg) continue;
+                        const double seg_len = ckplots::math::hypot(seg->b.x - seg->a.x, seg->b.y - seg->a.y);
+                        if (seg_len > options.max_distance + 12.0) continue;
+
+                        const std::size_t work =
+                            markers.size() * 2 + kept_boxes.size() * 2 + kept_leaders.size() * 2 +
+                            stroke_segments.size();
+                        if (work > remaining) {
+                            remaining = 0;
+                            break;
+                        }
+                        remaining -= work;
+
+                        // 1. Label box must clear all markers, kept labels, and kept leaders.
+                        if (std::any_of(markers.begin(), markers.end(),
+                                        [&](const RectF& m) { return overlaps(box, m); }))
+                            continue;
+                        if (std::any_of(kept_boxes.begin(), kept_boxes.end(),
+                                        [&](const RectF& k) { return overlaps(box, k); }))
+                            continue;
+                        const RectF box_pad = inflate_rect(box, 1.5);
+                        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
+                                        [&](const std::optional<Segment>& l) {
+                                            return l && segment_intersects_rect(l->a, l->b, box_pad);
+                                        }))
+                            continue;
+
+                        // 2. Leader line must never cross other leaders, other labels,
+                        //    other markers, or non-incident data-line segments.
+                        constexpr double kLeaderClearanceSq = 2.0 * 2.0;
+                        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
+                                        [&](const std::optional<Segment>& l) {
+                                            return l && segment_distance_sq(seg->a, seg->b, l->a,
+                                                                            l->b) <
+                                                            kLeaderClearanceSq;
+                                        }))
+                            continue;
+                        if (std::any_of(kept_boxes.begin(), kept_boxes.end(),
+                                        [&](const RectF& k) {
+                                            return segment_intersects_rect(seg->a, seg->b,
+                                                                           inflate_rect(k, 1.5));
+                                        }))
+                            continue;
+                        if (std::any_of(markers.begin(), markers.end(), [&](const RectF& m) {
+                                if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) return false;
+                                return segment_intersects_rect(seg->a, seg->b, inflate_rect(m, 1.0));
+                            }))
+                            continue;
+                        if (std::any_of(stroke_segments.begin(), stroke_segments.end(),
+                                        [&](const std::pair<Point, Point>& d) {
+                                            if (dist_sq(req.anchor, d.first) <= own_incident_r2 ||
+                                                dist_sq(req.anchor, d.second) <= own_incident_r2)
+                                                return false;
+                                            return segments_intersect(seg->a, seg->b, d.first,
+                                                                      d.second);
+                                        }))
+                            continue;
+
+                        double stroke_ov = 0.0;
+                        for (const RectF& sb : strokes) stroke_ov += overlap(box, sb);
+                        if (!found_on_ring ||
+                            std::tie(stroke_ov, seg_len) < std::tie(best_stroke, best_len)) {
+                            found_on_ring = true;
+                            best_stroke = stroke_ov;
+                            best_len = seg_len;
+                            best_pos = pos;
+                            best_box = box;
+                            best_leader = *seg;
+                        }
+                    }
+                    if (remaining == 0) break;
+                }
+                if (found_on_ring) {
+                    kept_boxes.push_back(best_box);
+                    kept.push_back(i);
+                    kept_positions.push_back(best_pos);
+                    kept_leaders.push_back(best_leader);
+                    placed = true;
+                    break;
+                }
+                if (remaining == 0) break;
+            }
+        }
+
+        // Required labels always show, falling back to their best Ring-0 slot.
+        if (!placed && req.required) {
+            kept_boxes.push_back(box_at(label, relative, label.text.pos));
+            kept.push_back(i);
+            kept_positions.push_back(label.text.pos);
+            kept_leaders.push_back(std::nullopt);
         }
     }
 
@@ -190,12 +459,21 @@ std::vector<TextItem> place_point_labels(const std::vector<PointLabelRequest>& r
     for (std::size_t k = 0; k < kept.size(); ++k) by_request[k] = k;
     std::sort(by_request.begin(), by_request.end(),
               [&](std::size_t a, std::size_t b) { return kept[a] < kept[b]; });
-    std::vector<TextItem> out;
-    out.reserve(kept.size());
+
+    ShapeStyle leader_style;
+    leader_style.stroke = options.leader_color.value_or(default_leader_color);
+    leader_style.stroke_width = options.leader_width > 0.0 ? options.leader_width : 0.8;
+    leader_style.dash = options.leader_dash;
+    leader_style.cap = LineCap::Round;
+
+    PlacedPointLabels out;
+    out.labels.reserve(kept.size());
     for (const std::size_t k : by_request) {
+        if (kept_leaders[k])
+            out.leaders.push_back(LineItem{kept_leaders[k]->a, kept_leaders[k]->b, leader_style});
         TextItem text = labels[kept[k]].text;
         text.pos = kept_positions[k];
-        out.push_back(std::move(text));
+        out.labels.push_back(std::move(text));
     }
     return out;
 }
