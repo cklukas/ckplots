@@ -112,8 +112,14 @@ std::optional<Segment> make_leader_segment(Point anchor, double clearance, const
                    {target.x - ux * end_gap, target.y - uy * end_gap}};
 }
 
-bool box_or_link_hits_stroke(Point anchor, double clearance, const RectF& box,
-                             const std::vector<std::pair<Point, Point>>& stroke_segments) {
+/// How a label at `box` stands to the data lines around its point.
+struct StrokeContact {
+    bool covered = false;      ///< the text would lie on a line
+    std::size_t crossings = 0; ///< lines between the point and its label
+};
+
+StrokeContact stroke_contact(Point anchor, double clearance, const RectF& box,
+                             const std::vector<StrokeSegment>& segments) {
     const Point target = closest_point_on_rect(anchor, box);
     const double dx = target.x - anchor.x;
     const double dy = target.y - anchor.y;
@@ -124,14 +130,17 @@ bool box_or_link_hits_stroke(Point anchor, double clearance, const RectF& box,
                     anchor.y + (dy / dist) * (clearance + 0.5)}
             : anchor;
     const double incident_r2 = (clearance + 1.5) * (clearance + 1.5);
-    for (const auto& d : stroke_segments) {
-        // Never place a label box on top of any data line.
-        if (segment_intersects_rect(d.first, d.second, box)) return true;
-        // Never allow a non-incident data line to separate a dot from its label.
-        if (point_to_segment_dist_sq(anchor, d.first, d.second) <= incident_r2) continue;
-        if (segments_intersect(link_start, target, d.first, d.second)) return true;
+    StrokeContact contact;
+    for (const StrokeSegment& d : segments) {
+        if (segment_intersects_rect(d.a, d.b, inflate_rect(box, d.half_width))) {
+            contact.covered = true;
+            return contact;
+        }
+        // A line through the point itself does not separate it from its label.
+        if (point_to_segment_dist_sq(anchor, d.a, d.b) <= incident_r2) continue;
+        if (segments_intersect(link_start, target, d.a, d.b)) ++contact.crossings;
     }
-    return false;
+    return contact;
 }
 
 } // namespace
@@ -243,7 +252,7 @@ class PointLabelSolver {
 public:
     PointLabelSolver(const std::vector<PointLabelRequest>& requests,
                      const std::vector<RectF>& markers,
-                     const std::vector<std::pair<Point, Point>>& stroke_segments, RectF plot,
+                     const std::vector<StrokeSegment>& stroke_segments, RectF plot,
                      const PointLabelLayout& options, const std::vector<LabelPlacement>& labels,
                      const TextMeasurer& measurer)
         : requests_(requests), markers_(distinct(markers)), segments_(stroke_segments), plot_(plot),
@@ -282,6 +291,11 @@ public:
         search(kNearRings, 0);
         for (int depth = 0; depth <= kMaxChain && !waiting.empty() && work_ > 0; ++depth)
             search(rings_.size(), depth);
+        if (!waiting.empty() && work_ > 0) {
+            for (const std::size_t i : waiting) allow_crossings(i);
+            for (int depth = 0; depth < kMaxChain && !waiting.empty() && work_ > 0; ++depth)
+                search(rings_.size(), depth);
+        }
         return waiting;
     }
 
@@ -294,9 +308,10 @@ public:
         choose(i, 0);
     }
 
-    /// Move labels to cheaper slots, alone or with up to two neighbours that
-    /// make room, as long as the total cost falls.
+    /// Move labels to cheaper slots, alone or with neighbours that make room,
+    /// as long as the total cost falls.
     void improve() {
+        work_ = kWork;
         for (int pass = 0; pass < kMaxPasses && work_ > 0; ++pass) {
             bool moved = false;
             // By index: `placed_` changes order as labels move.
@@ -315,18 +330,20 @@ private:
     static constexpr int kMaxPasses = 16;       // rounds of improvement
     static constexpr std::size_t kMaxMoves = 3; // labels one slot may push away
     static constexpr std::size_t kNearRings = 3;
-    // Comparisons for each of the two placing steps: a fraction of a second.
+    static constexpr double kCrossingCost = 40.0; // per data line a connector crosses
+    // Comparisons for each placing step and for improving: a fraction of a second.
     static constexpr std::size_t kWork = 10000000;
 
     struct SlotList {
         std::vector<Slot> list;          // in the order they were found, never moved
         std::vector<std::size_t> order;  // indices into `list`, cheapest first
+        std::vector<Slot> crossing;      // kept back: the connector crosses a data line
         bool adjacent = false;  // the slots beside the dot are in `list`
         std::size_t rings = 0;  // so many of `rings_` are in `list`
     };
     struct Surroundings { // what can touch a label or its connector, wherever it goes
         std::vector<RectF> markers;
-        std::vector<std::pair<Point, Point>> segments;
+        std::vector<StrokeSegment> segments;
         bool ready = false;
     };
 
@@ -377,7 +394,7 @@ private:
                 m.y + m.h >= area.y)
                 n.markers.push_back(m);
         for (const auto& s : segments_)
-            if (segment_intersects_rect(s.first, s.second, area)) n.segments.push_back(s);
+            if (segment_intersects_rect(s.a, s.b, area)) n.segments.push_back(s);
         return n;
     }
 
@@ -397,11 +414,12 @@ private:
         for (std::size_t k = 0; k < around.markers.size(); ++k)
             if (overlap(body, around.markers[k]) > 1e-7) return spend(k + 1);
         spend(2 * around.markers.size() + around.segments.size());
-        if (box_or_link_hits_stroke(req.anchor, req.clearance, inflate_rect(tight, 0.8),
-                                    around.segments))
-            return;
+        const StrokeContact contact =
+            stroke_contact(req.anchor, req.clearance, tight, around.segments);
+        if (contact.covered || (contact.crossings > 0 && kind != Kind::Outer)) return;
 
-        Slot slot{pos, spaced(i, pos), std::nullopt, preference};
+        Slot slot{pos, spaced(i, pos), std::nullopt,
+                  preference + kCrossingCost * static_cast<double>(contact.crossings)};
         if (kind != Kind::Nudged && options_.leader_lines) {
             const Point target = closest_point_on_rect(req.anchor, tight);
             const double dx = std::abs(target.x - req.anchor.x);
@@ -428,11 +446,19 @@ private:
             if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) continue;
             if (overlap(inflate_rect(tight, 5.0), m) > 1e-7) slot.cost += slot.leader ? 2.5 : 6.0;
         }
-        slots_[i].list.push_back(std::move(slot));
+        (contact.crossings > 0 ? slots_[i].crossing : slots_[i].list).push_back(std::move(slot));
+    }
+
+    /// Let a label use places whose connector crosses data lines.
+    void allow_crossings(std::size_t i) {
+        SlotList& s = slots_[i];
+        s.list.insert(s.list.end(), s.crossing.begin(), s.crossing.end());
+        s.crossing.clear();
+        sort_slots(i);
     }
 
     /// How close a connector passes foreign dots (0 = well clear), or nullopt
-    /// when it touches one, crosses a data line or runs along its own.
+    /// when it touches one or runs along a data line of its own.
     std::optional<double> leader_crowding(std::size_t i, const Segment& seg) {
         const PointLabelRequest& req = requests_[i];
         const Surroundings& around = surroundings(i);
@@ -453,11 +479,9 @@ private:
         }
         const double own_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
         for (const auto& d : around.segments) {
-            if (point_to_segment_dist_sq(req.anchor, d.first, d.second) > own_r2) {
-                if (segments_intersect(seg.a, seg.b, d.first, d.second)) return std::nullopt;
-            } else if (point_to_segment_dist_sq(seg.b, d.first, d.second) < 9.0) {
+            if (point_to_segment_dist_sq(req.anchor, d.a, d.b) <= own_r2 &&
+                point_to_segment_dist_sq(seg.b, d.a, d.b) < 9.0)
                 return std::nullopt;
-            }
         }
         return crowding;
     }
@@ -655,29 +679,35 @@ private:
     }
 
     double cost_of(std::size_t i) const { return slots_[i].list[*chosen_[i]].cost; }
+    double total_cost() const {
+        double sum = 0.0;
+        for (const std::size_t k : placed_) sum += cost_of(k);
+        return sum;
+    }
 
+    /// Move label i to a cheaper slot. Labels in the way take the cheapest
+    /// free slot left, or push others over in turn; the move stands when all
+    /// labels keep a place and their total cost falls.
     bool improve_one(std::size_t i) {
         const double cost_now = cost_of(i);
+        const double total_now = total_cost();
+        const std::vector<std::optional<std::size_t>> before = chosen_;
+        const std::vector<std::size_t> placed_before = placed_;
         for (const std::size_t s : slots_[i].order) {
-            const double gain = cost_now - slots_[i].list[s].cost;
-            if (gain <= 1e-6 || work_ == 0) break;
-            const auto others = in_the_way(i, slots_[i].list[s], 2);
+            if (cost_now - slots_[i].list[s].cost <= 1e-6 || work_ == 0) break;
+            const auto others = in_the_way(i, slots_[i].list[s], kMaxMoves);
             if (!others) continue;
-            const std::vector<std::optional<std::size_t>> before = chosen_;
-            const std::vector<std::size_t> placed_before = placed_;
-            double old_cost = 0.0;
-            for (const std::size_t k : *others) old_cost += cost_of(k);
             for (const std::size_t k : *others) remove(k);
             choose(i, s);
-            double new_cost = 0.0;
+            std::vector<std::size_t> locked{i};
             bool ok = true;
             for (const std::size_t k : *others) {
                 add_outer_slots(k, rings_.size());
-                ok = take_free_slot(k);
+                ok = make_room(k, 1, locked);
                 if (!ok) break;
-                new_cost += cost_of(k);
+                locked.push_back(k);
             }
-            if (ok && new_cost - old_cost < gain - 1e-6) return true;
+            if (ok && total_cost() < total_now - 1e-6) return true;
             chosen_ = before;
             placed_ = placed_before;
         }
@@ -686,7 +716,7 @@ private:
 
     const std::vector<PointLabelRequest>& requests_;
     const std::vector<RectF> markers_; // without repeats
-    const std::vector<std::pair<Point, Point>>& segments_;
+    const std::vector<StrokeSegment>& segments_;
     const RectF plot_;
     const PointLabelLayout& options_;
     const std::vector<LabelPlacement>& labels_;
@@ -704,7 +734,7 @@ private:
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const std::vector<RectF>& markers,
                                      const std::vector<RectF>& strokes,
-                                     const std::vector<std::pair<Point, Point>>& stroke_segments,
+                                     const std::vector<StrokeSegment>& stroke_segments,
                                      RectF plot,
                                      const Font& font, Color color,
                                      const PointLabelLayout& options,

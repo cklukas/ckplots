@@ -402,6 +402,13 @@ struct PointLabelRequest {
     bool bold = false;     ///< draw this point's label in bold
 };
 
+/// One straight piece of a drawn data line, in pixels.
+struct StrokeSegment {
+    Point a;
+    Point b;
+    double half_width = 0.8;
+};
+
 /// Everything a series needs to turn data into scene items.
 struct GeomContext {
     const Scale& x;
@@ -429,9 +436,9 @@ struct GeomContext {
     /// Small boxes along every data line drawn: point labels avoid them
     /// where they can, but a label is not left out for crossing a line.
     std::vector<RectF>* stroke_bounds = nullptr;
-    /// Exact pixel segments of every data line drawn, so point-label leader
-    /// lines never cross data lines.
-    std::vector<std::pair<Point, Point>>* stroke_segments = nullptr;
+    /// Exact pixel segments of every data line drawn: point labels stay off
+    /// them, and leader lines do not cross them where that can be helped.
+    std::vector<StrokeSegment>* stroke_segments = nullptr;
     /// True when the series requests bold labels (point labels & legend).
     bool bold = false;
 };

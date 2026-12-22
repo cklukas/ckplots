@@ -1649,7 +1649,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     std::vector<detail::PointLabelRequest> point_labels;
     std::vector<RectF> marker_bounds;
     std::vector<RectF> stroke_bounds;
-    std::vector<std::pair<Point, Point>> stroke_segments;
+    std::vector<detail::StrokeSegment> stroke_segments;
     const bool labels_points =
         std::any_of(axes.series_list().begin(), axes.series_list().end(), [](const auto& s) {
             return s->is_visible() && s->requests_point_labels();

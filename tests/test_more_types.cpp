@@ -592,6 +592,22 @@ TEST_CASE("xychart pointLabels front matter styles or disables leader lines and 
     CHECK(bad_dist);
 }
 
+TEST_CASE("xychart width series option sets a line's width and refuses anything else") {
+    for (const char* step : {"", "step: post, "}) {
+        const cplot::Scene scene =
+            render(std::string("xychart-beta\n  x-axis 0 --> 10\n  line {") + step +
+                   "marker: none, width: 7} [(1, 2), (4, 6)]\n");
+        const auto lines = marks<cplot::PolylineItem>(scene);
+        REQUIRE(lines.size() == 1u);
+        CHECK_APPROX(lines[0]->style.stroke_width, 7.0);
+    }
+    for (const char* bad : {"line {width: 0}", "line {width: -1}", "line {width: 21}",
+                            "line {width: wide}", "line {width: nan}", "scatter {width: 2}"})
+        CHECK_THROWS_AS(render(std::string("xychart-beta\n  x-axis 0 --> 10\n  ") + bad +
+                               " [(1, 2)]\n"),
+                        cdiagram::Error);
+}
+
 TEST_CASE("xychart bold series option renders point labels and legend entry in bold") {
     const std::string svg = cplot::SvgRenderer().render(render(
         "---\nconfig:\n  xyChart:\n    showLegend: true\n    legendPosition: bottom\n---\n"

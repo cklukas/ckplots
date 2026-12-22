@@ -52,6 +52,7 @@ namespace cdiagram::detail {
 namespace {
 
 constexpr std::string_view kType = "xychart-beta";
+constexpr double kMaxLineWidth = 20.0;
 
 /// Byte offset of each line's first character in the source exactly as the
 /// caller wrote it, so a refusal can put its caret where the author looks.
@@ -263,11 +264,13 @@ struct DataPoint {
     bool required = false; ///< `!"label"`: shown even where it cannot be placed clear
 };
 
-/// `{marker: diamond, color: "#d62728", step: post, bold: true}` after a series title.
+/// `{marker: diamond, color: "#d62728", step: post, width: 2, bold: true}`
+/// after a series title.
 struct SeriesOptions {
     std::optional<cplot::Marker> marker;
     std::optional<cplot::Color> color;
     std::optional<cplot::StepMode> step;
+    std::optional<double> width; ///< line width in px
     std::optional<bool> bold;
     NumberSpan step_span; ///< where `step` was written, for a refusal
 };
@@ -375,7 +378,7 @@ std::vector<ListItem> split_parts(const std::string& text, std::size_t from, std
 }
 
 const std::vector<std::string>& option_keys() {
-    static const std::vector<std::string> keys = {"marker", "color", "step", "bold"};
+    static const std::vector<std::string> keys = {"marker", "color", "step", "width", "bold"};
     return keys;
 }
 
@@ -453,6 +456,16 @@ SeriesOptions series_options(const LineStarts& starts, const SourceLine& line, S
             if (value == "true") options.bold = true;
             else if (value == "false") options.bold = false;
             else refuse_choice(starts, line, value_part, "a boolean", value, {"true", "false"});
+        } else if (key == "width") {
+            if (kind != SeriesKind::Line)
+                refuse(starts, line, key_part.column, key_part.length,
+                       std::string("only a line has a width, not a ") + kind_name(kind));
+            double width = 0.0;
+            if (!parse_number(value, width) || !(width > 0.0) || !(width <= kMaxLineWidth))
+                refuse(starts, line, value_part.column, value_part.length,
+                       "'" + value + "' is not a line width: write a number of pixels above 0, "
+                       "at most " + cworks::format_double(kMaxLineWidth));
+            options.width = width;
         } else {
             if (kind != SeriesKind::Line)
                 refuse(starts, line, key_part.column, key_part.length,
@@ -753,6 +766,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
             if (entry.options.bold) series.bold(*entry.options.bold);
             if (labelled) series.point_labels(names).required_point_labels(required);
             if (entry.error) series.y_error(entry.error->lower, entry.error->upper);
+            if (entry.options.width) series.stroke_width(*entry.options.width);
         };
         if (entry.kind == SeriesKind::Scatter) {
             cplot::ScatterSeries& scatter = panel.scatter(xs, ys);
@@ -780,6 +794,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
         step.marker(marker, 3.5).hit_id(id).label(label);
         if (entry.options.color) step.color(*entry.options.color);
         if (entry.options.bold) step.bold(*entry.options.bold);
+        if (entry.options.width) step.stroke_width(*entry.options.width);
         if (entry.error) step.y_error(entry.error->lower, entry.error->upper);
         return;
     }
@@ -791,6 +806,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
     line.marker(marker, 3.5).hit_id(id).label(label);
     if (entry.options.color) line.color(*entry.options.color);
     if (entry.options.bold) line.bold(*entry.options.bold);
+    if (entry.options.width) line.stroke_width(*entry.options.width);
     // A line's values run along x once the chart is on its side.
     if (entry.error) {
         if (horizontal)

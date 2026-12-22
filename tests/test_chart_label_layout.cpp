@@ -411,3 +411,44 @@ TEST_CASE("point labels keep their rules at every density") {
         CHECK(drawn >= 60u || count < 60);
     }
 }
+
+TEST_CASE("a boxed-in label leaves over a data line rather than being dropped") {
+    // The walls stand too close for the text, so every place for it is outside.
+    const auto draw = [](double half_gap, double wall_width) {
+        Figure fig;
+        fig.size(760, 500);
+        Axes& ax = fig.axes();
+        ax.x_axis().range(0, 100);
+        ax.y_axis().range(0, 100);
+        ax.line({50 - half_gap, 50 - half_gap, 50 + half_gap, 50 + half_gap, 50 - half_gap},
+                {42, 58, 58, 42, 42})
+            .marker(Marker::None)
+            .stroke_width(wall_width);
+        ax.scatter({50.0}, {50.0}).point_labels(std::vector<std::string>{"a boxed-in name"});
+        return fig.build_scene();
+    };
+    const auto walls_hit = [](const Scene& scene, const RectF& box) {
+        for (const auto& placed : collect_items(scene.root))
+            if (const auto* p = std::get_if<PolylineItem>(placed.item))
+                for (std::size_t i = 1; i < p->points.size(); ++i) {
+                    const double half = p->style.stroke_width / 2.0;
+                    if (seg_hits_rect(p->points[i - 1], p->points[i],
+                                      {box.x - half, box.y - half, box.w + 2 * half,
+                                       box.h + 2 * half}))
+                        return true;
+                }
+        return false;
+    };
+    for (const double wall : {1.6, 9.0}) {
+        const Scene tight = draw(4, wall);
+        const auto boxes = text_boxes(tight);
+        REQUIRE(boxes.count("a boxed-in name") == 1u);
+        CHECK(!walls_hit(tight, boxes.at("a boxed-in name")));
+        CHECK(boxes.at("a boxed-in name").y > 0);
+    }
+    // With room inside the walls it stays there, beside its point.
+    const Scene roomy = draw(40, 1.6);
+    const RectF box = text_boxes(roomy).at("a boxed-in name");
+    CHECK(!walls_hit(roomy, box));
+    CHECK(std::abs(box.y + box.h / 2 - 250) < 40);
+}

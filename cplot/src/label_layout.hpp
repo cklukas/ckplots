@@ -50,7 +50,8 @@ struct PlacedPointLabels {
 /// up to `options.max_distance` farther out, joined to the point by a leader
 /// line. Its box lies inside `plot` and covers no marker, label, leader or data
 /// line (`stroke_segments`); its leader crosses none of these either, except
-/// data lines through the point itself.
+/// data lines through the point itself. Only a label that would be lost
+/// otherwise may have a leader that crosses other data lines.
 ///
 /// The labels are placed together: required ones first, then the optional ones
 /// in request order. A label that finds no free place moves its neighbours
@@ -61,7 +62,7 @@ struct PlacedPointLabels {
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const std::vector<RectF>& markers,
                                      const std::vector<RectF>& strokes,
-                                     const std::vector<std::pair<Point, Point>>& stroke_segments,
+                                     const std::vector<StrokeSegment>& stroke_segments,
                                      RectF plot,
                                      const Font& font, Color color,
                                      const PointLabelLayout& options,

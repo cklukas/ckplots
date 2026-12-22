@@ -47,8 +47,8 @@ it contains a comma or a parenthesis. A label stands directly beside its point
 where it can, and covers no marker of any series, no data line, no other label
 and no part of the plot edge. Where there is no room beside the point, the
 label moves farther out and a thin grey leader line connects it to its point;
-the line never crosses other leader lines, data lines, labels or markers. The
-labels of a chart are placed together, so that one moves over to make room for
+the line never crosses other leader lines, labels or markers, and it crosses a
+data line only when the label could not be drawn otherwise. The labels of a chart are placed together, so that one moves over to make room for
 another, and leader lines are kept short. Only a label that still finds no room
 is left out. Write `!` before a label that must show regardless,
 `(4, 77, !"best model")`; it is drawn at the best position found.
@@ -69,6 +69,7 @@ Braces after a series title set how it is drawn:
 | `marker` | `circle` (default), `square`, `diamond`, `triangle`, `cross`, `plus`, `none` | lines and scatter series; a scatter series needs a marker |
 | `color` | `#rgb`, `#rrggbb` or a CSS colour name | every series |
 | `step` | `post`, `pre`, `mid` | lines on a numeric x axis of a vertical chart: a staircase through the points |
+| `width` | pixels above 0, at most 20 (default 1.6) | lines and staircases |
 | `bold` | `true`, `false` (default `false`) | every series: renders its point labels and legend entry in bold |
 
 A step line through the points that no other point beats in both measures

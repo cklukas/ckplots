@@ -12,6 +12,9 @@
 - Connector lines may be longer: `config.xyChart.pointLabels.maxDistance`
   (`PointLabelLayout::max_distance`) is 160 px by default, 72 before. Long ones
   are used only where nothing shorter is free.
+- A connector may cross a data line when a label would be left out otherwise;
+  before, such labels were dropped. Labels keep clear of a line's full width.
+- `width: 7` series option (Mermaid `{width: 7}`) sets a line's width in pixels.
 - A label keeps away from other points where it can, no connector is drawn as
   a short dash beside the text, and where two markers overlap, a connector
   leaves its point on the side away from the other one.
