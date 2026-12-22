@@ -1570,28 +1570,31 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         panel.under.emplace_back(std::in_place_type<RectItem>, RectItem{plot, bg});
     }
 
-    const ShapeStyle grid_style = stroke_style(theme.grid_color, theme.grid_stroke_width);
-    const ShapeStyle minor_grid_style =
-        stroke_style(theme.minor_grid_color, theme.grid_stroke_width);
+    const auto grid_style = [&theme](const Axis& axis, bool minor) {
+        ShapeStyle style = stroke_style(minor ? theme.minor_grid_color : theme.grid_color,
+                                        theme.grid_stroke_width);
+        style.dash = axis.grid_dash_pattern();
+        return style;
+    };
 
     if (axes.x_axis().grid_enabled() && !cat_x) {
         for (double v : ra.x_ticks.minor) {
             const double px = ra.x.map(v);
-            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{px, plot.y}, {px, plot.y + plot.h}, minor_grid_style});
+            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{px, plot.y}, {px, plot.y + plot.h}, grid_style(axes.x_axis(), true)});
         }
         for (const auto& t : ra.x_ticks.ticks) {
             const double px = ra.x.map(t.value);
-            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{px, plot.y}, {px, plot.y + plot.h}, grid_style});
+            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{px, plot.y}, {px, plot.y + plot.h}, grid_style(axes.x_axis(), false)});
         }
     }
     if (axes.y_axis().grid_enabled() && !cat_y) {
         for (double v : ra.y_ticks.minor) {
             const double py = ra.y.map(v);
-            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, py}, {plot.x + plot.w, py}, minor_grid_style});
+            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, py}, {plot.x + plot.w, py}, grid_style(axes.y_axis(), true)});
         }
         for (const auto& t : ra.y_ticks.ticks) {
             const double py = ra.y.map(t.value);
-            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, py}, {plot.x + plot.w, py}, grid_style});
+            panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, py}, {plot.x + plot.w, py}, grid_style(axes.y_axis(), false)});
         }
     }
 

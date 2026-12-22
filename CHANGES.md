@@ -15,6 +15,8 @@
 - A connector may cross a data line when a label would be left out otherwise;
   before, such labels were dropped. Labels keep clear of a line's full width.
 - `width: 7` series option (Mermaid `{width: 7}`) sets a line's width in pixels.
+- `Axis::grid_dash()` and Mermaid `yAxis: gridStyle: dotted` (or `dashed`; also
+  for `xAxis`) draw the gridlines of one axis dotted or dashed.
 - A label keeps away from other points where it can, no connector is drawn as
   a short dash beside the text, and where two markers overlap, a connector
   leaves its point on the side away from the other one.

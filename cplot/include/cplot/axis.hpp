@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "scale.hpp"
+#include "scene.hpp"
 
 namespace cplot {
 
@@ -87,6 +88,11 @@ public:
         grid_ = enabled;
         return *this;
     }
+    /// Dash pattern of this axis' gridlines (empty = solid).
+    Axis& grid_dash(DashPattern pattern) {
+        grid_dash_ = std::move(pattern);
+        return *this;
+    }
     Axis& minor_ticks(bool enabled) {
         minor_ticks_ = enabled;
         return *this;
@@ -137,6 +143,7 @@ public:
     double symlog_linthresh() const { return symlog_linthresh_; }
     bool reversed() const { return reversed_; }
     bool grid_enabled() const { return grid_; }
+    const DashPattern& grid_dash_pattern() const { return grid_dash_; }
     bool minor_ticks_enabled() const { return minor_ticks_; }
     bool absolute_labels_enabled() const { return absolute_labels_; }
     const std::string& tick_format_text() const { return tick_format_; }
@@ -152,6 +159,7 @@ private:
     double symlog_linthresh_ = 1.0;
     bool reversed_ = false;
     bool grid_ = true;
+    DashPattern grid_dash_; ///< empty = solid
     bool minor_ticks_ = false;
     bool absolute_labels_ = false;
     std::string tick_format_;

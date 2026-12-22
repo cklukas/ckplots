@@ -86,6 +86,13 @@ point, value or range of zero or less is reported with its line number. A
 category axis cannot be logarithmic, and bars cannot stand on a logarithmic
 value axis because they grow from zero.
 
+### Dotted and dashed gridlines
+
+`yAxis: gridStyle: dotted` draws the gridlines at the ticks of the y axis
+dotted, `dashed` dashed; `solid` is the default. `xAxis: gridStyle:` does the
+same for the x axis. As with `scale`, `yAxis` is the value axis whichever way
+the chart faces.
+
 ### The legend
 
 `showLegend: true` draws a legend of the series that carry a title; untitled

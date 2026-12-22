@@ -452,6 +452,67 @@ TEST_CASE("xychart log axes space decades evenly and refuse non-positive data") 
                      points[1]->center.y - points[2]->center.y, 1e-6);
 }
 
+TEST_CASE("xychart gridStyle dots or dashes the gridlines of one axis") {
+    // Every straight line of the scene: marks<>() leaves the grid out.
+    const auto lines = [](const cplot::Scene& scene) {
+        std::vector<cplot::LineItem> out;
+        for (const cplot::PlacedItem& placed : cplot::collect_items(scene.root))
+            if (const auto* line = std::get_if<cplot::LineItem>(placed.item)) out.push_back(*line);
+        return out;
+    };
+    // The gridlines are the lines as long as the plot area, one way or the other.
+    const auto grid = [&lines](const std::string& front) {
+        const cplot::Scene scene =
+            render("---\nconfig:\n  xyChart:\n" + front +
+                   "---\nxychart-beta\n  x-axis 0 --> 10\n  y-axis 0 --> 100\n"
+                   "  line {marker: none} [(1, 20), (9, 80)]\n");
+        struct { std::size_t across = 0, across_dashed = 0, upright = 0, upright_dashed = 0; } n;
+        for (const cplot::LineItem& line : lines(scene)) {
+            const bool dashed = !line.style.dash.empty();
+            if (line.a.y == line.b.y && std::abs(line.a.x - line.b.x) > 200) {
+                ++n.across;
+                n.across_dashed += dashed;
+            } else if (line.a.x == line.b.x && std::abs(line.a.y - line.b.y) > 200) {
+                ++n.upright;
+                n.upright_dashed += dashed;
+            }
+        }
+        return n;
+    };
+    const auto plain = grid("    width: 760\n");
+    REQUIRE(plain.across > 2u);
+    REQUIRE(plain.upright > 2u);
+    CHECK(plain.across_dashed + plain.upright_dashed == 0u);
+    for (const char* style : {"dotted", "dashed"}) {
+        const auto y = grid(std::string("    yAxis:\n      gridStyle: ") + style + "\n");
+        CHECK(y.across_dashed > 2u);
+        CHECK(y.upright_dashed == 0u);
+        const auto x = grid(std::string("    xAxis:\n      gridStyle: ") + style + "\n");
+        CHECK(x.across_dashed == 0u);
+        CHECK(x.upright_dashed > 2u);
+    }
+    const auto solid = grid("    yAxis:\n      gridStyle: solid\n");
+    CHECK(solid.across_dashed == 0u);
+    // On its side the chart's value axis runs across, so its gridlines stand upright.
+    const cplot::Scene side = render(
+        "---\nconfig:\n  xyChart:\n    yAxis:\n      gridStyle: dotted\n---\n"
+        "xychart-beta horizontal\n  x-axis [a, b, c]\n  bar [1, 2, 3]\n");
+    std::size_t upright = 0;
+    for (const cplot::LineItem& line : lines(side))
+        if (!line.style.dash.empty()) {
+            CHECK(line.a.x == line.b.x);
+            ++upright;
+        }
+    CHECK(upright > 2u);
+    const cworks::Diagnostics d = cdiagram::check(
+        "---\nconfig:\n  xyChart:\n    yAxis:\n      gridStyle: wavy\n---\n"
+        "xychart-beta\n  scatter [(1, 2)]\n");
+    bool told = false;
+    for (const cworks::Diagnostic& diag : d)
+        told = told || diag.message.find("yAxis.gridStyle") != std::string::npos;
+    CHECK(told);
+}
+
 TEST_CASE("xychart showLegend draws a legend of the titled series only when asked") {
     const std::string chart =
         "xychart-beta\n  x-axis 0 --> 10\n"

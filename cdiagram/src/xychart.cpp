@@ -636,6 +636,20 @@ bool log_scale(const FrontMatter& matter, const RenderOptions& options, const ch
     return false;
 }
 
+/// config.xyChart.<axis>.gridStyle: how the gridlines at that axis' ticks are
+/// drawn; solid when absent.
+cplot::DashPattern grid_dash(const FrontMatter& matter, const RenderOptions& options,
+                             const char* axis) {
+    const std::string key = std::string(axis) + ".gridStyle";
+    const std::optional<std::string> style = matter.text(key);
+    if (!style || *style == "solid") return {};
+    if (*style == "dashed") return cplot::DashPattern{{5.0, 4.0}};
+    if (*style == "dotted") return cplot::DashPattern{{1.5, 3.0}};
+    diagnose_unsupported(options, kType, 1, key,
+                         "expects solid, dashed or dotted, got '" + *style + "'");
+    return {};
+}
+
 /// config.xyChart.pointLabels.*: optional tuning for farther-out point labels
 /// and their leader lines. Defaults keep leader lines enabled in a subtle
 /// theme-aware gray so chart markdown needs no extra keys.
@@ -1009,11 +1023,14 @@ cplot::Scene build_xychart(std::string_view source,
     const bool show_legend = matter.boolean("showLegend").value_or(false);
     const cplot::LegendPosition legend_at = legend_position(matter, options);
     const cplot::PointLabelLayout label_opts = point_label_options(matter, options);
+    cplot::DashPattern x_grid = grid_dash(matter, options, "xAxis");
+    cplot::DashPattern y_grid = grid_dash(matter, options, "yAxis");
     const double width = matter.dimension("width", 760.0);
     const double height = matter.dimension("height", 460.0);
     cplot::Scene scene = render_chart(
         options, "xychart-beta", width, height,
-        [horizontal, log_x, log_y, show_legend, legend_at, label_opts, title = std::move(title),
+        [horizontal, log_x, log_y, show_legend, legend_at, label_opts,
+         x_grid = std::move(x_grid), y_grid = std::move(y_grid), title = std::move(title),
          subtitle = std::move(subtitle),
          x_axis = std::move(x_axis), y_axis = std::move(y_axis),
          categories = std::move(categories),
@@ -1031,6 +1048,8 @@ cplot::Scene build_xychart(std::string_view source,
             if (horizontal) category_axis.reverse();
             if (log_x) category_axis.log10();
             if (log_y) value_axis.log10();
+            category_axis.grid_dash(std::move(x_grid));
+            value_axis.grid_dash(std::move(y_grid));
             if (x_axis.explicit_range) category_axis.range(x_axis.minimum, x_axis.maximum);
             if (y_axis.explicit_range) value_axis.range(y_axis.minimum, y_axis.maximum);
             panel.legend(show_legend ? legend_at : cplot::LegendPosition::None);
