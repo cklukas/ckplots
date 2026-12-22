@@ -43,21 +43,22 @@ categories or a horizontal chart refuses them, and bars always take one value
 per category.
 
 A point may carry a label as its third entry, `(12, 80, model-a)`, quoted when
-it contains a comma or a parenthesis. The renderer first tries eight positions
-directly beside the point, so that the label covers no marker of any series, no
-other label and no part of the plot edge, and stays off the lines where it can.
-When all eight adjacent slots are blocked, the renderer searches farther-out
-rings and connects the label back to its point with a thin grey leader line
-that never crosses other leader lines, data lines, labels or markers; a label
-that still finds no room is left out. Write `!` before a label that must show
-regardless, `(4, 77, !"best model")`; it is drawn at the best position found.
+it contains a comma or a parenthesis. A label stands directly beside its point
+where it can, and covers no marker of any series, no data line, no other label
+and no part of the plot edge. Where there is no room beside the point, the
+label moves farther out and a thin grey leader line connects it to its point;
+the line never crosses other leader lines, data lines, labels or markers. The
+labels of a chart are placed together, so that one moves over to make room for
+another, and leader lines are kept short. Only a label that still finds no room
+is left out. Write `!` before a label that must show regardless,
+`(4, 77, !"best model")`; it is drawn at the best position found.
 
 No extra keys are needed to get leader lines, as they are on by default in a
 theme-aware grey. Front matter under `config: xyChart: pointLabels:` can turn
 them off or style them: `leaderLines` (`true` or `false`), `leaderColor` (a CSS
 colour), `leaderWidth` (stroke width in px, default `0.8`), `leaderDash`
 (`solid`, `dashed`, `dotted`, or an SVG dasharray such as `"3,2"`), and
-`maxDistance` (maximum reach in px, default `72`).
+`maxDistance` (maximum reach in px, default `160`).
 
 ## XY charts: series options
 

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -290,4 +292,122 @@ TEST_CASE("point label leader lines can be styled or disabled") {
             ++off_leaders;
     }
     CHECK_EQ(off_leaders, 0u);
+}
+
+namespace {
+/// The rules every optional point label keeps, whatever the crowd: labels stay
+/// in the plot and off each other and all markers; connectors cross neither
+/// labels, markers of other points, data lines nor each other. Returns how
+/// many of `names` were drawn. Connectors are told apart by their width.
+std::size_t check_label_rules(const Scene& scene, const std::vector<std::string>& names,
+                              double leader_width) {
+    std::map<std::string, RectF> boxes;
+    for (const auto& [text, box] : text_boxes(scene))
+        if (std::find(names.begin(), names.end(), text) != names.end()) boxes[text] = box;
+    std::vector<LineItem> leaders;
+    std::vector<CircleItem> dots;
+    std::vector<std::pair<Point, Point>> lines;
+    for (const auto& placed : collect_items(scene.root)) {
+        if (const auto* l = std::get_if<LineItem>(placed.item);
+            l && std::abs(l->style.stroke_width - leader_width) < 1e-9)
+            leaders.push_back(*l);
+        if (const auto* c = std::get_if<CircleItem>(placed.item)) dots.push_back(*c);
+        if (const auto* p = std::get_if<PolylineItem>(placed.item))
+            for (std::size_t i = 1; i < p->points.size(); ++i)
+                lines.push_back({p->points[i - 1], p->points[i]});
+    }
+    for (auto a = boxes.begin(); a != boxes.end(); ++a) {
+        inside(a->second, {0, 0, scene.width, scene.height});
+        for (auto b = std::next(a); b != boxes.end(); ++b)
+            CHECK(intersection(a->second, b->second) < 1e-6);
+        for (const CircleItem& d : dots)
+            CHECK(intersection(a->second, {d.center.x - d.radius, d.center.y - d.radius,
+                                           2 * d.radius, 2 * d.radius}) < 1e-6);
+        for (const auto& [p, q] : lines) CHECK(!seg_hits_rect(p, q, a->second));
+        for (const LineItem& l : leaders) CHECK(!seg_hits_rect(l.a, l.b, a->second));
+    }
+    for (std::size_t i = 0; i < leaders.size(); ++i) {
+        for (std::size_t j = i + 1; j < leaders.size(); ++j)
+            CHECK(!segs_intersect(leaders[i].a, leaders[i].b, leaders[j].a, leaders[j].b));
+        for (const auto& [p, q] : lines) CHECK(!segs_intersect(leaders[i].a, leaders[i].b, p, q));
+        for (const CircleItem& d : dots) {
+            // Its own dot lies just before its start; it must miss the rest.
+            const double r = d.radius * 0.7;
+            CHECK(!seg_hits_rect(leaders[i].a, leaders[i].b,
+                                 {d.center.x - r, d.center.y - r, 2 * r, 2 * r}));
+        }
+    }
+    return boxes.size();
+}
+}
+
+TEST_CASE("a crowded log-scale chart with a front line labels every point") {
+    // Columns of points at nearly the same x, a pile near the bottom edge, a
+    // staircase the labels may not touch: greedy placement lost six of these.
+    const std::vector<double> fx{1.1, 3.5, 6.1, 7.2, 20.4}, fy{28.5, 48.2, 55.7, 72, 82.8};
+    const std::vector<double> xs{37,   54.2, 65.4, 81.4, 24.2, 74.9, 17.8, 15.6, 51.7, 19,  13.8,
+                                 18.6, 6.6,  17.7, 18.6, 19.3, 67.4, 15.2, 18.6, 9.1,  19,  21.5,
+                                 4.6,  19.6, 4.7,  2.9,  6.6,  5.3,  4.9,  5.1,  5.1};
+    const std::vector<double> ys{81.1, 77.3, 77.2, 74.2, 66.6, 65.7, 65.3, 65.2, 62.4, 60.3, 59.5,
+                                 52.6, 50.4, 49.6, 49,   44.3, 43.1, 41.2, 40.4, 40.1, 37.8, 31.4,
+                                 30.6, 30.3, 27.7, 23.1, 23.1, 11.1, 10.8, 9.4,  7.3};
+    const std::vector<int> lengths{13, 13, 12, 12, 17, 15, 22, 21, 16, 21, 11, 23, 7,  14, 23, 13,
+                                   12, 20, 15, 8,  13, 23, 10, 10, 16, 18, 12, 17, 23, 20, 23};
+    const std::string letters = "abcdefghijklmnopqrstuvwxyz";
+    std::vector<std::string> front, others;
+    for (std::size_t i = 0; i < fx.size(); ++i) front.push_back("front-" + letters.substr(i, 9));
+    for (std::size_t i = 0; i < xs.size(); ++i)
+        others.push_back(std::to_string(10 + i) +
+                         (letters + letters).substr(i % 26, static_cast<std::size_t>(lengths[i]) - 2));
+    Figure fig;
+    fig.size(760, 500);
+    Axes& ax = fig.axes();
+    ax.x_axis().log10().range(0.846, 106);
+    ax.y_axis().range(0, 110);
+    std::vector<double> sx{fx[0]}, sy{fy[0]};
+    for (std::size_t i = 1; i < fx.size(); ++i) {
+        sx.insert(sx.end(), {fx[i], fx[i]});
+        sy.insert(sy.end(), {fy[i - 1], fy[i]});
+    }
+    PointLabelLayout opts;
+    opts.leader_width = 0.77; // tells connectors from grid lines
+    ax.point_label_options(opts);
+    ax.line(sx, sy).marker(Marker::None);
+    ax.scatter(fx, fy).bold().point_labels(front);
+    ax.scatter(xs, ys).point_labels(others);
+    const Scene scene = fig.build_scene();
+    std::vector<std::string> names = front;
+    names.insert(names.end(), others.begin(), others.end());
+    CHECK_EQ(check_label_rules(scene, names, 0.77), names.size());
+    CHECK_EQ(SvgRenderer().render(fig.build_scene()), SvgRenderer().render(fig.build_scene()));
+}
+
+TEST_CASE("point labels keep their rules at every density") {
+    std::uint32_t state = 12345;
+    const auto next = [&](double lo, double hi) { // a small LCG: same on every platform
+        state = state * 1664525u + 1013904223u;
+        return lo + (hi - lo) * (static_cast<double>(state >> 8) / 16777216.0);
+    };
+    for (const std::size_t count : {std::size_t{20}, std::size_t{60}, std::size_t{120},
+                                    std::size_t{400}}) {
+        std::vector<double> xs, ys;
+        std::vector<std::string> names;
+        for (std::size_t i = 0; i < count; ++i) {
+            xs.push_back(next(2, 98));
+            ys.push_back(next(2, 98));
+            names.push_back("point " + std::to_string(i));
+        }
+        Figure fig;
+        fig.size(760, 500);
+        Axes& ax = fig.axes();
+        ax.x_axis().range(0, 100);
+        ax.y_axis().range(0, 100);
+        PointLabelLayout opts;
+        opts.leader_width = 0.77;
+        ax.point_label_options(opts);
+        ax.scatter(xs, ys).point_labels(names);
+        const std::size_t drawn = check_label_rules(fig.build_scene(), names, 0.77);
+        if (count <= 60) CHECK_EQ(drawn, count);
+        CHECK(drawn >= 60u || count < 60);
+    }
 }

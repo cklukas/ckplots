@@ -384,21 +384,21 @@ TEST_CASE("xychart point labels are placed beside their points, and required one
     CHECK(contains(texts, "beta, gamma"));
     CHECK(contains(texts, "delta"));
 
-    // Twelve labels on one spot: only a few fit around it. Pinned with `!`,
-    // every one of them is drawn.
-    std::string crowded = "xychart-beta\n  x-axis 0 --> 10\n  y-axis 0 --> 10\n  scatter [";
-    std::string pinned = crowded;
-    for (int i = 0; i < 12; ++i) {
-        const std::string sep = i == 0 ? "" : ", ";
-        crowded += sep + "(5, 5, \"label " + std::to_string(i) + "\")";
-        pinned += sep + "(5, 5, !\"label " + std::to_string(i) + "\")";
-    }
-    crowded += "]\n";
-    pinned += "]\n";
+    // Twelve labels on one spot fan out around it. A pile that cannot fit
+    // leaves optional labels out, but pinned with `!` every one is drawn.
+    const auto pile = [](int count, const char* mark) {
+        std::string out = "xychart-beta\n  x-axis 0 --> 10\n  y-axis 0 --> 10\n  scatter [";
+        for (int i = 0; i < count; ++i)
+            out += std::string(i == 0 ? "" : ", ") + "(5, 5, " + mark + "\"label " +
+                   std::to_string(i) + "\")";
+        return out + "]\n";
+    };
+    const std::string crowded = pile(150, "");
+    CHECK_EQ(label_texts(render(pile(12, ""))).size(), 12u);
     const std::size_t optional = label_texts(render(crowded)).size();
-    CHECK(optional >= 1u);
-    CHECK(optional < 12u);
-    CHECK_EQ(label_texts(render(pinned)).size(), 12u);
+    CHECK(optional >= 12u);
+    CHECK(optional < 150u);
+    CHECK_EQ(label_texts(render(pile(150, "!"))).size(), 150u);
     check_deterministic(crowded);
 }
 

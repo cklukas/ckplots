@@ -46,20 +46,18 @@ struct PlacedPointLabels {
 
 /// Place the point labels of one panel and decide which of them are drawn.
 ///
-/// Phase 1: Every label first takes its best position among eight adjacent
-/// positions around its point (`place_labels`, with all markers as obstacles).
-/// Required labels first and optional labels in request order keep the first
-/// adjacent position that lies inside `plot` and covers neither a marker nor a
-/// label already kept.
+/// A label may stand beside its point, or, when `options.leader_lines` is true,
+/// up to `options.max_distance` farther out, joined to the point by a leader
+/// line. Its box lies inside `plot` and covers no marker, label, leader or data
+/// line (`stroke_segments`); its leader crosses none of these either, except
+/// data lines through the point itself.
 ///
-/// Phase 2 (when `options.leader_lines` is true and `options.max_distance > 0`):
-/// Labels that did not find a clean adjacent slot search concentric outer rings
-/// up to `options.max_distance` and connect back to their dot with a leader
-/// line. A candidate is accepted only if its box is inside `plot`, overlaps no
-/// marker, label, or existing leader, and its leader segment crosses no other
-/// leader, no non-incident data-line segment (`stroke_segments`), no label, and
-/// no other marker. Required labels fall back to their best adjacent position
-/// if no clean outer slot exists; optional labels are omitted.
+/// The labels are placed together: required ones first, then the optional ones
+/// in request order. A label that finds no free place moves its neighbours
+/// over, and at the end labels change places while that lowers the total cost
+/// (leader length, closeness to other points). An optional label without a
+/// place is omitted; a required one is drawn at its best adjacent position.
+/// The search is deterministic and its work is bounded.
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const std::vector<RectF>& markers,
                                      const std::vector<RectF>& strokes,

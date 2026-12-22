@@ -106,7 +106,7 @@ struct PointLabelLayout {
     std::optional<Color> leader_color; ///< nullopt = theme muted gray
     double leader_width = 0.8;         ///< leader stroke width in px
     DashPattern leader_dash;           ///< empty = solid
-    double max_distance = 72.0;        ///< max extra radial offset in px beyond adjacent ring
+    double max_distance = 160.0;       ///< max extra radial offset in px beyond adjacent ring
 };
 
 /// One plotting area: axes, grid, series, legend, annotations.

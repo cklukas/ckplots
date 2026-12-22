@@ -78,6 +78,27 @@ const std::vector<GoldenCase>& cases() {
         // The point extensions: a log x axis, labelled scatter points (some
         // required), a staircase through chosen points, series options and a
         // legend below the plot.
+        // Labels move over for each other and out on leader lines: pins the search.
+        {"xychart-scatter-crowded",
+         "xychart-beta\n"
+         "    title \"Crowded points\"\n"
+         "    x-axis \"x\" 0 --> 100\n"
+         "    y-axis \"y\" 0 --> 100\n"
+         "    scatter \"points\" ["
+         "(11.0, 5.7, \"p0-abcdefghij\"), (62.3, 36.3, \"p1-abcd\"), (48.6, 42.8, \"p2-abcdefg\"), "
+         "(58.8, 12.6, \"p3-abcdefghi\"), (25.3, 74.5, \"p4-abcdefghijkl\"), (76.7, 33.5, \"p5-abcdefghijklmn\"), "
+         "(22.8, 42.7, \"p6-abcd\"), (53.9, 68.7, \"p7-abcdefghijk\"), (20.9, 72.8, \"p8-abcdefghijklmn\"), "
+         "(23.0, 46.2, \"p9-abcdefgh\"), (53.4, 44.2, \"p10-abcdefghijkl\"), (62.2, 69.1, \"p11-abcdefghijklmn\"), "
+         "(97.3, 83.8, \"p12-abcde\"), (68.1, 22.2, \"p13-abcdefghijkl\"), (53.5, 44.4, \"p14-abcdefghijklmn\"), "
+         "(20.2, 29.7, \"p15-abcdefghijk\"), (27.1, 69.4, \"p16-abcdefghijklm\"), (71.2, 28.3, \"p17-abcdefghij\"), "
+         "(41.8, 19.3, \"p18-abcdefghijkl\"), (65.7, 64.4, \"p19-abcdefghi\"), (29.5, 78.1, \"p20-abcde\"), "
+         "(76.7, 52.0, \"p21-abcdefghij\"), (45.2, 52.4, \"p22-abcdefghijk\"), (66.6, 72.3, \"p23-abcdefghijklm\"), "
+         "(58.9, 40.0, \"p24-abcdef\"), (69.9, 36.0, \"p25-abcd\"), (50.3, 40.3, \"p26-abcdefghijkl\"), "
+         "(24.3, 51.3, \"p27-abcdefghijklm\"), (19.1, 83.1, \"p28-abcdefghijklmn\"), (58.9, 29.1, \"p29-abcd\"), "
+         "(38.8, 83.6, \"p30-abcdefghijkl\"), (62.4, 64.6, \"p31-abcdefghijkl\"), (27.1, 86.1, \"p32-abcdefghijk\"), "
+         "(85.5, 56.6, \"p33-abcdefg\"), (53.5, 44.6, \"p34-abcdefghi\"), (60.4, 70.4, \"p35-abcdefghijkl\"), "
+         "(61.9, 60.6, \"p36-abcdefghijk\"), (62.6, 27.6, \"p37-abcdefghijklmn\"), (52.0, 52.4, \"p38-abcde\"), "
+         "(78.7, 77.9, \"p39-abcdefgh\")]\n"},
         {"xychart-scatter",
          "---\n"
          "config:\n"

@@ -1,5 +1,22 @@
 # Changes
 
+## 0.1.2 — 2026-12-22
+
+- Point labels are placed together instead of one after the other: a label
+  without a free place makes its neighbours move over, and labels then change
+  places wherever that shortens connectors. Crowded scatter charts keep labels
+  they used to leave out.
+- More places for a label: 32 directions around the point instead of 24, more
+  distances, and positions beside the point shifted a little up or down, or
+  above and below it with the text's end over the point.
+- Connector lines may be longer: `config.xyChart.pointLabels.maxDistance`
+  (`PointLabelLayout::max_distance`) is 160 px by default, 72 before. Long ones
+  are used only where nothing shorter is free.
+- A label keeps away from other points where it can, no connector is drawn as
+  a short dash beside the text, and where two markers overlap, a connector
+  leaves its point on the side away from the other one.
+- Fix an MSVC warning (C4189) in the label layout.
+
 ## 0.1.1 — 2026-12-14
 
 - Point labels now avoid data-line strokes as a hard constraint (no label sits

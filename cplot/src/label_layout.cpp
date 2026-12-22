@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <optional>
 #include <tuple>
 #include <ckplots/math.hpp>
@@ -219,6 +218,489 @@ void place_labels(std::vector<LabelPlacement>& labels,
         labels[i].text.pos = candidates[i][chosen[i]].position;
 }
 
+namespace {
+
+/// One place a label could stand: its text anchor, the padded box it covers,
+/// the connector back to its dot (when it needs one) and how much the place
+/// is worth avoiding (0 = right beside the dot).
+struct Slot {
+    Point pos;
+    RectF box;  ///< the text with the room it keeps from other labels
+    std::optional<Segment> leader;
+    double cost = 0.0;
+};
+
+/// Places the point labels of one panel together.
+///
+/// Every label has a list of slots that are free of everything that cannot
+/// move (plot edge, markers, data lines), cheapest first. Labels take their
+/// cheapest free slot in turn; one that finds none makes its neighbours move
+/// over (a short chain of moves), and last, labels change place wherever that
+/// shortens connectors. A label once placed is moved but never given up, so
+/// each step only adds labels or lowers the total cost, which makes the
+/// result deterministic and the search finite. `work_` bounds it besides.
+class PointLabelSolver {
+public:
+    PointLabelSolver(const std::vector<PointLabelRequest>& requests,
+                     const std::vector<RectF>& markers,
+                     const std::vector<std::pair<Point, Point>>& stroke_segments, RectF plot,
+                     const PointLabelLayout& options, const std::vector<LabelPlacement>& labels,
+                     const TextMeasurer& measurer)
+        : requests_(requests), markers_(distinct(markers)), segments_(stroke_segments), plot_(plot),
+          options_(options), labels_(labels), slots_(requests.size()), surroundings_(requests.size()),
+          chosen_(requests.size()) {
+        padded_.reserve(labels.size());
+        tight_.reserve(labels.size());
+        for (const LabelPlacement& label : labels) {
+            padded_.push_back(text_bounds(label.text, measurer, 2.0));
+            tight_.push_back(text_bounds(label.text, measurer, 0.0));
+        }
+        if (options.leader_lines && options.max_distance > 0.0)
+            for (double d = 4.0, step = 6.0;; d += step, step += 2.0) {
+                rings_.push_back(std::min(d, options.max_distance));
+                if (d >= options.max_distance) break;
+            }
+    }
+
+    /// Place these labels as well as the ones placed before. Those that find
+    /// no slot even when their neighbours move are returned.
+    std::vector<std::size_t> place(const std::vector<std::size_t>& order) {
+        work_ = kWork;
+        std::vector<std::size_t> waiting;
+        for (const std::size_t i : order)
+            if (!take_free_slot(i)) waiting.push_back(i);
+        // Everyone looks nearby before anyone looks far away or moves others.
+        const auto search = [&](std::size_t rings, int depth) {
+            std::vector<std::size_t> still;
+            for (const std::size_t i : waiting) {
+                add_outer_slots(i, rings);
+                std::vector<std::size_t> locked;
+                if (!make_room(i, depth, locked)) still.push_back(i);
+            }
+            waiting = std::move(still);
+        };
+        search(kNearRings, 0);
+        for (int depth = 0; depth <= kMaxChain && !waiting.empty() && work_ > 0; ++depth)
+            search(rings_.size(), depth);
+        return waiting;
+    }
+
+    /// Put a label at a fixed place whatever it covers; others avoid it.
+    void pin(std::size_t i, Point pos) {
+        slots_[i].list.assign(1, Slot{pos, spaced(i, pos), std::nullopt, 0.0});
+        slots_[i].order.assign(1, 0);
+        slots_[i].adjacent = true;
+        slots_[i].rings = rings_.size();
+        choose(i, 0);
+    }
+
+    /// Move labels to cheaper slots, alone or with up to two neighbours that
+    /// make room, as long as the total cost falls.
+    void improve() {
+        for (int pass = 0; pass < kMaxPasses && work_ > 0; ++pass) {
+            bool moved = false;
+            // By index: `placed_` changes order as labels move.
+            for (std::size_t i = 0; i < chosen_.size() && work_ > 0; ++i)
+                if (chosen_[i] && improve_one(i)) moved = true;
+            if (!moved) break;
+        }
+    }
+
+    const Slot* slot(std::size_t i) const {
+        return chosen_[i] ? &slots_[i].list[*chosen_[i]] : nullptr;
+    }
+
+private:
+    static constexpr int kMaxChain = 3;         // longest chain of labels moving over
+    static constexpr int kMaxPasses = 16;       // rounds of improvement
+    static constexpr std::size_t kMaxMoves = 3; // labels one slot may push away
+    static constexpr std::size_t kNearRings = 3;
+    // Comparisons for each of the two placing steps: a fraction of a second.
+    static constexpr std::size_t kWork = 10000000;
+
+    struct SlotList {
+        std::vector<Slot> list;          // in the order they were found, never moved
+        std::vector<std::size_t> order;  // indices into `list`, cheapest first
+        bool adjacent = false;  // the slots beside the dot are in `list`
+        std::size_t rings = 0;  // so many of `rings_` are in `list`
+    };
+    struct Surroundings { // what can touch a label or its connector, wherever it goes
+        std::vector<RectF> markers;
+        std::vector<std::pair<Point, Point>> segments;
+        bool ready = false;
+    };
+
+    /// Points on one spot have one marker as far as labels are concerned.
+    static std::vector<RectF> distinct(std::vector<RectF> markers) {
+        const auto key = [](const RectF& m) { return std::tie(m.x, m.y, m.w, m.h); };
+        std::sort(markers.begin(), markers.end(),
+                  [&](const RectF& a, const RectF& b) { return key(a) < key(b); });
+        markers.erase(std::unique(markers.begin(), markers.end(),
+                                  [&](const RectF& a, const RectF& b) { return key(a) == key(b); }),
+                      markers.end());
+        return markers;
+    }
+
+    void spend(std::size_t n) { work_ = n < work_ ? work_ - n : 0; }
+
+    /// The room a label keeps from others: 4 px between two on one line, and
+    /// 1 px between lines, whose text bounds already include the leading.
+    RectF spaced(std::size_t i, Point pos) const {
+        const RectF t = box_at(i, tight_[i], pos);
+        return {t.x - 2.0, t.y - 0.5, t.w + 4.0, t.h + 1.0};
+    }
+
+    RectF box_at(std::size_t i, const RectF& relative, Point pos) const {
+        const Point origin = labels_[i].text.pos;
+        return {relative.x + pos.x - origin.x, relative.y + pos.y - origin.y, relative.w,
+                relative.h};
+    }
+
+    bool inside(const RectF& box) const {
+        constexpr double kSlack = 1e-7;
+        return box.x >= plot_.x - kSlack && box.y >= plot_.y - kSlack &&
+               box.x + box.w <= plot_.x + plot_.w + kSlack &&
+               box.y + box.h <= plot_.y + plot_.h + kSlack;
+    }
+
+    const Surroundings& surroundings(std::size_t i) {
+        Surroundings& n = surroundings_[i];
+        if (n.ready) return n;
+        n.ready = true;
+        const PointLabelRequest& req = requests_[i];
+        const double reach = req.clearance + options_.max_distance + 24.0;
+        const RectF area{req.anchor.x - reach - padded_[i].w, req.anchor.y - reach - padded_[i].h,
+                         2.0 * (reach + padded_[i].w), 2.0 * (reach + padded_[i].h)};
+        spend(markers_.size() + segments_.size());
+        for (const RectF& m : markers_)
+            if (m.x <= area.x + area.w && m.x + m.w >= area.x && m.y <= area.y + area.h &&
+                m.y + m.h >= area.y)
+                n.markers.push_back(m);
+        for (const auto& s : segments_)
+            if (segment_intersects_rect(s.first, s.second, area)) n.segments.push_back(s);
+        return n;
+    }
+
+    // -- slots --------------------------------------------------------------
+
+    enum class Kind { Adjacent, Nudged, Outer };
+
+    /// Add the slot at `pos` when nothing fixed is in its way.
+    void add_slot(std::size_t i, Point pos, Kind kind, double preference) {
+        const PointLabelRequest& req = requests_[i];
+        const RectF box = box_at(i, padded_[i], pos);
+        if (!inside(box)) return;
+        const Surroundings& around = surroundings(i);
+        const RectF tight = box_at(i, tight_[i], pos);
+        // A nudged label stands closer to its dot than the usual gap.
+        const RectF& body = kind == Kind::Nudged ? tight : box;
+        for (std::size_t k = 0; k < around.markers.size(); ++k)
+            if (overlap(body, around.markers[k]) > 1e-7) return spend(k + 1);
+        spend(2 * around.markers.size() + around.segments.size());
+        if (box_or_link_hits_stroke(req.anchor, req.clearance, inflate_rect(tight, 0.8),
+                                    around.segments))
+            return;
+
+        Slot slot{pos, spaced(i, pos), std::nullopt, preference};
+        if (kind != Kind::Nudged && options_.leader_lines) {
+            const Point target = closest_point_on_rect(req.anchor, tight);
+            const double dx = std::abs(target.x - req.anchor.x);
+            const double dy = std::abs(target.y - req.anchor.y);
+            if (kind == Kind::Outer || (dy > 1e-3 && dx > 1e-3) ||
+                (dx < 1e-3 && dy >= req.clearance + 1.5))
+                slot.leader = make_leader_segment(req.anchor, req.clearance, tight, 1.5);
+        }
+        if (kind == Kind::Outer && !slot.leader) return;
+        if (slot.leader) {
+            const std::optional<double> crowding = leader_crowding(i, *slot.leader);
+            if (!crowding) return;
+            const double run = std::abs(slot.leader->b.x - slot.leader->a.x);
+            const double rise = std::abs(slot.leader->b.y - slot.leader->a.y);
+            const double length = ckplots::math::hypot(run, rise);
+            // A short level stroke beside the text reads as a hyphen.
+            if (length < 7.0 && run > 2.0 * rise) return;
+            // The square keeps one label from paying for all: two medium
+            // connectors read better than a short and a very long one.
+            slot.cost += *crowding + 0.10 * length + 0.0012 * length * length;
+        }
+        // Text right beside a foreign dot reads as that dot's name.
+        for (const RectF& m : around.markers) {
+            if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) continue;
+            if (overlap(inflate_rect(tight, 5.0), m) > 1e-7) slot.cost += slot.leader ? 2.5 : 6.0;
+        }
+        slots_[i].list.push_back(std::move(slot));
+    }
+
+    /// How close a connector passes foreign dots (0 = well clear), or nullopt
+    /// when it touches one, crosses a data line or runs along its own.
+    std::optional<double> leader_crowding(std::size_t i, const Segment& seg) {
+        const PointLabelRequest& req = requests_[i];
+        const Surroundings& around = surroundings(i);
+        spend(around.markers.size() + around.segments.size());
+        double crowding = 0.0;
+        for (const RectF& m : around.markers) {
+            if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) {
+                // Its own marker, or one overlapping it: leave that on the
+                // side away from the other point, not across its middle.
+                const Point middle{m.x + m.w / 2.0, m.y + m.h / 2.0};
+                if (dist_sq(middle, req.anchor) > 1.0 &&
+                    segment_intersects_rect(seg.a, seg.b, inflate_rect(m, -0.15 * m.w)))
+                    return std::nullopt;
+                continue;
+            }
+            if (segment_intersects_rect(seg.a, seg.b, inflate_rect(m, 0.5))) return std::nullopt;
+            if (segment_intersects_rect(seg.a, seg.b, inflate_rect(m, 3.0))) crowding += 3.0;
+        }
+        const double own_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
+        for (const auto& d : around.segments) {
+            if (point_to_segment_dist_sq(req.anchor, d.first, d.second) > own_r2) {
+                if (segments_intersect(seg.a, seg.b, d.first, d.second)) return std::nullopt;
+            } else if (point_to_segment_dist_sq(seg.b, d.first, d.second) < 9.0) {
+                return std::nullopt;
+            }
+        }
+        return crowding;
+    }
+
+    void sort_slots(std::size_t i) {
+        SlotList& s = slots_[i];
+        for (std::size_t k = s.order.size(); k < s.list.size(); ++k) s.order.push_back(k);
+        std::sort(s.order.begin(), s.order.end(), [&](std::size_t a, std::size_t b) {
+            return s.list[a].cost != s.list[b].cost ? s.list[a].cost < s.list[b].cost : a < b;
+        });
+    }
+
+    /// The eight places beside the dot, and closer ones for a narrow gap.
+    void add_adjacent_slots(std::size_t i) {
+        if (slots_[i].adjacent) return;
+        slots_[i].adjacent = true;
+        // Right, left, above, below, then the diagonals (see point_label).
+        static constexpr std::array<double, 8> kPreference{0.0, 0.5, 2.5, 2.8, 3.4, 3.6, 3.8, 4.0};
+        for (std::size_t k = 0; k < labels_[i].positions.size(); ++k)
+            add_slot(i, labels_[i].positions[k], Kind::Adjacent,
+                     kPreference[std::min(k, kPreference.size() - 1)]);
+        const PointLabelRequest& req = requests_[i];
+        const RectF& tight = tight_[i];
+        const double gap = req.clearance + 1.5;
+        const double shift = std::min(tight.w * 0.35, 36.0);
+        // Above or below with the text's end over the dot, not its middle.
+        const double end = std::max(shift, tight.w / 2.0 - req.clearance);
+        const double rise = tight.h * 0.35;
+        struct Nudge {
+            double dx, dy;           // side of the dot
+            double slide_x, slide_y; // shift along that side
+            double cost;
+        };
+        const std::array<Nudge, 18> nudges{{
+            {1, 0, 0, -rise, 1.5}, {1, 0, 0, rise, 1.6}, {-1, 0, 0, -rise, 2.0}, {-1, 0, 0, rise, 2.1},
+            {0, -1, 0, 0, 5}, {0, -1, -shift, 0, 5}, {0, -1, shift, 0, 5},
+            {0, 1, 0, 0, 5}, {0, 1, -shift, 0, 5}, {0, 1, shift, 0, 5},
+            {0, -1, -end, 0, 5}, {0, -1, end, 0, 5}, {0, 1, -end, 0, 5}, {0, 1, end, 0, 5},
+            {1, -1, 0, 0, 5}, {-1, -1, 0, 0, 5}, {1, 1, 0, 0, 5}, {-1, 1, 0, 0, 5},
+        }};
+        for (const Nudge& n : nudges) {
+            const double x =
+                req.anchor.x + n.dx * (gap + tight.w / 2.0) - tight.w / 2.0 + n.slide_x;
+            const double y =
+                req.anchor.y + n.dy * (gap + tight.h / 2.0) - tight.h / 2.0 + n.slide_y;
+            add_slot(i, pos_for(i, tight, x, y), Kind::Nudged, n.cost);
+        }
+        sort_slots(i);
+    }
+
+    /// Places farther out in 32 directions, joined to the dot by a connector,
+    /// on the first `rings` rings.
+    void add_outer_slots(std::size_t i, std::size_t rings) {
+        add_adjacent_slots(i);
+        rings = std::min(rings, rings_.size());
+        if (slots_[i].rings >= rings) return;
+        // cos and sin of k * 11.25 degrees, first quadrant.
+        static constexpr std::array<Point, 8> kQuadrant{{{1.0, 0.0},
+                                                         {0.98078528, 0.19509032},
+                                                         {0.92387953, 0.38268343},
+                                                         {0.83146961, 0.55557023},
+                                                         {0.70710678, 0.70710678},
+                                                         {0.55557023, 0.83146961},
+                                                         {0.38268343, 0.92387953},
+                                                         {0.19509032, 0.98078528}}};
+        const PointLabelRequest& req = requests_[i];
+        const RectF& rel = padded_[i];
+        const RectF centers{plot_.x + rel.w / 2.0 + 1.0, plot_.y + rel.h / 2.0 + 1.0,
+                            plot_.w - rel.w - 2.0, plot_.h - rel.h - 2.0};
+        if (centers.w < 0.0 || centers.h < 0.0) return;
+        for (; slots_[i].rings < rings; ++slots_[i].rings) {
+            const double distance = rings_[slots_[i].rings];
+            for (const Point q : kQuadrant)
+                for (const Point u : {q, Point{-q.y, q.x}, Point{-q.x, -q.y}, Point{q.y, -q.x}}) {
+                    if (work_ == 0) return sort_slots(i);
+                    const Point tip{req.anchor.x + u.x * (req.clearance + distance),
+                                    req.anchor.y + u.y * (req.clearance + distance)};
+                    // The label continues in the connector's direction.
+                    const double cx = std::abs(u.x) > 0.25
+                                          ? tip.x + (u.x > 0.0 ? rel.w : -rel.w) / 2.0
+                                          : tip.x;
+                    const double cy = std::abs(u.y) > 0.5
+                                          ? tip.y + (u.y > 0.0 ? rel.h : -rel.h) / 2.0
+                                          : tip.y;
+                    add_centered(i, cx, cy);
+                    // Beside the plot edge, the same place moved inside.
+                    const double ix = std::clamp(cx, centers.x, centers.x + centers.w);
+                    const double iy = std::clamp(cy, centers.y, centers.y + centers.h);
+                    if (std::abs(ix - cx) >= 0.5 || std::abs(iy - cy) >= 0.5)
+                        add_centered(i, ix, iy);
+                }
+        }
+        sort_slots(i);
+    }
+
+    void add_centered(std::size_t i, double cx, double cy) {
+        const RectF& rel = padded_[i];
+        add_slot(i, pos_for(i, rel, cx - rel.w / 2.0, cy - rel.h / 2.0), Kind::Outer, 4.0);
+    }
+
+    /// The text anchor that puts the box `relative` at (x, y).
+    Point pos_for(std::size_t i, const RectF& relative, double x, double y) const {
+        const Point origin = labels_[i].text.pos;
+        return {origin.x + x - relative.x, origin.y + y - relative.y};
+    }
+
+    // -- the search ---------------------------------------------------------
+
+    static bool conflict(const Slot& a, const Slot& b) {
+        if (overlap(a.box, b.box) > 1e-7) return true;
+        if (a.leader && segment_intersects_rect(a.leader->a, a.leader->b, inflate_rect(b.box, 1.5)))
+            return true;
+        if (b.leader && segment_intersects_rect(b.leader->a, b.leader->b, inflate_rect(a.box, 1.5)))
+            return true;
+        constexpr double kGapSq = 2.0 * 2.0;
+        return a.leader && b.leader &&
+               segment_distance_sq(a.leader->a, a.leader->b, b.leader->a, b.leader->b) < kGapSq;
+    }
+
+    void choose(std::size_t i, std::size_t slot_index) {
+        if (!chosen_[i]) placed_.push_back(i);
+        chosen_[i] = slot_index;
+    }
+    void remove(std::size_t i) {
+        if (!chosen_[i]) return;
+        chosen_[i].reset();
+        placed_.erase(std::find(placed_.begin(), placed_.end(), i));
+    }
+
+    /// The placed labels in the way of this slot, or nullopt when there are
+    /// more than `limit`.
+    std::optional<std::vector<std::size_t>> in_the_way(std::size_t i, const Slot& slot,
+                                                       std::size_t limit) {
+        std::vector<std::size_t> out;
+        for (std::size_t n = 0; n < placed_.size(); ++n) {
+            const std::size_t k = placed_[n];
+            if (k == i || !conflict(slot, slots_[k].list[*chosen_[k]])) continue;
+            if (out.size() == limit) {
+                spend(n + 1);
+                return std::nullopt;
+            }
+            out.push_back(k);
+        }
+        spend(placed_.size() + 1);
+        return out;
+    }
+
+    bool take_free_slot(std::size_t i) {
+        add_adjacent_slots(i);
+        const std::vector<Slot>& list = slots_[i].list;
+        for (const std::size_t s : slots_[i].order) {
+            if (work_ == 0) break;
+            if (in_the_way(i, list[s], 0)) {
+                choose(i, s);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Place label i, moving up to kMaxMoves neighbours per slot out of its
+    /// way, each of which may push others in a chain of `depth`. Labels in
+    /// `locked` belong to the chain and stay. Restores everything on failure.
+    bool make_room(std::size_t i, int depth, std::vector<std::size_t>& locked) {
+        if (take_free_slot(i)) return true;
+        if (depth == 0) return false;
+        for (const std::size_t s : slots_[i].order) {
+            if (work_ == 0) break;
+            const auto others = in_the_way(i, slots_[i].list[s], kMaxMoves);
+            if (!others || std::any_of(others->begin(), others->end(), [&](std::size_t k) {
+                    return std::find(locked.begin(), locked.end(), k) != locked.end();
+                }))
+                continue;
+            const std::vector<std::optional<std::size_t>> before = chosen_;
+            const std::vector<std::size_t> placed_before = placed_;
+            const std::size_t locked_before = locked.size();
+            for (const std::size_t k : *others) remove(k);
+            choose(i, s);
+            locked.push_back(i);
+            bool ok = true;
+            for (const std::size_t k : *others) {
+                add_outer_slots(k, rings_.size());
+                if (!make_room(k, depth - 1, locked)) {
+                    ok = false;
+                    break;
+                }
+                locked.push_back(k);
+            }
+            if (ok) return true;
+            chosen_ = before;
+            placed_ = placed_before;
+            locked.resize(locked_before);
+        }
+        return false;
+    }
+
+    double cost_of(std::size_t i) const { return slots_[i].list[*chosen_[i]].cost; }
+
+    bool improve_one(std::size_t i) {
+        const double cost_now = cost_of(i);
+        for (const std::size_t s : slots_[i].order) {
+            const double gain = cost_now - slots_[i].list[s].cost;
+            if (gain <= 1e-6 || work_ == 0) break;
+            const auto others = in_the_way(i, slots_[i].list[s], 2);
+            if (!others) continue;
+            const std::vector<std::optional<std::size_t>> before = chosen_;
+            const std::vector<std::size_t> placed_before = placed_;
+            double old_cost = 0.0;
+            for (const std::size_t k : *others) old_cost += cost_of(k);
+            for (const std::size_t k : *others) remove(k);
+            choose(i, s);
+            double new_cost = 0.0;
+            bool ok = true;
+            for (const std::size_t k : *others) {
+                add_outer_slots(k, rings_.size());
+                ok = take_free_slot(k);
+                if (!ok) break;
+                new_cost += cost_of(k);
+            }
+            if (ok && new_cost - old_cost < gain - 1e-6) return true;
+            chosen_ = before;
+            placed_ = placed_before;
+        }
+        return false;
+    }
+
+    const std::vector<PointLabelRequest>& requests_;
+    const std::vector<RectF> markers_; // without repeats
+    const std::vector<std::pair<Point, Point>>& segments_;
+    const RectF plot_;
+    const PointLabelLayout& options_;
+    const std::vector<LabelPlacement>& labels_;
+    std::vector<RectF> padded_, tight_;
+    std::vector<double> rings_; // distances from the dot, nearest first
+    std::vector<SlotList> slots_;
+    std::vector<Surroundings> surroundings_;
+    std::vector<std::optional<std::size_t>> chosen_;
+    std::vector<std::size_t> placed_;
+    std::size_t work_ = 0; // rectangle comparisons left to this step
+};
+
+} // namespace
+
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const std::vector<RectF>& markers,
                                      const std::vector<RectF>& strokes,
@@ -237,363 +719,25 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
         labels.push_back(point_label(std::move(text), request.anchor, request.clearance, plot,
                                      measurer));
     }
-    std::vector<LabelObstacle> obstacles;
-    obstacles.reserve(markers.size() + strokes.size());
-    for (const RectF& marker : markers) obstacles.push_back({marker, 1.0, true});
-    for (const RectF& stroke : strokes) obstacles.push_back({stroke, 1.0, false});
-    place_labels(labels, obstacles, measurer);
+    PointLabelSolver solver(requests, markers, stroke_segments, plot, options, labels, measurer);
 
-    // The box a label covers at each of its positions, the position
-    // place_labels chose first and the others in their preference order.
-    const auto box_at = [&](const LabelPlacement& label, const RectF& relative, Point p) {
-        return RectF{relative.x + p.x - label.text.pos.x, relative.y + p.y - label.text.pos.y,
-                     relative.w, relative.h};
-    };
-    const auto inside = [&](const RectF& box) {
-        constexpr double kSlack = 1e-7;
-        return box.x >= plot.x - kSlack && box.y >= plot.y - kSlack &&
-               box.x + box.w <= plot.x + plot.w + kSlack &&
-               box.y + box.h <= plot.y + plot.h + kSlack;
-    };
-    const auto overlaps = [](const RectF& a, const RectF& b) {
-        return overlap(a, b) > 1e-7;
-    };
-
-    std::vector<std::size_t> order;
-    order.reserve(labels.size());
+    // Required labels first, so that optional ones settle around them.
+    std::vector<std::size_t> required, optional;
     for (std::size_t i = 0; i < requests.size(); ++i)
-        if (requests[i].required) order.push_back(i);
-    for (std::size_t i = 0; i < requests.size(); ++i)
-        if (!requests[i].required) order.push_back(i);
-
-    std::vector<RectF> relatives;
-    std::vector<RectF> tight_relatives;
-    relatives.reserve(labels.size());
-    tight_relatives.reserve(labels.size());
-    for (const LabelPlacement& label : labels) {
-        relatives.push_back(text_bounds(label.text, measurer, 2.0));
-        tight_relatives.push_back(text_bounds(label.text, measurer, 0.0));
+        (requests[i].required ? required : optional).push_back(i);
+    const std::vector<std::size_t> homeless = solver.place(required);
+    if (!homeless.empty()) {
+        // They show regardless, at the position beside the dot that covers least.
+        std::vector<LabelObstacle> obstacles;
+        obstacles.reserve(markers.size() + strokes.size());
+        for (const RectF& marker : markers) obstacles.push_back({marker, 1.0, true});
+        for (const RectF& stroke : strokes) obstacles.push_back({stroke, 1.0, false});
+        std::vector<LabelPlacement> best = labels;
+        place_labels(best, obstacles, measurer);
+        for (const std::size_t i : homeless) solver.pin(i, best[i].text.pos);
     }
-
-    std::vector<RectF> kept_boxes;
-    std::vector<std::size_t> kept;
-    std::vector<Point> kept_positions;
-    std::vector<std::optional<Segment>> kept_leaders;
-    std::vector<std::size_t> unplaced;
-    std::size_t remaining = 4000000;
-
-    const auto leader_clear = [&](const Segment& seg, const PointLabelRequest& req) {
-        const double own_incident_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
-        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
-                        [&](const std::optional<Segment>& l) {
-                            constexpr double kLeaderClearanceSq = 2.0 * 2.0;
-                            return l && segment_distance_sq(seg.a, seg.b, l->a, l->b) <
-                                            kLeaderClearanceSq;
-                        }))
-            return false;
-        if (std::any_of(kept_boxes.begin(), kept_boxes.end(), [&](const RectF& k) {
-                return segment_intersects_rect(seg.a, seg.b, inflate_rect(k, 1.5));
-            }))
-            return false;
-        if (std::any_of(markers.begin(), markers.end(), [&](const RectF& m) {
-                if (point_in_rect(req.anchor, inflate_rect(m, 1.0))) return false;
-                return segment_intersects_rect(seg.a, seg.b, inflate_rect(m, 1.0));
-            }))
-            return false;
-        if (std::any_of(stroke_segments.begin(), stroke_segments.end(),
-                        [&](const std::pair<Point, Point>& d) {
-                            if (point_to_segment_dist_sq(req.anchor, d.first, d.second) <=
-                                own_incident_r2)
-                                return false;
-                            return segments_intersect(seg.a, seg.b, d.first, d.second);
-                        }))
-            return false;
-        return true;
-    };
-
-    // Phase 1: keep every label that fits cleanly in one of its eight adjacent
-    // (Ring 0) positions without touching any marker, kept label, kept leader,
-    // or data line (and without a data line separating the dot from its label).
-    // Diagonal or above/below Ring-0 placements whose visual gap is large also
-    // get a short non-crossing connector line when leader_lines is enabled.
-    for (const std::size_t i : order) {
-        const PointLabelRequest& req = requests[i];
-        const LabelPlacement& label = labels[i];
-        const RectF& relative = relatives[i];
-        const RectF& tight_rel = tight_relatives[i];
-        std::vector<Point> tries{label.text.pos};
-        for (const Point p : label.positions)
-            if (p.x != label.text.pos.x || p.y != label.text.pos.y) tries.push_back(p);
-        // Prefer tight left/right (connector-free) Ring-0 slots before
-        // diagonal/vertical slots when both are clear of kept obstacles.
-        std::optional<Point> best_p;
-        std::optional<RectF> best_box;
-        std::optional<Segment> best_leader;
-        bool placed = false;
-        for (const Point p : tries) {
-            const RectF box = box_at(label, relative, p);
-            if (!inside(box)) continue;
-            const std::size_t cost =
-                markers.size() + kept_boxes.size() + kept_leaders.size() + stroke_segments.size();
-            if (cost > remaining) {
-                remaining = 0;
-                break;
-            }
-            remaining -= cost;
-            const RectF tight_box = box_at(label, tight_rel, p);
-            const RectF box_pad = inflate_rect(box, 1.5);
-            const bool clear =
-                std::none_of(markers.begin(), markers.end(),
-                             [&](const RectF& m) { return overlaps(box, m); }) &&
-                std::none_of(kept_boxes.begin(), kept_boxes.end(),
-                             [&](const RectF& k) { return overlaps(box, k); }) &&
-                std::none_of(kept_leaders.begin(), kept_leaders.end(),
-                             [&](const std::optional<Segment>& l) {
-                                 return l && segment_intersects_rect(l->a, l->b, box_pad);
-                             }) &&
-                !box_or_link_hits_stroke(req.anchor, req.clearance, inflate_rect(tight_box, 0.8),
-                                         stroke_segments);
-            if (!clear) continue;
-
-            std::optional<Segment> short_leader;
-            if (options.leader_lines) {
-                const Point target = closest_point_on_rect(req.anchor, tight_box);
-                const double dx = std::abs(target.x - req.anchor.x);
-                const double dy = std::abs(target.y - req.anchor.y);
-                const bool needs_connector =
-                    (dy > 1e-3 && dx > 1e-3) || (dx < 1e-3 && dy >= req.clearance + 1.5);
-                if (needs_connector) {
-                    short_leader = make_leader_segment(req.anchor, req.clearance, tight_box, 1.5);
-                    if (short_leader && !leader_clear(*short_leader, req)) continue;
-                }
-            }
-
-            if (!short_leader) {
-                best_p = p;
-                best_box = box;
-                best_leader = std::nullopt;
-                break;
-            }
-            if (!best_p) {
-                best_p = p;
-                best_box = box;
-                best_leader = short_leader;
-            }
-        }
-        if (best_p) {
-            kept_boxes.push_back(*best_box);
-            kept.push_back(i);
-            kept_positions.push_back(*best_p);
-            kept_leaders.push_back(best_leader);
-            placed = true;
-        }
-        if (!placed) unplaced.push_back(i);
-    }
-
-    // Phase 2: for labels that had no clean adjacent slot, search concentric
-    // outer rings and connect to the dot with a non-crossing leader line.
-    const bool try_leaders = options.leader_lines && options.max_distance > 0.0;
-    std::vector<double> rings;
-    if (try_leaders) {
-        constexpr std::array<double, 7> kSteps{4.0, 10.0, 18.0, 30.0, 44.0, 60.0, 76.0};
-        for (double d : kSteps)
-            if (d <= options.max_distance + 1e-6) rings.push_back(d);
-        if (rings.empty() || rings.back() < options.max_distance - 4.0)
-            rings.push_back(options.max_distance);
-    }
-    static const std::array<Point, 24> kDirections{{
-        {1, 0}, {-1, 0}, {0, -1}, {0, 1},
-        {1, -1}, {-1, -1}, {1, 1}, {-1, 1},
-        {2, -1}, {-2, -1}, {1, -2}, {-1, -2},
-        {2, 1}, {-2, 1}, {1, 2}, {-1, 2},
-        {3, -1}, {-3, -1}, {1, -3}, {-1, -3},
-        {3, 1}, {-3, 1}, {1, 3}, {-1, 3},
-    }};
-
-    for (const std::size_t i : unplaced) {
-        const PointLabelRequest& req = requests[i];
-        const LabelPlacement& label = labels[i];
-        const RectF& relative = relatives[i];
-        const RectF& tight_rel = tight_relatives[i];
-        bool placed = false;
-
-        // Before jumping to outer rings, try a slightly tighter cardinal/diagonal
-        // nudge (including left/right-shifted above/below positions) for dots
-        // wedged in a narrow gap between a data line and a neighbour.
-        if (!placed && remaining > 0) {
-            const double tight_clear = req.clearance + 1.5;
-            const double shift = std::min(tight_rel.w * 0.35, 36.0);
-            struct Nudge {
-                double dx;
-                double dy;
-                double x_shift;
-            };
-            const std::array<Nudge, 12> kNudges{{
-                {0, -1, 0.0},   {0, -1, -shift}, {0, -1, shift},
-                {0, 1, 0.0},    {0, 1, -shift},  {0, 1, shift},
-                {1, 0, 0.0},    {-1, 0, 0.0},    {1, -1, 0.0},
-                {-1, -1, 0.0},  {1, 1, 0.0},     {-1, 1, 0.0},
-            }};
-            for (const Nudge n : kNudges) {
-                const double x = req.anchor.x + n.dx * (tight_clear + tight_rel.w / 2.0) -
-                                 tight_rel.w / 2.0 + n.x_shift;
-                const double y = req.anchor.y + n.dy * (tight_clear + tight_rel.h / 2.0) -
-                                 tight_rel.h / 2.0;
-                const Point pos{label.text.pos.x + x - tight_rel.x,
-                                label.text.pos.y + y - tight_rel.y};
-                const RectF box = box_at(label, relative, pos);
-                if (!inside(box)) continue;
-                const RectF tight_box = box_at(label, tight_rel, pos);
-                const RectF box_pad = inflate_rect(box, 1.5);
-                const bool clear =
-                    std::none_of(markers.begin(), markers.end(),
-                                 [&](const RectF& m) { return overlaps(tight_box, m); }) &&
-                    std::none_of(kept_boxes.begin(), kept_boxes.end(),
-                                 [&](const RectF& k) { return overlaps(box, k); }) &&
-                    std::none_of(kept_leaders.begin(), kept_leaders.end(),
-                                 [&](const std::optional<Segment>& l) {
-                                     return l && segment_intersects_rect(l->a, l->b, box_pad);
-                                 }) &&
-                    !box_or_link_hits_stroke(req.anchor, req.clearance,
-                                             inflate_rect(tight_box, 0.8), stroke_segments);
-                if (!clear) continue;
-                kept_boxes.push_back(box);
-                kept.push_back(i);
-                kept_positions.push_back(pos);
-                kept_leaders.push_back(std::nullopt);
-                placed = true;
-                break;
-            }
-        }
-
-        if (!placed && try_leaders && remaining > 0) {
-            for (const double ring_d : rings) {
-                bool found_on_ring = false;
-                double best_stroke = std::numeric_limits<double>::infinity();
-                double best_len = std::numeric_limits<double>::infinity();
-                Point best_pos{};
-                RectF best_box{};
-                Segment best_leader{};
-
-                for (const Point dir_raw : kDirections) {
-                    const double dlen = ckplots::math::hypot(dir_raw.x, dir_raw.y);
-                    const double ux = dir_raw.x / dlen;
-                    const double uy = dir_raw.y / dlen;
-                    const double tip_x = req.anchor.x + ux * (req.clearance + ring_d);
-                    const double tip_y = req.anchor.y + uy * (req.clearance + ring_d);
-                    const double raw_bx = ux > 0.25    ? tip_x
-                                          : ux < -0.25 ? tip_x - relative.w
-                                                       : tip_x - relative.w / 2.0;
-                    const double raw_by = uy > 0.5    ? tip_y
-                                          : uy < -0.5 ? tip_y - relative.h
-                                                      : tip_y - relative.h / 2.0;
-                    const double raw_cx = raw_bx + relative.w / 2.0;
-                    const double raw_cy = raw_by + relative.h / 2.0;
-                    const double min_cx = plot.x + relative.w / 2.0 + 1.0;
-                    const double max_cx = plot.x + plot.w - relative.w / 2.0 - 1.0;
-                    const double min_cy = plot.y + relative.h / 2.0 + 1.0;
-                    const double max_cy = plot.y + plot.h - relative.h / 2.0 - 1.0;
-                    if (min_cx > max_cx || min_cy > max_cy) continue;
-
-                    // Test the natural ray position first, then a plot-clamped
-                    // shift (helps dots close to the right/top plot border).
-                    std::array<Point, 2> centers{{{raw_cx, raw_cy},
-                                                  {std::clamp(raw_cx, min_cx, max_cx),
-                                                   std::clamp(raw_cy, min_cy, max_cy)}}};
-                    const std::size_t n_centers =
-                        (std::abs(centers[0].x - centers[1].x) < 0.5 &&
-                         std::abs(centers[0].y - centers[1].y) < 0.5)
-                            ? 1
-                            : 2;
-
-                    for (std::size_t ci = 0; ci < n_centers; ++ci) {
-                        const double bx = centers[ci].x - relative.w / 2.0;
-                        const double by = centers[ci].y - relative.h / 2.0;
-                        const Point pos{label.text.pos.x + bx - relative.x,
-                                        label.text.pos.y + by - relative.y};
-                        const RectF box = box_at(label, relative, pos);
-                        if (!inside(box)) continue;
-
-                        const RectF tight_box = box_at(label, tight_rel, pos);
-                        const std::optional<Segment> seg =
-                            make_leader_segment(req.anchor, req.clearance, tight_box, 1.5);
-                        if (!seg) continue;
-                        const double seg_len =
-                            ckplots::math::hypot(seg->b.x - seg->a.x, seg->b.y - seg->a.y);
-                        if (seg_len > options.max_distance + 12.0) continue;
-
-                        const std::size_t work =
-                            markers.size() * 2 + kept_boxes.size() * 2 + kept_leaders.size() * 2 +
-                            stroke_segments.size() * 2;
-                        if (work > remaining) {
-                            remaining = 0;
-                            break;
-                        }
-                        remaining -= work;
-
-                        // 1. Label box must clear all markers, kept labels, kept leaders,
-                        //    and data lines (and no data line may separate dot and label).
-                        if (std::any_of(markers.begin(), markers.end(),
-                                        [&](const RectF& m) { return overlaps(box, m); }))
-                            continue;
-                        if (std::any_of(kept_boxes.begin(), kept_boxes.end(),
-                                        [&](const RectF& k) { return overlaps(box, k); }))
-                            continue;
-                        const RectF box_pad = inflate_rect(box, 1.5);
-                        if (std::any_of(kept_leaders.begin(), kept_leaders.end(),
-                                        [&](const std::optional<Segment>& l) {
-                                            return l && segment_intersects_rect(l->a, l->b, box_pad);
-                                        }))
-                            continue;
-                        if (box_or_link_hits_stroke(req.anchor, req.clearance,
-                                                    inflate_rect(tight_box, 0.8), stroke_segments))
-                            continue;
-
-                        // 2. Leader line must never cross other leaders, other labels,
-                        //    other markers, or non-incident data-line segments.
-                        if (!leader_clear(*seg, req)) continue;
-
-                        double stroke_ov = 0.0;
-                        for (const RectF& sb : strokes) stroke_ov += overlap(box, sb);
-                        if (!found_on_ring ||
-                            std::tie(stroke_ov, seg_len) < std::tie(best_stroke, best_len)) {
-                            found_on_ring = true;
-                            best_stroke = stroke_ov;
-                            best_len = seg_len;
-                            best_pos = pos;
-                            best_box = box;
-                            best_leader = *seg;
-                        }
-                    }
-                    if (remaining == 0) break;
-                }
-                if (found_on_ring) {
-                    kept_boxes.push_back(best_box);
-                    kept.push_back(i);
-                    kept_positions.push_back(best_pos);
-                    kept_leaders.push_back(best_leader);
-                    placed = true;
-                    break;
-                }
-                if (remaining == 0) break;
-            }
-        }
-
-        // Required labels always show, falling back to their best Ring-0 slot.
-        if (!placed && req.required) {
-            kept_boxes.push_back(box_at(label, relative, label.text.pos));
-            kept.push_back(i);
-            kept_positions.push_back(label.text.pos);
-            kept_leaders.push_back(std::nullopt);
-        }
-    }
-
-    // Drawn in request order, so the scene does not depend on the order in
-    // which labels were considered.
-    std::vector<std::size_t> by_request(kept.size());
-    for (std::size_t k = 0; k < kept.size(); ++k) by_request[k] = k;
-    std::sort(by_request.begin(), by_request.end(),
-              [&](std::size_t a, std::size_t b) { return kept[a] < kept[b]; });
+    solver.place(optional);
+    solver.improve();
 
     ShapeStyle leader_style;
     leader_style.stroke = options.leader_color.value_or(default_leader_color);
@@ -601,13 +745,14 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
     leader_style.dash = options.leader_dash;
     leader_style.cap = LineCap::Round;
 
+    // Drawn in request order, so the scene does not depend on the search.
     PlacedPointLabels out;
-    out.labels.reserve(kept.size());
-    for (const std::size_t k : by_request) {
-        if (kept_leaders[k])
-            out.leaders.push_back(LineItem{kept_leaders[k]->a, kept_leaders[k]->b, leader_style});
-        TextItem text = labels[kept[k]].text;
-        text.pos = kept_positions[k];
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        const Slot* slot = solver.slot(i);
+        if (slot == nullptr) continue;
+        if (slot->leader) out.leaders.push_back(LineItem{slot->leader->a, slot->leader->b, leader_style});
+        TextItem text = labels[i].text;
+        text.pos = slot->pos;
         out.labels.push_back(std::move(text));
     }
     return out;
