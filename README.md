@@ -10,10 +10,10 @@ C++20 library that needs nothing but the standard library.
   and a table heatmap. The XY chart and the heatmap carry extensions Mermaid's
   own renderers do not have (see [the syntax extensions](docs/syntax-extensions.md)).
 - **Charts**: a figure and axes model with line, scatter, bar, area, step,
-  histogram, box, violin, heatmap, pie, radar, polar, OHLC, waterfall, funnel
-  and more series, structured charts (Sankey, treemap, quadrant, calendar,
-  gauge, table heatmap), log and symlog scales, legends, colour scales and
-  collision-free point labels.
+  histogram, box, violin, heatmap, contour, vector field, colour grid, pie,
+  radar, polar, OHLC, waterfall, funnel and more series, structured charts
+  (Sankey, treemap, quadrant, calendar, gauge, table heatmap), log and symlog
+  scales, legends, colour scales and collision-free point labels.
 - **Output**: a scene graph and a standalone SVG writer.
 - **Deterministic**: the same input gives the same bytes on every platform.
   Text is measured with compiled-in font metrics, floating point is compiled

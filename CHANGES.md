@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- New `QuiverSeries` (`Axes::quiver`): a vector field, with arrows whose length
+  shows the size of the vector or is the same everywhere, or plain dashes for a
+  slope field.
+- New `ColorGridSeries` (`Axes::color_grid`): a grid of cells in given colours
+  on numeric axes, for example the domain colouring of a complex function.
+  Neighbouring cells show no seam in any output format.
+- `draw_series()` draws series into a frame the caller has laid out, for
+  programs that own their axes. `clip_polyline()` cuts a line at a rectangle.
+  Both are in `cplot/draw.hpp`.
+
 ## 0.1.2 — 2026-12-22
 
 - Point labels are placed together instead of one after the other: a label

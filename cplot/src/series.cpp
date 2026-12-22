@@ -25,6 +25,7 @@
 #include <ckplots/math.hpp>
 #include <ckplots/math.hpp>
 
+#include "cplot/draw.hpp"
 #include "cplot/figure.hpp"
 #include "cplot/stats.hpp"
 #include "cplot/text.hpp"
@@ -1335,16 +1336,20 @@ void LineSeries::build_geometry(const detail::GeomContext& ctx,
     ShapeStyle dot_style;
     dot_style.fill = ctx.color;
     dot_style.stroke_width = 0.0;
+    const auto stroke = [&](std::vector<Point> line) {
+        note_stroke(ctx, line, style.stroke_width);
+        out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{std::move(line), style});
+    };
     for (auto& run : resolve_runs(*px, *py, missing_, ctx)) {
         if (run.size() == 1) {
             out.emplace_back(std::in_place_type<CircleItem>, CircleItem{run[0], ctx.stroke_width * 0.9, dot_style});
-        } else if (smooth_) {
-            std::vector<Point> curve = monotone_spline(run);
-            note_stroke(ctx, curve, style.stroke_width);
-            out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{std::move(curve), style});
+            continue;
+        }
+        std::vector<Point> line = smooth_ ? monotone_spline(run) : std::move(run);
+        if (ctx.clip == nullptr) {
+            stroke(std::move(line));
         } else {
-            note_stroke(ctx, run, style.stroke_width);
-            out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{std::move(run), style});
+            for (std::vector<Point>& part : clip_polyline(line, *ctx.clip)) stroke(std::move(part));
         }
     }
     if (marker_ != Marker::None) {

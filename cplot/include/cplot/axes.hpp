@@ -245,6 +245,15 @@ public:
                                    std::initializer_list<double> y,
                                    std::initializer_list<double> values,
                                    std::size_t rows, std::size_t cols);
+    /// Grid of cells in given colours: x (cols entries) and y (rows entries)
+    /// are cell centres, colors is row-major rows x cols.
+    ColorGridSeries& color_grid(std::span<const double> x, std::span<const double> y,
+                                std::span<const Color> colors, std::size_t rows,
+                                std::size_t cols);
+    /// Vector field: an arrow along (u, v) at every (x, y). With
+    /// QuiverSeries::heads(false) and u = 1, a slope field.
+    QuiverSeries& quiver(std::span<const double> x, std::span<const double> y,
+                         std::span<const double> u, std::span<const double> v);
     /// Deterministic hexagonal 2-D density aggregation.
     HexbinSeries& hexbin(std::span<const double> x, std::span<const double> y,
                          int bins = 24);

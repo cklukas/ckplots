@@ -441,6 +441,9 @@ struct GeomContext {
     std::vector<StrokeSegment>* stroke_segments = nullptr;
     /// True when the series requests bold labels (point labels & legend).
     bool bold = false;
+    /// Where data lines are cut. Null leaves them whole: a panel hides what
+    /// lies outside its plot area, and keeps the line's full extent.
+    const RectF* clip = nullptr;
 };
 
 } // namespace detail
@@ -1685,6 +1688,82 @@ private:
     std::size_t cols_ = 0;
     ColorScale color_scale_;
     bool colorbar_ = false;
+};
+
+/// A grid of cells whose colours the caller has chosen, on numeric axes.
+///
+/// For data whose colour is not one value read from a colormap: the domain
+/// colouring of a complex function, a map of classes, a small picture. `x`
+/// and `y` are strictly increasing cell centres and `colors` is row-major,
+/// rows × cols. A fully transparent colour leaves its cell empty. Opaque
+/// neighbours are drawn without a seam in every output format.
+class ColorGridSeries : public SeriesBase<ColorGridSeries> {
+public:
+    ColorGridSeries() = default;
+    ColorGridSeries(std::span<const double> x, std::span<const double> y,
+                    std::span<const Color> colors, std::size_t rows, std::size_t cols);
+
+    ColorGridSeries& set_data(std::span<const double> x, std::span<const double> y,
+                              std::span<const Color> colors, std::size_t rows,
+                              std::size_t cols);
+
+    Extent extent() const override;
+    void build_geometry(const detail::GeomContext& ctx,
+                        std::vector<SceneItem>& out) const override;
+    std::size_t point_count() const override { return colors_.size(); }
+    bool legend_filled() const override { return true; }
+
+private:
+    std::vector<double> x_, y_;
+    std::vector<Color> colors_;
+    std::size_t rows_ = 0;
+    std::size_t cols_ = 0;
+};
+
+/// A field of directions: one arrow per sample (x, y) along its vector
+/// (u, v), centred on the sample.
+///
+/// The arrow shows the direction as it looks on the axes, so an arrow along a
+/// curve is tangent to the drawn curve whatever the two scales are. Its length
+/// shows the size of the vector, the longest arrow standing for the largest
+/// one, unless uniform_length() makes all arrows equally long. A sample whose
+/// vector is zero, or whose arrow would be shorter than two pixels, has no
+/// direction to show and is left out; so is a sample with a missing value.
+///
+/// heads(false) draws plain dashes, which is how a slope field is shown: pass
+/// 1 for every u and the slopes for v.
+class QuiverSeries : public SeriesBase<QuiverSeries> {
+public:
+    QuiverSeries() = default;
+    QuiverSeries(std::span<const double> x, std::span<const double> y,
+                 std::span<const double> u, std::span<const double> v);
+
+    QuiverSeries& set_data(std::span<const double> x, std::span<const double> y,
+                           std::span<const double> u, std::span<const double> v);
+    /// All arrows as long as the longest, instead of a length that shows the
+    /// size of the vector.
+    QuiverSeries& uniform_length(bool value = true);
+    /// Length of the longest arrow as a fraction of the distance between the
+    /// samples (default 0.75). On a grid that distance is the smaller of its
+    /// two spacings, so arrows do not reach their neighbours up to 1.
+    QuiverSeries& relative_length(double fraction);
+    /// Length of the longest arrow in pixels, instead of relative_length().
+    /// 0 returns to the relative length.
+    QuiverSeries& max_length(double pixels);
+    /// Draw arrowheads (the default) or plain dashes.
+    QuiverSeries& heads(bool value = true);
+
+    Extent extent() const override;
+    void build_geometry(const detail::GeomContext& ctx,
+                        std::vector<SceneItem>& out) const override;
+    std::size_t point_count() const override { return x_.size(); }
+
+private:
+    std::vector<double> x_, y_, u_, v_;
+    double max_length_ = 0.0;      ///< pixels; 0 = relative_length_ applies
+    double relative_length_ = 0.75;
+    bool uniform_ = false;
+    bool heads_ = true;
 };
 
 /// One deterministic hexagonal aggregate produced by HexbinSeries.

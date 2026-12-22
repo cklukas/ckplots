@@ -45,7 +45,7 @@ std::pair<double, double> padded_constant(double input) {
 }
 
 void require_grid(std::span<const double> x, std::span<const double> y,
-                  std::span<const double> values, std::size_t rows,
+                  std::size_t value_count, std::size_t rows,
                   std::size_t cols, const char* what) {
     if (rows == 0 || cols == 0)
         throw Error(cworks::validation_failed(std::string(what) +
@@ -53,10 +53,10 @@ void require_grid(std::span<const double> x, std::span<const double> y,
     if (cols > std::numeric_limits<std::size_t>::max() / rows)
         throw Error(cworks::validation_failed(std::string(what) +
             ": rows * columns overflows size_t"));
-    if (x.size() != cols || y.size() != rows || values.size() != rows * cols) {
+    if (x.size() != cols || y.size() != rows || value_count != rows * cols) {
         throw Error(cworks::validation_failed(std::string(what) +
             ": x/y/value sizes must be cols/rows/rows*cols (got " + std::to_string(x.size()) + "/" +
-            std::to_string(y.size()) + "/" + std::to_string(values.size()) + ", expected " +
+            std::to_string(y.size()) + "/" + std::to_string(value_count) + ", expected " +
             std::to_string(cols) + "/" + std::to_string(rows) + "/" + std::to_string(rows * cols) +
             ")"));
     }
@@ -213,6 +213,55 @@ double inverse_normal(double p) {
            (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0);
 }
 
+/// How many pixels one data unit covers at `value`, with the sign of the
+/// direction: negative where the scale runs down the canvas.
+double pixels_per_unit(const Scale& scale, double value) {
+    const double span = scale.domain_hi() - scale.domain_lo();
+    if (scale.kind() == ScaleKind::Linear || scale.kind() == ScaleKind::DateTime)
+        return span != 0.0 ? (scale.pixel_hi() - scale.pixel_lo()) / span : 0.0;
+    // Any other scale stretches from place to place, so the slope of the
+    // mapping is taken beside the value, on a step in proportion to it: a
+    // logarithmic scale then never steps over zero.
+    const double step = 1e-6 * (value != 0.0 ? std::abs(value) : std::abs(span));
+    if (!(step > 0.0)) return 0.0;
+    return (scale.map(value + step) - scale.map(value - step)) / (2.0 * step);
+}
+
+/// The distance between neighbouring samples at the pixel positions (x, y).
+double sample_distance(std::vector<double> x, std::vector<double> y) {
+    struct Line {
+        std::size_t count = 0;  ///< distinct positions
+        double span = 0.0;      ///< from the first to the last
+        double gap = 0.0;       ///< the smallest between two of them
+    };
+    const auto measure = [](std::vector<double>& at) {
+        std::sort(at.begin(), at.end());
+        Line line{1, at.back() - at.front(), 0.0};
+        double last = at.front();
+        for (const double position : at) {
+            if (position - last < 1e-6) continue; // the same row or column
+            line.gap = line.count == 1 ? position - last : std::min(line.gap, position - last);
+            last = position;
+            ++line.count;
+        }
+        return line;
+    };
+    const std::size_t samples = x.size();
+    const Line columns = measure(x);
+    const Line rows = measure(y);
+    constexpr double kAlone = 30.0; // nothing to measure a single sample by
+    if (columns.count == 1 && rows.count == 1) return kAlone;
+    if (columns.count == 1) return rows.gap;
+    if (rows.count == 1) return columns.gap;
+    // On a grid, even one with holes, few rows and columns hold all samples.
+    // Scattered samples have a row and a column each, and the smallest gap
+    // between those says nothing about how far apart the samples are: they
+    // get the spacing of a square grid of their number over the same area.
+    if (columns.count * rows.count <= 4 * samples) return std::min(columns.gap, rows.gap);
+    return std::sqrt(columns.span * rows.span) /
+           std::max(1.0, std::sqrt(static_cast<double>(samples)) - 1.0);
+}
+
 template <class T, class... Args>
 T& emplace_scientific(Axes& axes, Args&&... args) {
     auto owned = std::make_unique<T>(std::forward<Args>(args)...);
@@ -235,7 +284,7 @@ SpectrogramSeries& SpectrogramSeries::set_data(std::span<const double> x,
                                                 std::span<const double> y,
                                                 std::span<const double> values,
                                                 std::size_t rows, std::size_t cols) {
-    require_grid(x, y, values, rows, cols, "spectrogram");
+    require_grid(x, y, values.size(), rows, cols, "spectrogram");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     values_.assign(values.begin(), values.end());
@@ -305,6 +354,200 @@ void SpectrogramSeries::build_geometry(const detail::GeomContext& ctx,
                                    style});
         }
     }
+}
+
+// -- ColorGridSeries ---------------------------------------------------------
+
+ColorGridSeries::ColorGridSeries(std::span<const double> x, std::span<const double> y,
+                                 std::span<const Color> colors, std::size_t rows,
+                                 std::size_t cols) {
+    set_data(x, y, colors, rows, cols);
+}
+
+ColorGridSeries& ColorGridSeries::set_data(std::span<const double> x, std::span<const double> y,
+                                           std::span<const Color> colors, std::size_t rows,
+                                           std::size_t cols) {
+    require_grid(x, y, colors.size(), rows, cols, "color grid");
+    x_.assign(x.begin(), x.end());
+    y_.assign(y.begin(), y.end());
+    colors_.assign(colors.begin(), colors.end());
+    rows_ = rows;
+    cols_ = cols;
+    return *this;
+}
+
+Extent ColorGridSeries::extent() const {
+    Extent extent;
+    if (x_.empty() || y_.empty()) return extent;
+    const std::vector<double> xe = cell_edges(x_);
+    const std::vector<double> ye = cell_edges(y_);
+    extent.include(xe.front(), ye.front());
+    extent.include(xe.back(), ye.back());
+    return extent;
+}
+
+void ColorGridSeries::build_geometry(const detail::GeomContext& ctx,
+                                     std::vector<SceneItem>& out) const {
+    if (x_.empty() || y_.empty()) return;
+    const std::vector<double> xe = cell_edges(x_);
+    const std::vector<double> ye = cell_edges(y_);
+    const auto color_at = [&](std::size_t row, std::size_t col) -> const Color& {
+        return colors_[row * cols_ + col];
+    };
+    const auto opaque = [&](std::size_t row, std::size_t col) {
+        return color_at(row, col).a >= 1.0;
+    };
+    // Where an edge falls between two pixels, two abutting cells each cover a
+    // part of the pixel and the background shows through the rest. A cell
+    // therefore reaches a pixel under each neighbour drawn after it, which
+    // then paints its own edge over solid colour. Only opaque cells can do
+    // this: a translucent neighbour would show the overlap.
+    constexpr double kOverlap = 1.0;
+    for (std::size_t row = 0; row < rows_; ++row) {
+        for (std::size_t col = 0; col < cols_; ++col) {
+            const Color& color = color_at(row, col);
+            if (!(color.a > 0.0)) continue;
+            const double x0 = ctx.x.map(xe[col]);
+            const double x1 = ctx.x.map(xe[col + 1]);
+            const double y0 = ctx.y.map(ye[row]);
+            const double y1 = ctx.y.map(ye[row + 1]);
+            RectF rect{std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0), std::abs(y1 - y0)};
+            const bool beside = col + 1 < cols_ && opaque(row, col) && opaque(row, col + 1);
+            const bool beyond = row + 1 < rows_ && opaque(row, col) && opaque(row + 1, col);
+            if (beside) {
+                if (x1 < x0) rect.x -= kOverlap;
+                rect.w += kOverlap;
+            }
+            // Reaching in both directions also covers the corner of the cell
+            // diagonally across, so that one has to be there too.
+            if (beyond && (!beside || opaque(row + 1, col + 1))) {
+                if (y1 < y0) rect.y -= kOverlap;
+                rect.h += kOverlap;
+            }
+            ShapeStyle style;
+            style.fill = color;
+            out.emplace_back(std::in_place_type<RectItem>, RectItem{rect, style});
+        }
+    }
+}
+
+// -- QuiverSeries ------------------------------------------------------------
+
+QuiverSeries::QuiverSeries(std::span<const double> x, std::span<const double> y,
+                           std::span<const double> u, std::span<const double> v) {
+    set_data(x, y, u, v);
+}
+
+QuiverSeries& QuiverSeries::set_data(std::span<const double> x, std::span<const double> y,
+                                     std::span<const double> u, std::span<const double> v) {
+    if (y.size() != x.size() || u.size() != x.size() || v.size() != x.size())
+        throw Error(cworks::validation_failed(
+            "quiver: x, y, u and v must have the same length (got " + std::to_string(x.size()) +
+            "/" + std::to_string(y.size()) + "/" + std::to_string(u.size()) + "/" +
+            std::to_string(v.size()) + ")"));
+    x_.assign(x.begin(), x.end());
+    y_.assign(y.begin(), y.end());
+    u_.assign(u.begin(), u.end());
+    v_.assign(v.begin(), v.end());
+    missing_ = MissingPolicy::Drop;
+    return *this;
+}
+
+QuiverSeries& QuiverSeries::uniform_length(bool value) {
+    uniform_ = value;
+    return *this;
+}
+
+QuiverSeries& QuiverSeries::max_length(double pixels) {
+    if (!std::isfinite(pixels) || pixels < 0.0)
+        throw Error(cworks::validation_failed("quiver: max_length must be zero or positive"));
+    max_length_ = pixels;
+    return *this;
+}
+
+QuiverSeries& QuiverSeries::relative_length(double fraction) {
+    if (!std::isfinite(fraction) || !(fraction > 0.0))
+        throw Error(cworks::validation_failed("quiver: relative_length must be positive"));
+    relative_length_ = fraction;
+    max_length_ = 0.0;
+    return *this;
+}
+
+QuiverSeries& QuiverSeries::heads(bool value) {
+    heads_ = value;
+    return *this;
+}
+
+Extent QuiverSeries::extent() const {
+    Extent extent;
+    for (std::size_t i = 0; i < x_.size(); ++i)
+        if (std::isfinite(x_[i]) && std::isfinite(y_[i])) extent.include(x_[i], y_[i]);
+    return extent;
+}
+
+void QuiverSeries::build_geometry(const detail::GeomContext& ctx,
+                                  std::vector<SceneItem>& out) const {
+    struct Arrow {
+        Point at;
+        double ux, uy; ///< direction in pixels, length 1
+        double size;   ///< size of the vector in data units
+    };
+    std::vector<Arrow> arrows;
+    arrows.reserve(x_.size());
+    double largest = 0.0;
+    for (std::size_t i = 0; i < x_.size(); ++i) {
+        const double size = ckplots::math::hypot(u_[i], v_[i]);
+        const Point at{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
+        const double dx = u_[i] * pixels_per_unit(ctx.x, x_[i]);
+        const double dy = v_[i] * pixels_per_unit(ctx.y, y_[i]);
+        const double length = ckplots::math::hypot(dx, dy);
+        if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(size) ||
+            !std::isfinite(length) || !(size > 0.0) || !(length > 0.0))
+            continue;
+        arrows.push_back({at, dx / length, dy / length, size});
+        largest = std::max(largest, size);
+    }
+    if (arrows.empty()) return;
+
+    double longest = max_length_;
+    if (longest == 0.0) {
+        std::vector<double> columns, rows;
+        for (const Arrow& arrow : arrows) {
+            columns.push_back(arrow.at.x);
+            rows.push_back(arrow.at.y);
+        }
+        longest = relative_length_ * sample_distance(std::move(columns), std::move(rows));
+    }
+
+    constexpr double kShortest = 2.0;
+    PathItem shafts;
+    shafts.style.stroke = ctx.color;
+    shafts.style.stroke_width = ctx.stroke_width;
+    shafts.style.cap = LineCap::Round;
+    shafts.style.join = LineJoin::Round;
+    PathItem heads;
+    heads.style.fill = ctx.color;
+    for (const Arrow& arrow : arrows) {
+        const double length = uniform_ ? longest : longest * (arrow.size / largest);
+        if (length < kShortest) continue;
+        const Point tail{arrow.at.x - 0.5 * length * arrow.ux, arrow.at.y - 0.5 * length * arrow.uy};
+        const Point tip{arrow.at.x + 0.5 * length * arrow.ux, arrow.at.y + 0.5 * length * arrow.uy};
+        if (!heads_) {
+            shafts.move_to(tail).line_to(tip);
+            continue;
+        }
+        const double head = std::min(5.0, 0.35 * length);
+        const double half_width = 0.55 * head;
+        const Point base{tip.x - head * arrow.ux, tip.y - head * arrow.uy};
+        // The shaft ends under the head: its round end would blunt the tip.
+        shafts.move_to(tail).line_to(base);
+        heads.move_to(tip)
+            .line_to({base.x - half_width * arrow.uy, base.y + half_width * arrow.ux})
+            .line_to({base.x + half_width * arrow.uy, base.y - half_width * arrow.ux})
+            .close();
+    }
+    if (!shafts.subpaths.empty()) out.emplace_back(std::in_place_type<PathItem>, std::move(shafts));
+    if (!heads.subpaths.empty()) out.emplace_back(std::in_place_type<PathItem>, std::move(heads));
 }
 
 // -- HexbinSeries ------------------------------------------------------------
@@ -650,6 +893,17 @@ SpectrogramSeries& Axes::spectrogram(std::initializer_list<double> x,
                                      std::size_t rows, std::size_t cols) {
     const std::vector<double> vx(x), vy(y), vv(values);
     return spectrogram(vx, vy, vv, rows, cols);
+}
+
+ColorGridSeries& Axes::color_grid(std::span<const double> x, std::span<const double> y,
+                                  std::span<const Color> colors, std::size_t rows,
+                                  std::size_t cols) {
+    return emplace_scientific<ColorGridSeries>(*this, x, y, colors, rows, cols);
+}
+
+QuiverSeries& Axes::quiver(std::span<const double> x, std::span<const double> y,
+                           std::span<const double> u, std::span<const double> v) {
+    return emplace_scientific<QuiverSeries>(*this, x, y, u, v);
 }
 
 HexbinSeries& Axes::hexbin(std::span<const double> x, std::span<const double> y, int bins) {
