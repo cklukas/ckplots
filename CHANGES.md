@@ -1,6 +1,6 @@
 # Changes
 
-## 0.2.0 — DATE
+## 0.2.0 — 2026-12-23
 
 ### Mermaid diagrams
 
@@ -49,6 +49,8 @@ type by type.
 - A name belongs to the mark it is nearest to, in quadrant, scatter, bubble and
   line charts, pies and Sankey diagrams: beside it, or with a short connector. A
   name without room is left out and reported.
+- A crowd of names takes 0.7 s at most instead of 2 s, and fewer names are left
+  out. Some connectors are longer for it.
 - Values in bars, stacks and cells, and names on a crowded axis, no longer lie on
   each other.
 - Numbers are written out for readers: 100000 instead of 1e+05.
@@ -60,6 +62,7 @@ type by type.
 - The entries a legend has no room for are reported by name.
 - A table of equal values has a colour scale with readable ticks, also for very
   large values.
+- A line thinned by `downsample()` counts and marks only the points it draws.
 - **Changed:** a heat map in which every value is missing is refused, like other
   charts without data. It was an empty grid.
 - Text is readable on every coloured area, in every theme.
