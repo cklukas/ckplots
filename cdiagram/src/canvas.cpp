@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <utility>
 
 #include <ckplots/math.hpp>
@@ -214,13 +215,14 @@ public:
 
     Leg(Point p, Point q)
         : upright_(std::abs(q.y - p.y) > std::abs(q.x - p.x)),
-          sign_(upright_ ? (q.y < p.y ? -1.0 : 1.0) : (q.x < p.x ? -1.0 : 1.0)), parts_{{p, q}} {}
+          sign_(upright_ ? (q.y < p.y ? -1.0 : 1.0) : (q.x < p.x ? -1.0 : 1.0)), whole_{p, q} {}
 
     /// Take away what lies in `box`. Tells whether that reaches the point
     /// where the stretch begins, and the one where it ends.
     void cut(const RectF& box, bool& at_begin, bool& at_end) {
         const double lo = upright_ ? box.y : box.x, hi = lo + (upright_ ? box.h : box.w);
         const double before = sign_ > 0.0 ? lo : -hi, behind = sign_ > 0.0 ? hi : -lo;
+        if (!std::exchange(cut_, true)) parts_.push_back(whole_);
         // The parts lie one behind the other, so only those beside the box
         // have to be looked at: a line may cross a thousand others.
         auto part = std::partition_point(parts_.begin(), parts_.end(),
@@ -249,14 +251,18 @@ public:
         }
     }
 
-    const std::vector<Part>& parts() const { return parts_; }
+    std::span<const Part> parts() const {
+        return cut_ ? std::span<const Part>(parts_) : std::span<const Part>(&whole_, 1);
+    }
 
 private:
     double along(Point at) const { return sign_ * (upright_ ? at.y : at.x); }
 
     bool upright_;
     double sign_;
-    std::vector<Part> parts_;
+    Part whole_;
+    bool cut_ = false;         ///< a gap was near it; of a hundred stretches one or two are
+    std::vector<Part> parts_;  ///< from then on
     bool begins_ = true, ends_ = true;  ///< the first part begins, the last one ends, where the stretch does
 };
 
@@ -264,15 +270,24 @@ private:
 
 std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
                                             const std::vector<RectF>& gaps, double pad) {
+    if (route.size() < 2) return {};  // a point is no line
+    Point low = route.front(), high = low;
+    for (const Point& p : route) {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+    }
     std::vector<Leg> legs;
     // Whether the line still goes on from each stretch to the next one.
     std::vector<bool> goes_on(route.size(), true);
-    bool whole = true;
     for (const RectF& gap : gaps) {
         if (gap.w <= 0.0 || gap.h <= 0.0) continue;
         const RectF box{gap.x - pad, gap.y - pad, gap.w + 2.0 * pad, gap.h + 2.0 * pad};
-        if (std::exchange(whole, false))
+        // Of all the gaps of a picture few are near one of its lines.
+        if (high.x < box.x || low.x > box.x + box.w || high.y < box.y || low.y > box.y + box.h) continue;
+        if (legs.empty()) {
+            legs.reserve(route.size());
             for (std::size_t i = 0; i + 1 < route.size(); ++i) legs.emplace_back(route[i], route[i + 1]);
+        }
         for (std::size_t i = 0; i < legs.size(); ++i) {
             const auto [left, right] = std::minmax(route[i].x, route[i + 1].x);
             const auto [top, bottom] = std::minmax(route[i].y, route[i + 1].y);
@@ -283,14 +298,15 @@ std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
             if (at_end) goes_on[i + 1] = false;
         }
     }
-    if (whole) return {route};
     std::vector<std::vector<Point>> pieces;
+    if (legs.empty()) pieces.push_back(route);
     for (std::size_t i = 0; i < legs.size(); ++i)
         for (std::size_t k = 0; k < legs[i].parts().size(); ++k) {
             const Leg::Part& part = legs[i].parts()[k];
             if (k > 0 || i == 0 || !goes_on[i]) pieces.push_back({part.from});
             pieces.back().push_back(part.to);
         }
+    for (std::vector<Point>& piece : pieces) piece.shrink_to_fit();  // the picture keeps them
     return pieces;
 }
 
@@ -424,19 +440,19 @@ void Canvas::add_link(RectF box, std::string href, std::string link_title, std::
         cplot::LinkRegion{box, std::move(href), std::move(link_title), std::move(target)});
 }
 
-cplot::Scene Canvas::bake() const {
+cplot::Scene Canvas::bake() {
     cplot::Scene scene;
     scene.width = width;
     scene.height = height;
     scene.background = background;
-    scene.meta_title = title;
-    scene.meta_description = description;
+    scene.meta_title = std::move(title);
+    scene.meta_description = std::move(description);
     scene.meta_generator = "cdiagram";
 
     // A diagram is one drawing surface, not a plot: no clip, no bands, just
     // the items in the order they were drawn.
-    scene.root.add(items_);
-    scene.root.link_regions = links_;
+    scene.root.add(std::exchange(items_, {}));
+    scene.root.link_regions = std::exchange(links_, {});
     if (links_left_out_ > 0)
         scene.diagnostics.push_back(
             {cworks::Diagnostic::Severity::Warning,

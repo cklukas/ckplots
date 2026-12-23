@@ -72,6 +72,7 @@ struct Region {
     /// Its own direction. Only a region beside others has one; that of a
     /// single region is the direction of its composite state.
     std::optional<Direction> direction{};
+    std::size_t line = 0;  ///< of the `--` or the `{` it begins with
 };
 
 /// A state with states inside.
@@ -79,6 +80,7 @@ struct Composite {
     int state = 0;
     std::vector<int> regions{};  ///< those that hold a state, in source order
     std::optional<Direction> direction{};
+    std::size_t line = 0;        ///< where its block opens
 };
 
 struct Transition {

@@ -196,11 +196,13 @@ struct Frame {
     int composite = -1;  ///< the composite state it is the frame of, or…
     int region = -1;     ///< …the concurrent region it holds
     std::optional<state::Direction> direction{};
+    std::size_t line = 0;
     int cluster = -1;    ///< its number in the layout
 };
 
 /// A note and where it goes.
 struct PlacedNote {
+    std::size_t line = 0;
     Label label{};
     DagNodeSize size{};
     Side side = Side::Right;
@@ -280,7 +282,7 @@ private:
                 region_frame_[r] = parent;
                 if (regions.size() < 2) continue;
                 region_frame_[r] = static_cast<int>(frames_.size());
-                frames_.push_back({parent, -1, r, model_.regions[r].direction, -1});
+                frames_.push_back({parent, -1, r, model_.regions[r].direction, model_.regions[r].line, -1});
             }
         };
         add_regions(model_.top, -1);
@@ -289,7 +291,7 @@ private:
             const int number = static_cast<int>(frames_.size());
             composite_frame_[c] = number;
             frames_.push_back({region_frame_[model_.states[composite.state].region], static_cast<int>(c), -1,
-                               composite.direction, -1});
+                               composite.direction, composite.line, -1});
             add_regions(composite.regions, number);
         }
 
@@ -408,6 +410,7 @@ private:
             cluster.parent = parent;
             if (frame.direction) cluster.dir = frame.direction->dir;
             cluster.min_height = least;
+            cluster.line = frame.line;
             graph_.clusters.push_back(cluster);
         }
         for (std::size_t s = 0; s < count; ++s) {
@@ -423,13 +426,13 @@ private:
                             sizes_[s].h = std::max(sizes_[s].h, 2.0 * (reach + 9.0));
                     room.h = std::max({room.h, sizes_[s].h, stack_height(static_cast<int>(s), note.side)});
                 }
-            node_of_[s] = add_node(room, cluster);
+            node_of_[s] = add_node(room, cluster, model_.states[s].line);
         }
 
         // The layout refuses these numbers too, but in its own terms.
-        if (graph_.clusters.size() > 128)
-            throw Error(cworks::validation_failed(
-                name_ + " diagram: more than 128 composite states, regions and states with notes beside them"));
+        if (graph_.clusters.size() > kMaxDagClusters)
+            refuse(graph_.clusters[kMaxDagClusters].line,
+                   "more than 128 composite states, regions and states with notes beside them cannot be drawn");
 
         for (std::size_t k = 0; k < model_.transitions.size(); ++k) add_transition(k);
         for (PlacedNote& note : notes_) {
@@ -437,26 +440,33 @@ private:
             // The next rank is to the right where the flow goes there.
             const bool after = (direction_of(model_.states[note.state].region) == FlowDir::Right) ==
                                (note.side == Side::Right);
-            note.node = add_node(note.size, cluster_of_region(model_.states[note.state].region));
+            note.node = add_node(note.size, cluster_of_region(model_.states[note.state].region), note.line);
             note.edge = static_cast<int>(graph_.edges.size());
             const DagEnd state = end_of(note.state), here(note.node);
             graph_.edges.push_back(after ? DagEdge{state, here} : DagEdge{here, state});
+            graph_.edges.back().line = note.line;
         }
         for (const state::LooseNote& loose : model_.loose_notes) {
             add_note(loose.text, Side::Right, -1, loose.region);
-            notes_.back().node = add_node(notes_.back().size, cluster_of_region(loose.region));
+            notes_.back().node = add_node(notes_.back().size, cluster_of_region(loose.region), loose.text.line);
         }
-        if (graph_.nodes.size() > 1024)
-            throw Error(cworks::validation_failed(name_ + " diagram: more than 1024 states and notes"));
+        if (graph_.nodes.size() > kMaxDagNodes)
+            refuse(graph_.node_lines[kMaxDagNodes],
+                   "more than 1024 states and notes cannot be drawn (a transition between a composite state and a "
+                   "state inside it counts as one more)");
+    }
+    [[noreturn]] void refuse(std::size_t line, std::string_view what) const {
+        throw Error(cworks::validation_failed(at_line(name_, line, what)));
     }
 
     int cluster_of_region(int region) const {
         const int frame = region_frame_[region];
         return frame < 0 ? -1 : frames_[frame].cluster;
     }
-    int add_node(DagNodeSize size, int cluster) {
+    int add_node(DagNodeSize size, int cluster, std::size_t line) {
         graph_.nodes.push_back(size);
         graph_.node_cluster.push_back(cluster);
+        graph_.node_lines.push_back(line);
         return static_cast<int>(graph_.nodes.size()) - 1;
     }
     DagEnd end_of(int s) const {
@@ -477,7 +487,7 @@ private:
             while (model_.composites[model_.regions[region].composite].state != outer)
                 region = model_.states[model_.composites[model_.regions[region].composite].state].region;
             Port& port = ports_.back();
-            port.node = add_node({8.0, 2.0}, cluster_of_region(region));
+            port.node = add_node({8.0, 2.0}, cluster_of_region(region), t.line);
             port.at_start = out;
             graph_.gates.push_back(port.node);
             // Always before the state, so that it lies near the frame.
@@ -491,6 +501,7 @@ private:
 
     void add_note(const state::Text& text, Side side, int s, int region) {
         PlacedNote note;
+        note.line = text.line;
         note.label = label(text, colors_.note);
         note.size = {note.label.width() + 2.0 * kNotePadX,
                      std::max(note.label.height(), font_.size) + 2.0 * kNotePadY};
@@ -513,14 +524,17 @@ private:
     /// Returns the cluster the state goes into.
     int wrap_with_notes(int s, int cluster) {
         double left = 0.0, right = 0.0;
+        std::size_t line = 0;
         for (const PlacedNote& note : notes_)
             if (note.state == s && note.beside) {
                 double& room = note.side == Side::Left ? left : right;
                 room = std::max(room, note.size.w + kNoteGap);
+                if (line == 0) line = note.line;
             }
         if (left == 0.0 && right == 0.0) return cluster;
         DagCluster wrapper;
         wrapper.parent = cluster;
+        wrapper.line = line;
         wrapper.margin = {left, right, 0.0, 0.0};
         const int number = static_cast<int>(graph_.clusters.size());
         graph_.clusters.push_back(wrapper);
@@ -574,7 +588,10 @@ private:
                 *size = {size->w + more.w, size->h + more.h};
             grown = true;
         }
-        if (grown) layout_ = layout_dag(graph_, params_);
+        if (grown) {
+            layout_ = {};  // its lines can be megabytes
+            layout_ = layout_dag(graph_, params_);
+        }
     }
 
     RectF frame_rect(std::size_t c) const {
@@ -601,7 +618,7 @@ private:
     void place_routes() {
         for (std::size_t k = 0; k < model_.transitions.size(); ++k) {
             const state::Transition& t = model_.transitions[k];
-            std::vector<Point> route = layout_.routes[k];
+            std::vector<Point> route = std::move(layout_.routes[k]);
             for (Point& p : route) p = shift(p);
             const Port& port = ports_[k];
             if (port.node >= 0 && route.size() > 1) {
@@ -828,7 +845,7 @@ private:
         line.stroke = colors_.transition.stroke.value_or(style_.edge);
         line.stroke_width = 1.4;
         for (std::size_t k = 0; k < model_.transitions.size(); ++k) {
-            const std::vector<Point>& route = routes_[k];
+            const std::vector<Point> route = std::move(routes_[k]);
             if (route.size() < 2) {
                 warn(model_.transitions[k].line, "this transition could not be drawn");
                 continue;

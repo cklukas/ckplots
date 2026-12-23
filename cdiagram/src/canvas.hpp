@@ -153,7 +153,8 @@ public:
     /// Scene::diagnostics says.
     void add_link(RectF box, std::string href, std::string link_title = {}, std::string target = {});
 
-    cplot::Scene bake() const;
+    /// The picture. What was drawn goes into it, so the canvas is empty after.
+    cplot::Scene bake();
 
     /// What has been drawn so far, in drawing order.
     const std::vector<cplot::SceneItem>& items() const { return items_; }

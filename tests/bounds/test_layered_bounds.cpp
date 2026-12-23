@@ -120,7 +120,7 @@ TEST_CASE("bounds: a link's text is not copied without end") {
     const std::string text(1200, 'x');
     CHECK_EQ(refusal("flowchart TD\n" + all + " -->|" + text + "| " + others + "\n"),
              std::string("flowchart (line 2): the text of this link would be drawn 4096 times, once on each of its "
-                         "edges, and all such texts together have more than 40000 lines: shorten the text, or join "
+                         "edges, and all such texts together have more than 65536 lines: shorten the text, or join "
                          "fewer nodes with one link"));
     // The same for the name of a link, which is not drawn.
     CHECK_EQ(refusal("flowchart TD\n" + all + " " + std::string(20000, 'e') + "@--> " + others + "\n"),

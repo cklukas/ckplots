@@ -125,7 +125,6 @@ struct Scope {
 
 /// What is only of interest while reading a region.
 struct RegionNotes {
-    std::size_t line = 0;   ///< of the `--` it begins with
     bool occupied = false;  ///< something was said in it…
     bool leads = false;     ///< …and its direction before that
     int start = -1;
@@ -365,8 +364,8 @@ private:
 
     int add_region(int composite, std::size_t line) {
         const int region = static_cast<int>(model_.regions.size());
-        model_.regions.push_back({composite, std::nullopt});
-        notes_.push_back({line, false, false, -1, -1, {}});
+        model_.regions.push_back({composite, std::nullopt, line});
+        notes_.push_back({false, false, -1, -1, {}});
         (composite < 0 ? model_.top : model_.composites[composite].regions).push_back(region);
         return region;
     }
@@ -446,13 +445,13 @@ private:
                 throw Error(cworks::validation_failed(
                     at_line(name_, line_, "more than " + std::to_string(kMaxComposites) + " composite states")));
             const int composite = static_cast<int>(model_.composites.size());
-            model_.composites.push_back({s, {}, std::nullopt});
+            model_.composites.push_back({s, {}, std::nullopt, line_});
             model_.states[s].composite = composite;
             model_.states[s].region = scope().region;
             add_region(composite, line_);
         } else if (opened_[s] == 0) {
             const int first = model_.composites[model_.states[s].composite].regions.front();
-            warn(line_, "'" + model_.states[s].id + "' has a block in line " + std::to_string(notes_[first].line) +
+            warn(line_, "'" + model_.states[s].id + "' has a block in line " + std::to_string(model_.regions[first].line) +
                             " already; what stands in this one is drawn in the same frame");
         }
         if (open_.size() > 2 * kMaxComposites)
@@ -834,7 +833,7 @@ private:
             if (notes_[first].leads) std::swap(direction, model_.regions[first].direction);
             for (std::size_t i = 0; i < regions.size() && regions.size() > 1; ++i)
                 if (members[regions[i]] == 0)
-                    warn(notes_[regions[std::max<std::size_t>(i, 1)]].line,
+                    warn(model_.regions[regions[std::max<std::size_t>(i, 1)]].line,
                          "'--' separates two regions, but one of them is empty (ignored)");
             std::erase_if(regions, [&](int region) { return members[region] == 0; });
             if (regions.size() != 1) return;

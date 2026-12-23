@@ -43,11 +43,11 @@ they need to end 8 px apart. The start and the end of a state diagram, pictures,
 and symbols without a text keep their size.
 
 These diagrams have at most 1024 boxes, 4096 connections and 128 frames. A
-connection may bend in every row it passes, and there are at most 65536 such
-bends. In a flowchart, `a & b -->|text| c & d` draws its text on each of its
-four edges; all such copies together have at most 40000 lines. A larger diagram
-is refused, with a message that names its type and, except for frames that need
-too many bends, the line where it becomes too large.
+connection may bend in every row it passes, and in a flowchart
+`a & b -->|text| c & d` draws its text on each of its four edges. There are at
+most 65536 such bends and repeated lines of text, both together. A larger
+diagram is refused, with a message that names its type and, except for frames
+that need too many bends, the line where it becomes too large.
 
 ### Links
 
@@ -236,7 +236,9 @@ What is decided differently, or left open by Mermaid:
 - A name with spaces in it is reported, and drawn.
 
 A diagram has at most 1024 states and notes, 4096 transitions, and 128
-composite states, regions and states with notes beside them.
+composite states, regions and states with notes beside them. A transition
+between a composite state and a state inside it takes a place among the states
+as well.
 
 ## ZenUML
 

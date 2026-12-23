@@ -336,7 +336,10 @@ std::vector<Spot> trace(const std::vector<Turn>& turns, DagCurve curve) {
         const double cross = (p.b - a.b) * (c.d - p.d) - (p.d - a.d) * (c.b - p.b);
         bends[i] = std::abs(cross) > 1e-7 ? 1 : 0;
     }
+    constexpr int kSteps = 8;  // of the curve at a bend
     std::vector<Spot> out;
+    out.reserve(2 + static_cast<std::size_t>(std::count(bends.begin(), bends.end(), 1)) *
+                        (curve == DagCurve::Smooth ? kSteps + 1 : 1));
     const auto put = [&](Spot s) {
         if (out.empty() || std::abs(s.b - out.back().b) > 1e-9 || std::abs(s.d - out.back().d) > 1e-9)
             out.push_back(s);
@@ -360,7 +363,6 @@ std::vector<Spot> trace(const std::vector<Turn>& turns, DagCurve curve) {
         const Spot from{p.b + (a.b - p.b) / la * ra, p.d + (a.d - p.d) / la * ra};
         const Spot to{p.b + (c.b - p.b) / lc * rc, p.d + (c.d - p.d) / lc * rc};
         put(from);
-        constexpr int kSteps = 8;
         for (int s = 1; s < kSteps; ++s) {
             const double t = static_cast<double>(s) / kSteps, u = 1.0 - t;
             put({u * u * from.b + 2.0 * u * t * p.b + t * t * to.b,
@@ -2603,11 +2605,20 @@ void Account::refuse(std::size_t line, std::string_view what) const {
                                                    : std::string(type) + ": " + std::string(what)));
 }
 
+void Account::add_copies(std::size_t lines, std::size_t line) {
+    copied_lines += lines;
+    if (copied_lines > kMaxDagParts)
+        refuse(line, "too many connections have the same text: more than 65536 repeated lines of text cannot be drawn");
+}
+
 /// Every bend and every label is an item of a layer, so this bounds the time
 /// and the memory of all that follows.
 void Account::add_bend(std::size_t line) {
-    if (++bends > kMaxDagBends)
-        refuse(line, "too many connections pass too many ranks: more than 65536 bends cannot be drawn");
+    if (++bends > kMaxDagParts - copied_lines)
+        refuse(line, copied_lines == 0
+                         ? "too many connections pass too many ranks: more than 65536 bends cannot be drawn"
+                         : "too many connections pass too many ranks: more than 65536 bends and repeated lines of "
+                           "text cannot be drawn");
 }
 
 Layout lay_out(const Graph& graph, const Spacing& spacing, Account& account) {

@@ -9,11 +9,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <locale>
 #include <map>
 #include <optional>
 #include <set>
 #include <sstream>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cworks/base64.hpp>
@@ -652,14 +655,15 @@ bool is_script_link(std::string_view href) {
 
 namespace {
 
-/// FNV-1a over the document's content: the part of an element id that makes
-/// it differ from picture to picture and the same from run to run.
-std::string checksum(std::string_view text) {
+/// FNV-1a over the document's content, given in pieces: the part of an element
+/// id that makes it differ from picture to picture and the same from run to run.
+std::string checksum(std::initializer_list<std::string_view> content) {
     std::uint64_t hash = 0xCBF29CE484222325ULL;
-    for (const char c : text) {
-        hash ^= static_cast<unsigned char>(c);
-        hash *= 0x100000001B3ULL;
-    }
+    for (const std::string_view text : content)
+        for (const char c : text) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= 0x100000001B3ULL;
+        }
     static constexpr char kDigits[] = "0123456789abcdef";
     std::string out;
     for (int shift = 60; shift >= 16; shift -= 4) out.push_back(kDigits[(hash >> shift) & 0xF]);
@@ -751,7 +755,8 @@ std::string SvgRenderer::render(const Scene& scene) const {
         o << "  </g>\n";
     }
 
-    const std::string body = o.str();
+    // A picture can have megabytes, so its text is moved on and not copied.
+    std::string body = std::move(o).str();
     const std::string title = escape_xml(scene.meta_title);
     const std::string description = escape_xml(scene.meta_description);
     const std::string w_attr =
@@ -780,7 +785,7 @@ std::string SvgRenderer::render(const Scene& scene) const {
     std::string id;
     if (!title.empty() || !description.empty())
         id = options_.id_prefix.empty()
-                 ? "ck-" + checksum(w_attr + "|" + h_attr + "|" + title + "|" + description + "|" + body)
+                 ? "ck-" + checksum({w_attr, "|", h_attr, "|", title, "|", description, "|", body})
                  : options_.id_prefix;
     if (!options_.id_prefix.empty() && !id.empty() && id.back() == '-') id.pop_back();
     if (!title.empty() || !label.empty()) {
@@ -796,7 +801,9 @@ std::string SvgRenderer::render(const Scene& scene) const {
     head << ">\n";
     if (!title.empty()) head << "  <title id=\"" << id << "-title\">" << title << "</title>\n";
     if (!description.empty()) head << "  <desc id=\"" << id << "-desc\">" << description << "</desc>\n";
-    return head.str() + body + "</svg>\n";
+    body.insert(0, head.str());
+    body += "</svg>\n";
+    return body;
 }
 
 } // namespace cplot

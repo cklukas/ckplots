@@ -299,6 +299,9 @@ cplot::Scene render(std::string_view source, const RenderOptions& options) {
         failure = cworks::from_exception(error);
         failure->summary = "the diagram could not be drawn, because of a fault in the program (" +
                            std::string(error.what()) + ")";
+    } catch (...) {
+        failure = cworks::internal_error("an exception that is no std::exception");
+        failure->summary = "the diagram could not be drawn, because of a fault in the program";
     }
     throw Error(std::move(*failure));
 }

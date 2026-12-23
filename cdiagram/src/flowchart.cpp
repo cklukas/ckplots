@@ -265,6 +265,7 @@ private:
             edge.label = {edge_label(k).width(), edge_label(k).height()};
             edge.min_length = e.length;
             edge.curve = e.curve.value_or(settings_.curve);
+            edge.copied_lines = copied_lines_[k];
             graph_.edges.push_back(edge);
         }
         // A bar lies across the flow, so its shape depends on which way the
@@ -290,9 +291,9 @@ private:
     /// that have it in the same font. Each of them draws it again, though, and
     /// `a & b & … -->|text| c & d & …` is a few bytes more for as many copies
     /// as there may be edges, so how much text they make is limited before any
-    /// of it is drawn. A text that is drawn once is as long as the source.
+    /// of it is drawn: here for the texts alone, by the layout together with
+    /// the bends. A text that is drawn once is as long as the source.
     void read_edge_labels() {
-        constexpr std::size_t kMostLines = 40000;
         constexpr std::size_t kLineLength = 50;
         std::map<std::tuple<std::size_t, double, bool, bool>, std::size_t> known;
         std::vector<std::size_t> edges_of(model_.link_words.size(), 0);
@@ -305,9 +306,11 @@ private:
                            font.style == cplot::FontStyle::Italic), edge_labels_.size());
             if (fresh) edge_labels_.push_back(label(words.text, words.line, e.style, settings_.wrap));
             edge_label_of_.push_back(it->second);
-            if (++edges_of[e.words] > 1)
-                lines += edge_labels_[it->second].run_count() + words.text.size() / kLineLength;
-            if (lines > kMostLines) refuse_copies(e.words);
+            const bool again = ++edges_of[e.words] > 1;
+            copied_lines_.push_back(
+                again ? edge_labels_[it->second].run_count() + words.text.size() / kLineLength : 0);
+            lines += copied_lines_.back();
+            if (lines > kMaxDagParts) refuse_copies(e.words);
         }
     }
     [[noreturn]] void refuse_copies(std::size_t words) const {
@@ -316,7 +319,7 @@ private:
         throw Error(cworks::validation_failed(
             at_line("flowchart", model_.link_words[words].line,
                     "the text of this link would be drawn " + std::to_string(times) +
-                        " times, once on each of its edges, and all such texts together have more than 40000 lines: "
+                        " times, once on each of its edges, and all such texts together have more than 65536 lines: "
                         "shorten the text, or join fewer nodes with one link")));
     }
     const Label& edge_label(std::size_t k) const { return edge_labels_[edge_label_of_[k]]; }
@@ -358,7 +361,10 @@ private:
             graph_.nodes[i] = figures_[i].size;
             grown = true;
         }
-        if (grown) layout_ = layout_dag(graph_, settings_.layout);
+        if (grown) {
+            layout_ = {};  // its lines can be megabytes
+            layout_ = layout_dag(graph_, settings_.layout);
+        }
 
         // Authored placement (the documented front-matter extension) corrects
         // the computed layout; it never replaces it. A diagram with no block,
@@ -377,7 +383,7 @@ private:
             return end.is_cluster ? std::vector<Point>{}
                                   : flow::outline_at(figures_[end.index], shift(layout_.centers[end.index]));
         };
-        routes_ = layout_.routes;
+        routes_ = std::move(layout_.routes);
         for (std::size_t k = 0; k < routes_.size(); ++k) {
             for (Point& p : routes_[k]) p = shift(p);
             routes_[k] = clip_route(std::move(routes_[k]), outline(model_.edges[k].from), outline(model_.edges[k].to));
@@ -423,7 +429,7 @@ private:
         for (std::size_t k = 0; k < model_.edges.size(); ++k) {
             const flow::Edge& e = model_.edges[k];
             if (e.stroke == flow::Stroke::Invisible) continue; // it only shapes the layout
-            const std::vector<Point>& route = routes_[k];
+            const std::vector<Point> route = std::move(routes_[k]);
             if (route.size() < 2) {
                 report(cworks::Diagnostic::Severity::Warning, model_.link_words[e.words].line,
                        "this link joins a subgraph to something inside it and was not drawn");
@@ -516,6 +522,7 @@ private:
     std::vector<Label> node_labels_{};
     std::vector<Label> edge_labels_{};
     std::vector<std::size_t> edge_label_of_{}; ///< by edge
+    std::vector<std::size_t> copied_lines_{};  ///< by edge, see DagEdge::copied_lines
     std::vector<FrameTitle> titles_{};
     std::vector<Figure> figures_{};
 

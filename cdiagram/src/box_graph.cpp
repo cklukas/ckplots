@@ -165,7 +165,7 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
                                       &layout_.cluster_rects, &layout_.title_rects})
         for (RectF& rect : *rects)
             if (rect.w > 0.0) rect = {rect.x + margin_, rect.y + margin_, rect.w, rect.h};
-    routes_ = layout_.routes;
+    routes_ = std::move(layout_.routes);
     for (std::size_t k = 0; k < routes_.size(); ++k) {
         for (Point& p : routes_[k]) p = {p.x + margin_, p.y + margin_};
         const auto outline = [&](DagEnd end) {
@@ -229,7 +229,10 @@ void BoxGraphDrawing::lay_out(DagGraph& dag, const DagParams& params) {
     const std::vector<DagNodeSize> missing = missing_room(dag, params, layout_, kPerLine);
     for (std::size_t i = 0; i < missing.size(); ++i)
         dag.nodes[i] = {dag.nodes[i].w + missing[i].w, dag.nodes[i].h + missing[i].h};
-    if (!missing.empty()) layout_ = layout_dag(dag, params);
+    if (!missing.empty()) {
+        layout_ = {};  // its lines can be megabytes
+        layout_ = layout_dag(dag, params);
+    }
     for (std::size_t i = 0; i < dag.nodes.size(); ++i) graph_.boxes[i].size = dag.nodes[i];
 }
 
@@ -270,7 +273,7 @@ void BoxGraphDrawing::draw_frames() {
 
 void BoxGraphDrawing::draw_relation(std::size_t k) {
     const BoxGraph::Relation& relation = graph_.relations[k];
-    const std::vector<Point>& route = routes_[k];
+    const std::vector<Point> route = std::move(routes_[k]);
     if (route.size() < 2) {
         diagnose(options_, cworks::Diagnostic::Severity::Warning,
                  at_line(type_, relation.line,
