@@ -70,8 +70,8 @@ TEST_CASE("treemap: every name is drawn or among those without room") {
         }
         if (count == 1) CHECK(scene.unplaced_labels.empty());
         if (count >= 60) CHECK(!scene.unplaced_labels.empty());
-        CHECK(scene.meta_description.find("No room") == std::string::npos ==
-              scene.unplaced_labels.empty());
+        CHECK_EQ(scene.meta_description.find("No room") == std::string::npos,
+                 scene.unplaced_labels.empty());
         // A tile without a word of its own says it to the pointer.
         for (const RectItem& tile : items<RectItem>(scene)) {
             bool said = false;
