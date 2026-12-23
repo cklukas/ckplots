@@ -165,12 +165,12 @@ TEST_CASE("bounds: a Gantt chart whose tasks all wait for all others") {
 
 TEST_CASE("bounds: a layered graph has at most 1024 nodes") {
     check_refused(flowchart(1025, [](int i) { return "  n" + std::to_string(i) + "\n"; }),
-                  "graph exceeds 1024 nodes, 4096 edges, or 128 clusters");
+                  "flowchart (line 1026): more than 1024 nodes cannot be drawn");
 }
 
 TEST_CASE("bounds: a layered graph has at most 4096 edges") {
     check_refused(flowchart(4097, [](int) { return std::string("  a --> b\n"); }),
-                  "graph exceeds 1024 nodes, 4096 edges, or 128 clusters");
+                  "flowchart (line 4098): more than 4096 links cannot be drawn");
 }
 
 TEST_CASE("bounds: a layered graph has at most 128 clusters") {
@@ -179,17 +179,17 @@ TEST_CASE("bounds: a layered graph has at most 128 clusters") {
                                 const std::string id = std::to_string(i);
                                 return "  subgraph s" + id + "\n    n" + id + "\n  end\n";
                             }),
-                  "graph exceeds 1024 nodes, 4096 edges, or 128 clusters");
+                  "more than 128 subgraphs cannot be drawn");
 }
 
-TEST_CASE("bounds: a layered graph has at most 65536 routing points") {
+TEST_CASE("bounds: a layered graph has at most 65536 bends") {
     // A chain of 200 ranks and 400 links from its first node to its last:
-    // each link needs one routing point per rank it crosses, 198 of them.
+    // each link bends once in every rank it crosses, 198 of them.
     std::string source = flowchart(199, [](int i) {
         return "  c" + std::to_string(i) + " --> c" + std::to_string(i + 1) + "\n";
     });
     for (int i = 0; i < 400; ++i) source += "  c0 --> c199\n";
-    check_refused(source, "graph exceeds 65536 routing points");
+    check_refused(source, "more than 65536 bends cannot be drawn");
 }
 
 namespace {

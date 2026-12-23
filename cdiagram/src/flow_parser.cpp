@@ -438,9 +438,13 @@ private:
     /// The layout's own limits, checked while reading: a line of a few hundred
     /// names can ask for a million links.
     void check_size(std::size_t line) const {
-        if (model_.nodes.size() > 1024 || model_.edges.size() > 4096 || clusters_.size() > 128)
+        const char* many = model_.nodes.size() > kMaxDagNodes     ? "1024 nodes"
+                           : model_.edges.size() > kMaxDagEdges   ? "4096 links"
+                           : clusters_.size() > kMaxDagClusters ? "128 subgraphs"
+                                                                : nullptr;
+        if (many != nullptr)
             throw Error(cworks::validation_failed(
-                at_line("flowchart", line, "graph exceeds 1024 nodes, 4096 edges, or 128 clusters")));
+                at_line("flowchart", line, std::string("more than ") + many + " cannot be drawn")));
     }
 
     // -- before the statements ---------------------------------------------------
@@ -704,18 +708,17 @@ private:
         std::vector<DagEnd> from = add(first);
         for (const Written& w : written) {
             const std::vector<DagEnd> to = add(w.to);
+            model_.link_words.push_back({w.id, w.text, w.line});
             for (const DagEnd& a : from)
                 for (const DagEnd& b : to) {
                     Edge edge;
-                    edge.id = w.id;
+                    edge.words = model_.link_words.size() - 1;
                     edge.from = a;
                     edge.to = b;
                     edge.stroke = w.link.stroke;
                     edge.start = w.link.start;
                     edge.end = w.link.end;
                     edge.length = w.link.length;
-                    edge.text = w.text;
-                    edge.line = w.line;
                     model_.edges.push_back(std::move(edge));
                     check_size(w.line);
                 }
@@ -963,13 +966,16 @@ private:
             }
         }
         std::map<std::string, std::vector<std::size_t>> edges_by_id;
+        std::vector<StyleProps> styles; // of each link, before linkStyle
+        for (const LinkWords& words : model_.link_words) {
+            styles.push_back(every_link_.props);
+            if (!words.id.empty()) styles.back().merge(model_.sheet.resolve(words.id, false));
+        }
         for (std::size_t k = 0; k < model_.edges.size(); ++k) {
             Edge& e = model_.edges[k];
-            e.style = every_link_.props;
+            e.style = styles[e.words];
             e.curve = every_link_.curve;
-            if (e.id.empty()) continue;
-            edges_by_id[e.id].push_back(k);
-            e.style.merge(model_.sheet.resolve(e.id, false));
+            if (const std::string& id = model_.link_words[e.words].id; !id.empty()) edges_by_id[id].push_back(k);
         }
         for (const LinkStyle& style : link_styles_)
             for (const int k : style.edges) {

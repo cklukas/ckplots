@@ -19,7 +19,7 @@ set_tests_properties(ckplots PROPERTIES
 # Input bounds run on their own with a short timeout: a lost bound turns a
 # refusal into a run of minutes, which should fail here, not stall the suite.
 add_executable(ckplots_bounds_tests bounds/test_bounds.cpp bounds/test_chart_bounds.cpp
-    bounds/test_structure_bounds.cpp test_main.cpp)
+    bounds/test_layered_bounds.cpp bounds/test_structure_bounds.cpp test_main.cpp)
 target_include_directories(ckplots_bounds_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ckplots_bounds_tests PRIVATE ckplots::ckplots)
 ckplots_target(ckplots_bounds_tests)
