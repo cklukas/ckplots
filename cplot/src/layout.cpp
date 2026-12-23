@@ -2653,6 +2653,28 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     return std::move(panel).build();
 }
 
+/// The numbers of a round panel's rings, right of its upward spoke. From the
+/// outermost ring inwards, a number that would touch the last one is left out.
+void label_rings(PanelLayers& panel, const TickSet& rings, const Scale& scale, double lo, double hi,
+                 Point center, const Font& font, const Theme& theme) {
+    std::optional<double> last;
+    for (std::size_t i = rings.ticks.size(); i-- > 0;) {
+        const Tick& tick = rings.ticks[i];
+        if (tick.value < lo || tick.value > hi) continue;
+        const double distance = scale.map(tick.value);
+        if (last && distance > *last - font.size) continue;
+        last = distance;
+        TextItem label;
+        label.pos = {center.x + 5.0, center.y - distance};
+        label.text = tick.label;
+        label.font = font;
+        label.color = theme.muted_text_color;
+        label.halign = HAlign::Left;
+        label.valign = VAlign::Middle;
+        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    }
+}
+
 /// Radar panel: category spokes, straight-sided ring grid at nice radial
 /// tick values, one polygon per series.
 Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
@@ -2754,11 +2776,16 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     if (const int rings = radars.front()->ring_count(); rings > 0) {
         r_ticks = {};
         r_ticks.step = (hi - lo) / rings;
+        std::vector<double> values;
         for (int i = 0; i <= rings; ++i) {
             // The last ring is the range's end itself, not a sum near it.
             const double value = i == rings ? hi : lo + r_ticks.step * i;
-            r_ticks.ticks.push_back({value, detail::format_tick_value(value, 0.0)});
+            r_ticks.ticks.push_back({value, {}});
+            values.push_back(value);
         }
+        std::vector<std::string> labels = detail::value_labels(values);
+        for (std::size_t i = 0; i < labels.size(); ++i)
+            r_ticks.ticks[i].label = std::move(labels[i]);
     }
     const bool circles = radars.front()->grid_shape() == RadarGrid::Circle;
     const ShapeStyle grid_style = stroke_style(theme.grid_color, theme.grid_stroke_width);
@@ -2786,17 +2813,7 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     for (std::size_t i = 0; i < n; ++i) {
         panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{center, spoke_point(i, radius), spoke_style});
     }
-    for (const auto& t : r_ticks.ticks) {
-        if (t.value < lo || t.value > hi) continue;
-        TextItem label;
-        label.pos = {center.x + 5.0, center.y - r_scale.map(t.value)};
-        label.text = t.label;
-        label.font = tick_font;
-        label.color = theme.muted_text_color;
-        label.halign = HAlign::Left;
-        label.valign = VAlign::Middle;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
-    }
+    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme);
 
     // Category labels around the outside.
     for (std::size_t i = 0; i < n; ++i) {
@@ -2999,17 +3016,7 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     }
 
     // Radial tick labels along the 90-degree (up) spoke.
-    for (const auto& t : r_ticks.ticks) {
-        if (t.value < lo || t.value > hi) continue;
-        TextItem label;
-        label.pos = {center.x + 5.0, center.y - r_scale.map(t.value)};
-        label.text = t.label;
-        label.font = tick_font;
-        label.color = theme.muted_text_color;
-        label.halign = HAlign::Left;
-        label.valign = VAlign::Middle;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
-    }
+    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme);
 
     // Angle labels in degrees around the outside.
     for (int deg = 0; deg < 360; deg += 30) {

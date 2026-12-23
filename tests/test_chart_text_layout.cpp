@@ -288,3 +288,26 @@ TEST_CASE("a point on the edge of the plot is drawn whole") {
     CHECK(cut == 2);   // the middle one, and the one outside, which the plot hides
     CHECK(hits == 3);
 }
+
+TEST_CASE("the numbers of a radar's rings are told apart and do not touch") {
+    for (const int rings : {3, 4, 25, 1000}) {
+        Figure figure;
+        figure.size(420, 420);
+        figure.axes().radar({"a", "b", "c", "d"}, {1000001.0, 1000000.5, 1000000.0, 1000001.0})
+            .range(1000000.0, 1000001.0).rings(rings);
+        std::vector<TextItem> numbers;
+        for (const TextItem& item : items<TextItem>(figure.build_scene()))
+            if (item.text.starts_with("100000")) numbers.push_back(item);
+        CHECK(numbers.size() >= 4u);
+        CHECK(numbers.size() <= 26u);
+        bool ends = false;
+        for (std::size_t i = 0; i < numbers.size(); ++i) {
+            ends = ends || numbers[i].text == "1000001";
+            for (std::size_t j = 0; j < i; ++j) {
+                CHECK(numbers[i].text != numbers[j].text);
+                CHECK(std::abs(numbers[i].pos.y - numbers[j].pos.y) >= numbers[i].font.size - 0.01);
+            }
+        }
+        CHECK(ends);
+    }
+}
