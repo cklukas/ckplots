@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -151,7 +152,10 @@ std::optional<Segment> make_leader_segment(Point anchor, double clearance, const
 struct StrokeContact {
     bool covered = false;      ///< the text would lie on a line
     bool on_divider = false;   ///< it would lie on one that only divides the plot
-    std::size_t crossings = 0; ///< lines between the point and its label
+    /// Places between the point and its label where lines are crossed. Lines
+    /// that run on top of each other there are crossed in one place.
+    std::size_t crossings = 0;
+    std::size_t dividers = 0;  ///< lines that only divide the plot, between them
 };
 
 StrokeContact stroke_contact(Point anchor, double clearance, const RectF& box,
@@ -167,6 +171,7 @@ StrokeContact stroke_contact(Point anchor, double clearance, const RectF& box,
             : anchor;
     const double incident_r2 = (clearance + 1.5) * (clearance + 1.5);
     StrokeContact contact;
+    std::vector<double> crossed; // how far from the start, in pixels
     for (const StrokeSegment& d : segments) {
         if (segment_intersects_rect(d.a, d.b,
                                     inflate_rect(box, d.half_width + (d.divider ? 1.5 : 0.0)))) {
@@ -179,8 +184,18 @@ StrokeContact stroke_contact(Point anchor, double clearance, const RectF& box,
         }
         // A line through the point itself does not separate it from its label.
         if (point_to_segment_dist_sq(anchor, d.a, d.b) <= incident_r2) continue;
-        if (segments_intersect(link_start, target, d.a, d.b)) ++contact.crossings;
+        if (!segments_intersect(link_start, target, d.a, d.b)) continue;
+        if (d.divider) {
+            ++contact.dividers;
+            continue;
+        }
+        const double from = cross2d(d.a, d.b, link_start), to = cross2d(d.a, d.b, target);
+        crossed.push_back(std::abs(from - to) > 1e-9 ? from / (from - to) * dist : 0.0);
     }
+    constexpr double kOnePlace = 6.0;
+    std::sort(crossed.begin(), crossed.end());
+    for (std::size_t i = 0; i < crossed.size(); ++i)
+        if (i == 0 || crossed[i] - crossed[i - 1] > kOnePlace) ++contact.crossings;
     return contact;
 }
 
@@ -262,12 +277,25 @@ constexpr double kClearly = 3.0;
 /// The least room between a text and its mark.
 constexpr double kOffOwn = 1.0;
 /// The least room between a text and a mark it does not name, and the room
-/// from which on that mark no longer matters. A text with a connector keeps
-/// farther off: next to a mark it would be read as that one's name in spite of
-/// the connector.
+/// from which on that mark no longer matters.
 constexpr double kOffMarks = 2.0;
-constexpr double kOffMarksJoined = 4.0;
 constexpr double kWellClear = 10.0;
+/// The least room between a text and its mark for a connector that is seen.
+constexpr double kJoined = 6.5;
+
+// What a place costs, in one scale: a text right beside its mark costs up to
+// 5, one on a short connector about 8, and from there the price grows faster
+// than the length does, so that nobody pays for others with a long one.
+constexpr double kConnector = 6.0;
+constexpr double kUnusual = 4.5;      ///< beside the mark, but not at one of the usual places
+constexpr double kNearMark = 0.8;     ///< per pixel a joined text is closer to a foreign mark
+constexpr double kPassesMark = 4.0;   ///< for a connector that passes a mark or a line closely
+constexpr double kCrossesLine = 30.0; ///< for each place where it crosses the data: some 50 px
+constexpr double kCrossesDivider = 6.0; ///< for each line that only divides the plot
+constexpr double kOnDivider = 30.0;   ///< for a text that lies on such a line
+constexpr double kOnMark = 30.0;      ///< for a text on its mark, where that comes last
+
+double connector_cost(double length) { return kConnector + 0.12 * length + 0.008 * length * length; }
 
 /// One place a label could stand: its text anchor, the padded box it covers,
 /// the connector back to its mark (when it needs one) and how much the place
@@ -363,12 +391,14 @@ private:
 ///
 /// Every label has a list of slots that are free of everything that cannot
 /// move (plot edge, marks, lines, other texts) and name its own mark and no
-/// other, cheapest first. Labels take their
-/// cheapest free slot in turn; one that finds none makes its neighbours move
-/// over (a short chain of moves), and last, labels change place wherever that
-/// shortens connectors. A label once placed is moved but never given up, so
-/// each step only adds labels or lowers the total cost, which makes the
-/// result deterministic and the search finite. `work_` bounds it besides.
+/// other, cheapest first. Labels take a cheap free slot in turn: first all
+/// that find one beside their mark, then those on a short connector, then the
+/// rest. One that finds none makes its neighbours move over (a short chain of
+/// moves). Last, labels change place wherever that lowers the cost of all of
+/// them together: one after the other, and all at once from a shaken start. An
+/// arrangement is only replaced by one with a lower total cost, in which a
+/// label without a place counts more than the worst place. The result is the
+/// same on every platform, and `work_` bounds each step of the search.
 class PointLabelSolver {
 public:
     PointLabelSolver(const std::vector<PointLabelRequest>& requests,
@@ -395,49 +425,90 @@ public:
     /// they have looked in the whole plot.
     std::vector<std::size_t> place(const std::vector<std::size_t>& order, bool anywhere) {
         work_ = kWork;
-        std::vector<std::size_t> waiting;
-        for (const std::size_t i : order)
-            if (!take_free_slot(i)) waiting.push_back(i);
-        // Everyone looks nearby before anyone looks far away or moves others.
-        const auto search = [&](std::size_t rings, int depth) {
+        std::vector<std::size_t> waiting = order;
+        const auto search = [&](double limit, int depth) {
             std::vector<std::size_t> still;
             for (const std::size_t i : waiting) {
-                add_outer_slots(i, rings);
+                add_adjacent_slots(i);
+                if (limit > kConnector) add_joined_slots(i);
                 std::vector<std::size_t> locked;
-                if (!make_room(i, depth, locked)) still.push_back(i);
+                if (!settle(i, 0.0, limit, depth, locked)) still.push_back(i);
             }
             waiting = std::move(still);
         };
-        search(kNearRings, 0);
+        // Everyone looks nearby before anyone looks far away or moves others.
+        search(kConnector, 0);
+        search(connector_cost(kShort), 0);
+        for (const std::size_t i : waiting) add_fine_slots(i);
+        constexpr double kAny = std::numeric_limits<double>::infinity();
         for (int depth = 0; depth <= kMaxChain && !waiting.empty() && work_ > 0; ++depth)
-            search(rings_.size(), depth);
-        if (!waiting.empty() && work_ > 0) {
-            for (const std::size_t i : waiting) allow_crossings(i);
-            for (int depth = 0; depth < kMaxChain && !waiting.empty() && work_ > 0; ++depth)
-                search(rings_.size(), depth);
-        }
+            search(kAny, depth);
         if (anywhere && options_.leader_lines && !waiting.empty()) {
             work_ = kWork;
-            for (const std::size_t i : waiting) {
-                add_slots_everywhere(i);
-                allow_crossings(i);
-            }
+            for (const std::size_t i : waiting) add_slots_everywhere(i);
             for (int depth = 0; depth < kMaxChain && !waiting.empty() && work_ > 0; ++depth)
-                search(rings_.size(), depth);
+                search(kAny, depth);
         }
         return waiting;
     }
 
-    /// Move labels to cheaper slots, alone or with neighbours that make room,
-    /// as long as the total cost falls.
-    void improve() {
+    /// Move labels to cheaper slots as long as the total cost falls: alone,
+    /// with neighbours that make room, and with theirs (up to
+    /// `longest_chain` of them in a row). After each longer chain they look alone again, since places
+    /// have become free. The ones with the worst places come first.
+    void improve(int longest_chain) {
+        std::vector<std::size_t> order;
+        for (std::size_t i = 0; i < chosen_.size(); ++i)
+            if (chosen_[i]) order.push_back(i);
+        for (const int depth : {0, 1, 0, 2, 0}) {
+            if (depth > longest_chain) break;
+            work_ = kWork;
+            for (int pass = 0; pass < kMaxPasses && work_ > 0; ++pass) {
+                std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+                    return cost_of(a) > cost_of(b);
+                });
+                bool moved = false;
+                for (const std::size_t i : order) {
+                    if (work_ == 0 || cost_of(i) <= 0.0) continue; // as good as it gets
+                    if (cost_of(i) > kConnector) add_joined_slots(i);
+                    if (cost_of(i) > connector_cost(kShort)) add_fine_slots(i);
+                    if (improve_one(i, depth)) moved = true;
+                }
+                if (!moved) break;
+            }
+        }
+    }
+
+    /// Look for a cheaper arrangement of all labels together, where moving one
+    /// after the other is stuck: shake them, settle them again, and keep the
+    /// result when its total cost is lower. The random numbers are the same
+    /// every time.
+    void rearrange() {
         work_ = kWork;
-        for (int pass = 0; pass < kMaxPasses && work_ > 0; ++pass) {
-            bool moved = false;
-            // By index: `placed_` changes order as labels move.
-            for (std::size_t i = 0; i < chosen_.size() && work_ > 0; ++i)
-                if (chosen_[i] && improve_one(i)) moved = true;
-            if (!moved) break;
+        bool worth_it = false;
+        for (std::size_t i = 0; i < chosen_.size(); ++i) {
+            add_joined_slots(i);
+            add_fine_slots(i);
+            worth_it = worth_it || !chosen_[i] || cost_of(i) > kConnector;
+        }
+        if (!worth_it) return; // every name stands beside its mark
+        const std::vector<std::vector<std::size_t>> rivals = labels_within_reach();
+        std::uint32_t seed = 20250131;
+        for (int round = 0; round < kRounds; ++round) {
+            const std::vector<std::optional<std::size_t>> chosen_before = chosen_;
+            const std::vector<std::size_t> placed_before = placed_;
+            const double cost_before = total_cost();
+            shake(rivals, seed);
+            for (const bool required : {true, false}) {
+                std::vector<std::size_t> missing;
+                for (std::size_t i = 0; i < chosen_.size(); ++i)
+                    if (!chosen_[i] && requests_[i].required == required) missing.push_back(i);
+                place(missing, required);
+            }
+            improve(1);
+            if (total_cost() < cost_before - kLess) continue;
+            chosen_ = chosen_before;
+            placed_ = placed_before;
         }
     }
 
@@ -445,22 +516,39 @@ public:
         return chosen_[i] ? &slots_[i].list[*chosen_[i]] : nullptr;
     }
 
+    /// Of all labels. One without a place counts more than the worst place, and
+    /// a required one more than all others together.
+    double total_cost() const {
+        double total = 0.0;
+        for (std::size_t i = 0; i < chosen_.size(); ++i)
+            total += chosen_[i]               ? cost_of(i)
+                     : requests_[i].required ? kMissing * static_cast<double>(chosen_.size() + 1)
+                                             : kMissing;
+        return total;
+    }
+
 private:
     static constexpr int kMaxChain = 3;         // longest chain of labels moving over
     static constexpr int kMaxPasses = 16;       // rounds of improvement
     static constexpr std::size_t kMaxMoves = 3; // labels one slot may push away
-    static constexpr std::size_t kNearRings = 3;
-    static constexpr double kCrossingCost = 40.0; // per data line a connector crosses
-    static constexpr double kDividerCost = 30.0;  // for a text on a line that divides the plot
-    // Comparisons for each placing step and for improving: a fraction of a second.
+    static constexpr double kShort = 30.0;      // px: a connector everyone gets before longer ones
+    static constexpr double kLess = 1e-6;       // a smaller gain is none
+    static constexpr double kMissing = 1000.0;  // for a label without a place
+    static constexpr int kRounds = 2;               // of shaking all labels
+    static constexpr double kWarmest = 60.0;        // so much worse a move may be at first
+    static constexpr double kClash = 120.0;         // at first, for two labels in each other's way
+    static constexpr std::size_t kSteps = 1500;     // for each label and round
+    static constexpr std::size_t kPairs = 10000000; // of labels to compare in each round
+    // Comparisons for each step of placing and improving: a fraction of a second.
     static constexpr std::size_t kWork = 10000000;
 
     struct SlotList {
         std::vector<Slot> list;          // in the order they were found, never moved
         std::vector<std::size_t> order;  // indices into `list`, cheapest first
-        std::vector<Slot> crossing;      // kept back: a line is crossed, or the like
-        bool adjacent = false;  // the slots beside the mark are in `list`
-        std::size_t rings = 0;  // so many of `rings_` are in `list`
+        bool adjacent = false; // the slots beside the mark are in `list`
+        bool joined = false;   // those with a connector are too
+        bool fine = false;     // so are those of the fine grid around the mark
+        bool everywhere = false; // and those in the whole plot
     };
     struct Surroundings { // the lines that can touch a label or its connector
         std::vector<StrokeSegment> segments;
@@ -537,6 +625,9 @@ private:
     }
 
     // -- slots --------------------------------------------------------------
+    //
+    // A list of slots is filled completely or not at all: one that was cut
+    // short when the work ran out would hide the good places for good.
 
     /// The room between a text and the nearest mark of another point, or
     /// infinity when all are well clear of it.
@@ -558,23 +649,26 @@ private:
     /// Add the slot at `pos` when nothing fixed is in its way and it is clear
     /// which mark the text names: because it stands beside that one and
     /// clearly farther from any other, or because a connector leads to it.
-    void add_slot(std::size_t i, Point pos, double preference) {
+    /// `usual` is what a place beside the mark costs, `joined` what one with a
+    /// connector costs besides that connector.
+    void add_slot(std::size_t i, Point pos, double usual, double joined) {
         const PointLabelRequest& req = requests_[i];
         const RectF tight = box_at(i, tight_[i], pos);
         const double own = disc_gap(req.anchor, req.clearance, tight);
-        const bool beside = own <= kBeside;
-        const RectF box = beside ? inflate_rect(tight, 1.0) : box_at(i, padded_[i], pos);
+        const RectF box = inflate_rect(tight, 1.0);
         if (own < kOffOwn || !inside(box) || touches_text(box)) return;
         const double others = room_to_marks(i, tight);
-        if (others < (beside ? std::max(kOffMarks, own + kClearly) : kOffMarksJoined)) return;
+        const bool beside = own <= kBeside && others >= std::max(kOffMarks, own + kClearly);
+        if (others < kOffMarks || (!beside && own < kJoined)) return;
 
         const std::vector<StrokeSegment>& lines = surroundings(i).segments;
         spend(lines.size());
         const StrokeContact contact = stroke_contact(req.anchor, req.clearance, tight, lines);
         if (contact.covered || (contact.crossings > 0 && beside)) return;
         Slot slot{pos, spaced(i, pos), std::nullopt,
-                  preference + kCrossingCost * static_cast<double>(contact.crossings) +
-                      (contact.on_divider ? kDividerCost : 0.0)};
+                  (beside ? usual : joined) + kCrossesLine * static_cast<double>(contact.crossings) +
+                      kCrossesDivider * static_cast<double>(contact.dividers) +
+                      (contact.on_divider ? kOnDivider : 0.0)};
         if (!beside) {
             if (!options_.leader_lines) return;
             slot.leader = make_leader_segment(req.anchor, req.clearance, tight, 1.5);
@@ -583,20 +677,29 @@ private:
             if (!crowding) return;
             const double run = std::abs(slot.leader->b.x - slot.leader->a.x);
             const double rise = std::abs(slot.leader->b.y - slot.leader->a.y);
-            const double length = ckplots::math::hypot(run, rise);
             // A short level stroke beside the text reads as a hyphen.
-            if (length < 7.0 && run > 2.0 * rise) return;
-            // The square keeps one label from paying for all: two medium
-            // connectors read better than a short and a very long one.
-            slot.cost += *crowding + 0.10 * length + 0.0012 * length * length;
+            if (ckplots::math::hypot(run, rise) < 7.0 && run > 2.0 * rise) return;
+            slot.cost += *crowding + connector_cost(own) +
+                         kNearMark * std::max(0.0, kWellClear - others);
+        } else if (others < own + 2.0 * kClearly) {
+            slot.cost += 2.5; // the farther from the marks of others the better
         }
-        // Even so, the farther from the marks of others the better.
-        if (beside && others < own + 2.0 * kClearly) slot.cost += 2.5;
-        if (!beside) slot.cost += 1.5 * std::max(0.0, kWellClear - others);
         slot.extent = inflate_rect(slot.box, 2.0);
         if (slot.leader) slot.extent = around(slot.extent, *slot.leader);
-        const bool kept_back = contact.crossings > 0 || contact.on_divider;
-        (kept_back ? slots_[i].crossing : slots_[i].list).push_back(std::move(slot));
+        slots_[i].list.push_back(std::move(slot));
+    }
+
+    /// The smallest box around all slots of a label.
+    static RectF extent_of(const std::vector<Slot>& list) {
+        if (list.empty()) return {};
+        double left = list[0].extent.x, top = list[0].extent.y, right = left, bottom = top;
+        for (const Slot& s : list) {
+            left = std::min(left, s.extent.x);
+            top = std::min(top, s.extent.y);
+            right = std::max(right, s.extent.x + s.extent.w);
+            bottom = std::max(bottom, s.extent.y + s.extent.h);
+        }
+        return {left, top, right - left, bottom - top};
     }
 
     /// The smallest box around a box and a line with a margin of 2 px.
@@ -625,23 +728,13 @@ private:
         if (contact.covered) return;
         const Point pos = pos_for(i, t, ink.x, req.anchor.y - t.h / 2.0);
         const bool first = req.on_mark == OnMark::First && !contact.on_divider;
-        (first ? slots_[i].list : slots_[i].crossing)
-            .push_back(Slot{pos, spaced(i, pos), std::nullopt, first ? -10.0 : kDividerCost, true,
-                            inflate_rect(spaced(i, pos), 2.0)});
+        slots_[i].list.push_back(Slot{pos, spaced(i, pos), std::nullopt, first ? -10.0 : kOnMark,
+                                      true, inflate_rect(spaced(i, pos), 2.0)});
     }
 
-    /// Let a label use places whose connector crosses data lines, or where it
-    /// lies on a line that divides the plot.
-    void allow_crossings(std::size_t i) {
-        SlotList& s = slots_[i];
-        s.list.insert(s.list.end(), s.crossing.begin(), s.crossing.end());
-        s.crossing.clear();
-        sort_slots(i);
-    }
-
-    /// How close a connector passes the marks of others (0 = well clear), or
-    /// nullopt when it touches one or a text, or runs along a data line of its
-    /// own point.
+    /// What it costs that a connector passes the marks of others and lines of
+    /// the data closely (0 = it is well clear), or nullopt when it touches a
+    /// mark or a text, or runs along a data line of its own point.
     std::optional<double> leader_crowding(std::size_t i, const Segment& line) {
         const PointLabelRequest& req = requests_[i];
         const std::vector<StrokeSegment>& lines = surroundings(i).segments;
@@ -664,19 +757,31 @@ private:
                                       segment_intersects_rect(line.a, line.b,
                                                               inflate_rect(m.box, -0.3 * radius))
                                 : gap < 0.5;
-            crowding += 3.0;
+            crowding += kPassesMark;
             return !blocked;
         }));
         if (blocked) return std::nullopt;
         for (const RectF& t : texts_)
             if (segment_intersects_rect(line.a, line.b, inflate_rect(t, 1.5))) return std::nullopt;
         const double own_r2 = (req.clearance + 2.0) * (req.clearance + 2.0);
+        // Where a connector that runs along the point's own line still has to
+        // be told from it: soon after its start, half way, and at its end.
+        const double length = distance(line.a, line.b);
+        const double soon = std::min(1.0, 8.0 / std::max(length, 1.0));
+        const auto on_the_way = [&](double t) {
+            return Point{line.a.x + t * (line.b.x - line.a.x), line.a.y + t * (line.b.y - line.a.y)};
+        };
+        const std::array<Point, 3> seen{on_the_way(soon), on_the_way(0.5), line.b};
+        bool along = false; // a curve of many pieces counts as one line
         for (const StrokeSegment& d : lines) {
-            if (point_to_segment_dist_sq(req.anchor, d.a, d.b) <= own_r2 &&
-                point_to_segment_dist_sq(line.b, d.a, d.b) < 9.0)
-                return std::nullopt;
+            const auto close = [&](Point p) { return point_to_segment_dist_sq(p, d.a, d.b) < 9.0; };
+            if (point_to_segment_dist_sq(req.anchor, d.a, d.b) <= own_r2) {
+                if (std::any_of(seen.begin(), seen.end(), close)) return std::nullopt;
+            } else {
+                along = along || (!d.divider && close(line.b));
+            }
         }
-        return crowding;
+        return crowding + (along ? kPassesMark : 0.0);
     }
 
     void sort_slots(std::size_t i) {
@@ -688,11 +793,19 @@ private:
     }
 
     /// The places beside the mark, at the usual distance and closer for a
-    /// narrow gap: level with it, above and below it, and at its corners.
+    /// narrow gap.
     void add_adjacent_slots(std::size_t i) {
-        if (slots_[i].adjacent) return;
+        if (slots_[i].adjacent || work_ == 0) return;
         slots_[i].adjacent = true;
         add_slot_on_mark(i);
+        for (const auto& [gap, closer] : {std::pair{6.0, 0.0}, std::pair{3.0, 0.7}, std::pair{1.5, 1.2}})
+            add_slots_around(i, gap, closer, 1.0);
+        sort_slots(i);
+    }
+
+    /// The places `gap` pixels off the mark: level with it, above and below
+    /// it, and at its corners, those that are read more easily being cheaper.
+    void add_slots_around(std::size_t i, double gap, double base, double preference) {
         const PointLabelRequest& req = requests_[i];
         const RectF& t = tight_[i];
         const double shift = std::min(t.w * 0.35, 36.0);
@@ -715,28 +828,30 @@ private:
             {kC22, -kS22, 0, 0, 2.2}, {-kC22, -kS22, 0, 0, 2.6}, {kC22, kS22, 0, 0, 2.4}, {-kC22, kS22, 0, 0, 2.8},
             {kS22, -kC22, 0, 0, 3.6}, {-kS22, -kC22, 0, 0, 3.8}, {kS22, kC22, 0, 0, 4.0}, {-kS22, kC22, 0, 0, 4.2},
         }};
-        for (const auto& [gap, closer] : {std::pair{6.0, 0.0}, std::pair{3.0, 0.7}, std::pair{1.5, 1.2}})
-            for (const Side& side : sides) {
-                // The point of the text's box nearest to the mark.
-                const Point touch{req.anchor.x + side.x * (req.clearance + gap),
-                                  req.anchor.y + side.y * (req.clearance + gap)};
-                const double x = side.x > 0.0   ? touch.x
-                                 : side.x < 0.0 ? touch.x - t.w
-                                                : touch.x - t.w / 2.0;
-                const double y = side.y > 0.0   ? touch.y
-                                 : side.y < 0.0 ? touch.y - t.h
-                                                : touch.y - t.h / 2.0;
-                add_slot(i, pos_for(i, t, x + side.slide_x, y + side.slide_y), side.cost + closer);
-            }
-        sort_slots(i);
+        for (const Side& side : sides) {
+            // The point of the text's box nearest to the mark.
+            const Point touch{req.anchor.x + side.x * (req.clearance + gap),
+                              req.anchor.y + side.y * (req.clearance + gap)};
+            const double x = side.x > 0.0   ? touch.x
+                             : side.x < 0.0 ? touch.x - t.w
+                                            : touch.x - t.w / 2.0;
+            const double y = side.y > 0.0   ? touch.y
+                             : side.y < 0.0 ? touch.y - t.h
+                                            : touch.y - t.h / 2.0;
+            const double cost = base + preference * side.cost;
+            add_slot(i, pos_for(i, t, x + side.slide_x, y + side.slide_y), cost, cost);
+        }
     }
 
-    /// Places farther out in 32 directions, joined to the mark by a connector,
-    /// on the first `rings` rings.
-    void add_outer_slots(std::size_t i, std::size_t rings) {
+    /// The places with a connector: close to the mark in small steps, since a
+    /// narrow gap between others is worth finding there, and farther out in 32
+    /// directions on ever wider rings.
+    void add_joined_slots(std::size_t i) {
         add_adjacent_slots(i);
-        rings = std::min(rings, rings_.size());
-        if (slots_[i].rings >= rings) return;
+        if (slots_[i].joined || !options_.leader_lines || work_ == 0) return;
+        slots_[i].joined = true;
+        for (double gap = kJoined + 0.5; gap <= std::min(kShort, options_.max_distance); gap += 2.5)
+            add_slots_around(i, gap, 0.3, gap <= kBeside ? 1.0 : 0.3);
         // cos and sin of k * 11.25 degrees, first quadrant.
         static constexpr std::array<Point, 8> kQuadrant{{{1.0, 0.0},
                                                          {0.98078528, 0.19509032},
@@ -750,12 +865,10 @@ private:
         const RectF& rel = padded_[i];
         const RectF centers{plot_.x + rel.w / 2.0 + 1.0, plot_.y + rel.h / 2.0 + 1.0,
                             plot_.w - rel.w - 2.0, plot_.h - rel.h - 2.0};
-        if (centers.w < 0.0 || centers.h < 0.0) return;
-        for (; slots_[i].rings < rings; ++slots_[i].rings) {
-            const double ring = rings_[slots_[i].rings];
+        if (centers.w < 0.0 || centers.h < 0.0) return sort_slots(i);
+        for (const double ring : rings_)
             for (const Point q : kQuadrant)
                 for (const Point u : {q, Point{-q.y, q.x}, Point{-q.x, -q.y}, Point{q.y, -q.x}}) {
-                    if (work_ == 0) return sort_slots(i);
                     const Point tip{req.anchor.x + u.x * (req.clearance + ring),
                                     req.anchor.y + u.y * (req.clearance + ring)};
                     // The label continues in the connector's direction.
@@ -772,17 +885,49 @@ private:
                     if (std::abs(ix - cx) >= 0.5 || std::abs(iy - cy) >= 0.5)
                         add_centered(i, ix, iy);
                 }
-        }
         sort_slots(i);
     }
 
     void add_centered(std::size_t i, double cx, double cy) {
         const RectF& rel = padded_[i];
-        add_slot(i, pos_for(i, rel, cx - rel.w / 2.0, cy - rel.h / 2.0), 4.0);
+        add_slot(i, pos_for(i, rel, cx - rel.w / 2.0, cy - rel.h / 2.0), kUnusual, 1.0);
+    }
+
+    /// Every place within reach of a short connector, in small steps: for a
+    /// label that would have a long one, a gap between others that the usual
+    /// places miss is worth the search.
+    void add_fine_slots(std::size_t i) {
+        if (slots_[i].fine || !options_.leader_lines || work_ == 0) return;
+        slots_[i].fine = true;
+        const PointLabelRequest& req = requests_[i];
+        const RectF& t = tight_[i];
+        const double longest = std::min(kShort, options_.max_distance);
+        const double reach = req.clearance + longest;
+        constexpr double kStepX = 5.0, kStepY = 3.0;
+        const int columns = static_cast<int>(std::min(400.0, (2.0 * reach + t.w) / kStepX));
+        const int rows = static_cast<int>(std::min(400.0, (2.0 * reach + t.h) / kStepY));
+        for (int row = 0; row <= rows; ++row)
+            for (int column = 0; column <= columns; ++column) {
+                // At the edge of the plot, right beside it.
+                const auto inwards = [](double at, double from, double size, double room) {
+                    return std::max(from + 1.0, std::min(at, from + room - size - 1.0));
+                };
+                const RectF box{inwards(req.anchor.x - reach - t.w + kStepX * column, plot_.x, t.w,
+                                        plot_.w),
+                                inwards(req.anchor.y - reach - t.h + kStepY * row, plot_.y, t.h,
+                                        plot_.h),
+                                t.w, t.h};
+                const double gap = disc_gap(req.anchor, req.clearance, box);
+                if (gap < kJoined || gap > longest) continue;
+                add_slot(i, pos_for(i, t, box.x, box.y), kUnusual, 1.0);
+            }
+        sort_slots(i);
     }
 
     /// Places in the whole plot, in rows with room for a line of text each.
     void add_slots_everywhere(std::size_t i) {
+        if (slots_[i].everywhere || work_ == 0) return;
+        slots_[i].everywhere = true;
         surroundings(i, true);
         const RectF& rel = padded_[i];
         const double free_w = plot_.w - rel.w, free_h = plot_.h - rel.h;
@@ -790,12 +935,10 @@ private:
         const int rows = 1 + static_cast<int>(std::min(48.0, free_h / (rel.h + 1.0)));
         const int columns = 1 + static_cast<int>(std::min(48.0, free_w / std::max(8.0, rel.w / 4.0)));
         for (int row = 0; row < rows; ++row)
-            for (int column = 0; column < columns; ++column) {
-                if (work_ == 0) return sort_slots(i);
+            for (int column = 0; column < columns; ++column)
                 add_centered(i,
                              plot_.x + rel.w / 2.0 + (columns > 1 ? free_w * column / (columns - 1) : 0.0),
                              plot_.y + rel.h / 2.0 + (rows > 1 ? free_h * row / (rows - 1) : 0.0));
-            }
         sort_slots(i);
     }
 
@@ -847,88 +990,131 @@ private:
         return out;
     }
 
-    bool take_free_slot(std::size_t i) {
-        add_adjacent_slots(i);
-        const std::vector<Slot>& list = slots_[i].list;
-        for (const std::size_t s : slots_[i].order) {
-            if (work_ == 0) break;
-            if (in_the_way(i, list[s], 0)) {
-                choose(i, s);
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// Place label i, moving up to kMaxMoves neighbours per slot out of its
-    /// way, each of which may push others in a chain of `depth`. Labels in
-    /// `locked` belong to the chain and stay. Restores everything on failure.
-    bool make_room(std::size_t i, int depth, std::vector<std::size_t>& locked) {
-        if (take_free_slot(i)) return true;
-        if (depth == 0) return false;
-        for (const std::size_t s : slots_[i].order) {
-            if (work_ == 0) break;
-            const auto others = in_the_way(i, slots_[i].list[s], kMaxMoves);
-            if (!others || std::any_of(others->begin(), others->end(), [&](std::size_t k) {
-                    return std::find(locked.begin(), locked.end(), k) != locked.end();
-                }))
-                continue;
-            const std::vector<std::optional<std::size_t>> before = chosen_;
-            const std::vector<std::size_t> placed_before = placed_;
-            const std::size_t locked_before = locked.size();
-            for (const std::size_t k : *others) remove(k);
-            choose(i, s);
-            locked.push_back(i);
-            bool ok = true;
-            for (const std::size_t k : *others) {
-                add_outer_slots(k, rings_.size());
-                if (!make_room(k, depth - 1, locked)) {
-                    ok = false;
-                    break;
-                }
-                locked.push_back(k);
-            }
-            if (ok) return true;
-            chosen_ = before;
-            placed_ = placed_before;
-            locked.resize(locked_before);
-        }
-        return false;
-    }
-
     double cost_of(std::size_t i) const { return slots_[i].list[*chosen_[i]].cost; }
-    double total_cost() const {
-        double sum = 0.0;
-        for (const std::size_t k : placed_) sum += cost_of(k);
-        return sum;
+
+    /// For each label the others that can ever get in its way.
+    std::vector<std::vector<std::size_t>> labels_within_reach() const {
+        const std::size_t count = slots_.size();
+        std::vector<RectF> reach(count);
+        for (std::size_t i = 0; i < count; ++i) reach[i] = extent_of(slots_[i].list);
+        std::vector<std::vector<std::size_t>> rivals(count);
+        for (std::size_t i = 0; i < count; ++i)
+            for (std::size_t k = 0; k < count; ++k)
+                if (i != k && overlap(reach[i], reach[k]) > 0.0) rivals[i].push_back(k);
+        return rivals;
     }
 
-    /// Move label i to a cheaper slot. Labels in the way take the cheapest
-    /// free slot left, or push others over in turn; the move stands when all
-    /// labels keep a place and their total cost falls.
-    bool improve_one(std::size_t i) {
-        const double cost_now = cost_of(i);
-        const double total_now = total_cost();
-        const std::vector<std::optional<std::size_t>> before = chosen_;
-        const std::vector<std::size_t> placed_before = placed_;
-        for (const std::size_t s : slots_[i].order) {
-            if (cost_now - slots_[i].list[s].cost <= 1e-6 || work_ == 0) break;
-            const auto others = in_the_way(i, slots_[i].list[s], kMaxMoves);
-            if (!others) continue;
-            for (const std::size_t k : *others) remove(k);
-            choose(i, s);
-            std::vector<std::size_t> locked{i};
-            bool ok = true;
-            for (const std::size_t k : *others) {
-                add_outer_slots(k, rings_.size());
-                ok = make_room(k, 1, locked);
-                if (!ok) break;
-                locked.push_back(k);
+    /// Simulated annealing: labels move to places at random, more often to
+    /// cheap ones. At first a move may raise the cost and put labels over each
+    /// other, which has its price too; that price grows, and in the end only
+    /// gains are taken. Labels still in each other's way then have no place.
+    void shake(const std::vector<std::vector<std::size_t>>& rivals, std::uint32_t& seed) {
+        const auto random = [&seed] { // in [0, 1)
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<double>(seed >> 8) / 16777216.0;
+        };
+        const auto clashes = [&](std::size_t i, const Slot& slot) {
+            return std::count_if(rivals[i].begin(), rivals[i].end(), [&](std::size_t k) {
+                return chosen_[k] && conflict(slot, slots_[k].list[*chosen_[k]]);
+            });
+        };
+        const std::size_t count = chosen_.size();
+        std::size_t pairs = count;
+        for (const std::vector<std::size_t>& r : rivals) pairs += r.size();
+        const std::size_t steps = std::min(kSteps * count, kPairs / (2 * (pairs / count)));
+        for (std::size_t step = 0; step < steps; ++step) {
+            const double left = 1.0 - static_cast<double>(step) / static_cast<double>(steps);
+            const auto i = static_cast<std::size_t>(random() * static_cast<double>(count));
+            const double pick = random(), luck = random();
+            const SlotList& s = slots_[i];
+            if (s.order.empty()) continue;
+            const std::size_t next = s.order[static_cast<std::size_t>(
+                pick * pick * pick * static_cast<double>(s.order.size()))];
+            if (chosen_[i] == next) continue;
+            const auto after = clashes(i, s.list[next]);
+            if (!chosen_[i]) { // one without a place so far takes a free one only
+                if (after == 0) chosen_[i] = next;
+                continue;
             }
-            if (ok && total_cost() < total_now - 1e-6) return true;
-            chosen_ = before;
-            placed_ = placed_before;
+            const auto more_clashes = static_cast<double>(after - clashes(i, s.list[*chosen_[i]]));
+            const double more = s.list[next].cost - cost_of(i) + kClash / left * more_clashes;
+            if (more <= kWarmest * left * left * luck) chosen_[i] = next;
         }
+        placed_.clear();
+        for (std::size_t i = 0; i < count; ++i) {
+            if (chosen_[i] && clashes(i, slots_[i].list[*chosen_[i]]) > 0) chosen_[i].reset();
+            if (chosen_[i]) placed_.push_back(i);
+        }
+    }
+
+    /// Give label i, which has no place now, the one that raises the total
+    /// cost least, and by less than `budget`. `cost_before` is what its last
+    /// place cost, or 0. Beside the free slots it tries those that others
+    /// hold: up to kMaxMoves labels move over, in a chain of `depth`, where all
+    /// moves together are cheaper than the cheapest free slot. Labels in
+    /// `locked` belong to the chain and stay. Returns the change of the total
+    /// cost, or nullopt when nothing has changed.
+    std::optional<double> settle(std::size_t i, double cost_before, double budget, int depth,
+                                 std::vector<std::size_t>& locked) {
+        const std::vector<Slot>& list = slots_[i].list;
+        const std::vector<std::size_t>& order = slots_[i].order;
+        std::optional<std::size_t> free;
+        for (const std::size_t s : order) {
+            if (work_ == 0 || list[s].cost - cost_before >= budget) break;
+            if (in_the_way(i, list[s], 0)) {
+                free = s;
+                budget = list[s].cost - cost_before - kLess;
+                break;
+            }
+        }
+        if (depth > 0)
+            for (const std::size_t s : order) {
+                double left = budget - (list[s].cost - cost_before);
+                if (work_ == 0 || left <= 0.0) break;
+                const auto others = in_the_way(i, list[s], kMaxMoves);
+                if (!others || std::any_of(others->begin(), others->end(), [&](std::size_t k) {
+                        return std::find(locked.begin(), locked.end(), k) != locked.end();
+                    }))
+                    continue;
+                const std::vector<std::optional<std::size_t>> chosen_before = chosen_;
+                const std::vector<std::size_t> placed_before = placed_;
+                const std::size_t locked_before = locked.size();
+                std::vector<double> costs;
+                for (const std::size_t k : *others) {
+                    costs.push_back(cost_of(k));
+                    remove(k);
+                }
+                choose(i, s);
+                locked.push_back(i);
+                bool ok = true;
+                for (std::size_t n = 0; n < others->size() && ok; ++n) {
+                    const std::size_t k = (*others)[n];
+                    add_joined_slots(k);
+                    const std::optional<double> more = settle(k, costs[n], left, depth - 1, locked);
+                    ok = more.has_value();
+                    if (ok) left -= *more;
+                    locked.push_back(k);
+                }
+                locked.resize(locked_before);
+                if (ok) return budget - left;
+                chosen_ = chosen_before;
+                placed_ = placed_before;
+            }
+        if (!free) return std::nullopt;
+        choose(i, *free);
+        return list[*free].cost - cost_before;
+    }
+
+    /// Move label i where that lowers the total cost.
+    bool improve_one(std::size_t i, int depth) {
+        const std::vector<std::optional<std::size_t>> chosen_before = chosen_;
+        const std::vector<std::size_t> placed_before = placed_;
+        const double cost = cost_of(i);
+        remove(i);
+        std::vector<std::size_t> locked;
+        if (settle(i, cost, -kLess, depth, locked)) return true;
+        chosen_ = chosen_before;
+        placed_ = placed_before;
         return false;
     }
 
@@ -969,7 +1155,8 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
         (requests[i].required ? required : optional).push_back(i);
     solver.place(required, true);
     solver.place(optional, false);
-    solver.improve();
+    solver.improve(2);
+    solver.rearrange();
 
     ShapeStyle leader_style;
     leader_style.stroke = options.leader_color.value_or(default_leader_color);
@@ -979,6 +1166,7 @@ PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& reque
 
     // Drawn in request order, so the scene does not depend on the search.
     PlacedPointLabels out;
+    out.cost = solver.total_cost();
     for (std::size_t i = 0; i < requests.size(); ++i) {
         const Slot* slot = solver.slot(i);
         if (slot == nullptr) {

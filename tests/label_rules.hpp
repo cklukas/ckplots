@@ -5,7 +5,7 @@
 // A name lies inside the picture and on no mark, no other text and no line.
 // Without a connector it stands closer to its own mark than to any other, by a
 // clear margin; with one, the connector leads from the mark to the name and
-// touches nothing on its way, and the name keeps off all other marks.
+// touches nothing on its way. A connector is no longer than it has to be.
 #pragma once
 
 #include <algorithm>
@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cplot/scene.hpp>
@@ -134,7 +135,7 @@ inline Report check(const cplot::Scene& scene, const std::vector<Named>& named,
                               std::abs(d.radius - one.mark.radius) <= 1.0;
             if (same) continue;
             nearest = std::min(nearest, gap(d, box));
-            if (!on_mark && gap(d, box) <= 0.0) wrong("'" + one.name + "' covers a mark");
+            if (gap(d, box) <= 0.0) wrong("'" + one.name + "' covers a mark");
         }
         if (!on_mark && own <= 0.0) wrong("'" + one.name + "' covers its own mark");
 
@@ -147,8 +148,9 @@ inline Report check(const cplot::Scene& scene, const std::vector<Named>& named,
         if (joined) {
             used[*joined] = true;
             ++out.joined;
-            if (nearest < 3.9) wrong("'" + one.name + "' is joined, but stands at another mark");
-        } else if (nearest < own + 2.9) {
+            if (own < 6.4) wrong("'" + one.name + "' has a connector too short to be seen");
+            if (nearest < 1.9) wrong("'" + one.name + "' is joined, but touches another mark");
+        } else if (!on_mark && nearest < own + 2.9) { // on its mark it names that one
             wrong("'" + one.name + "' is " + std::to_string(own) +
                   " from its mark and " + std::to_string(nearest) + " from another");
         } else if (own > 8.5) {
@@ -165,6 +167,80 @@ inline Report check(const cplot::Scene& scene, const std::vector<Named>& named,
         for (const Disc& d : discs) // one it starts in is its own, or overlaps it
             if (between(line.a, d.center) > d.radius + 3.0 && to_line(d.center, line.a, line.b) < d.radius)
                 wrong("a connector crosses a mark");
+    }
+    return out;
+}
+
+/// The names with a long connector although a much shorter one would do: a
+/// place with a third less way that is well clear of every mark and text and
+/// of the other connectors, found by trying them all, in steps of 3 px. For
+/// pictures without lines of data; `area` is where names may stand.
+inline std::vector<std::string> roundabout(const cplot::Scene& scene,
+                                           const std::vector<Named>& named,
+                                           const std::vector<Disc>& discs, const RectF& area,
+                                           double connector_width = 0.8) {
+    std::vector<std::pair<std::string, RectF>> texts;
+    std::vector<cplot::LineItem> connectors;
+    for (const cplot::PlacedItem& placed : cplot::collect_items(scene.root)) {
+        if (const auto* text = std::get_if<cplot::TextItem>(placed.item))
+            texts.emplace_back(text->text,
+                               cplot::text_bounds(*text, cplot::default_text_measurer()));
+        if (const auto* line = std::get_if<cplot::LineItem>(placed.item);
+            line != nullptr && line->style.cap == cplot::LineCap::Round &&
+            std::abs(line->style.stroke_width - connector_width) < 1e-9)
+            connectors.push_back(*line);
+    }
+    const auto grown = [](const RectF& r, double by) {
+        return RectF{r.x - by, r.y - by, r.w + 2.0 * by, r.h + 2.0 * by};
+    };
+    std::vector<std::string> out;
+    for (const Named& one : named) {
+        const auto at = std::find_if(texts.begin(), texts.end(),
+                                     [&](const auto& t) { return t.first == one.name; });
+        if (at == texts.end()) continue;
+        const RectF now = at->second;
+        const double way = gap(one.mark, now);
+        const double enough = way * 0.66 - 4.0;
+        if (enough < 9.0) continue;
+        const Point c = one.mark.center;
+        const double reach = one.mark.radius + enough;
+        const auto free = [&](const RectF& box) {
+            const double own = gap(one.mark, box);
+            if (own < 9.0 || own > enough || box.x < area.x + 2.0 || box.y < area.y + 2.0 ||
+                box.x + box.w > area.x + area.w - 2.0 || box.y + box.h > area.y + area.h - 2.0)
+                return false;
+            const Point end{std::clamp(c.x, box.x, box.x + box.w),
+                            std::clamp(c.y, box.y, box.y + box.h)};
+            const double length = between(c, end);
+            const Point start{c.x + (end.x - c.x) * one.mark.radius / length,
+                              c.y + (end.y - c.y) * one.mark.radius / length};
+            for (const Disc& d : discs) {
+                if (between(d.center, c) <= 0.5 && std::abs(d.radius - one.mark.radius) <= 1.0)
+                    continue;
+                if (gap(d, box) < 10.0 || to_line(d.center, start, end) < d.radius + 4.0) return false;
+            }
+            for (const auto& [text, other] : texts)
+                if (text != one.name &&
+                    (overlap(grown(box, 5.0), other) || passes(start, end, grown(other, 4.0))))
+                    return false;
+            for (const cplot::LineItem& line : connectors) {
+                if (between(line.a, c) <= one.mark.radius + 3.0 && to_box(line.b, now) <= 2.5)
+                    continue; // its own
+                if (passes(line.a, line.b, grown(box, 4.0)) || to_line(line.a, start, end) < 4.0 ||
+                    to_line(line.b, start, end) < 4.0 || to_line(start, line.a, line.b) < 4.0 ||
+                    to_line(end, line.a, line.b) < 4.0 || cross(line, {start, end, {}}))
+                    return false;
+            }
+            return true;
+        };
+        double best = way;
+        for (double x = c.x - reach - now.w; x <= c.x + reach; x += 3.0)
+            for (double y = c.y - reach - now.h; y <= c.y + reach; y += 3.0)
+                if (const RectF box{x, y, now.w, now.h}; free(box))
+                    best = std::min(best, gap(one.mark, box));
+        if (best < way)
+            out.push_back("'" + one.name + "' is " + std::to_string(way) + " away, where " +
+                          std::to_string(best) + " would do");
     }
     return out;
 }

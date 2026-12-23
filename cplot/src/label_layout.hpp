@@ -48,6 +48,10 @@ struct PlacedPointLabels {
     std::vector<TextItem> labels;
     std::vector<TextItem> on_marks;    ///< labels that stand on their mark
     std::vector<std::string> unplaced; ///< the texts there is no room for
+    /// The price of the whole arrangement, to compare it with one in other
+    /// surroundings: about 3 for each label beside its mark, more for each
+    /// leader, and most for each label without a place.
+    double cost = 0.0;
 };
 
 /// Place the names of marks: the one placer of every chart that writes texts
@@ -63,16 +67,17 @@ struct PlacedPointLabels {
 /// - Without a leader it is within 8 px of its own mark, and at least 3 px
 ///   closer to it than to any other: nobody reads it as the name of a
 ///   neighbour.
-/// - A leader touches no other mark, text or leader. It crosses a line of the
-///   data, and a label lies on a line that divides the plot, only where the
-///   label would have no place otherwise.
+/// - A leader is at least 3 px long and touches no other mark, text or leader.
 ///
-/// The labels are placed together: required ones first, then the optional ones
-/// in request order. A label that finds no free place moves its neighbours
-/// over, and at the end labels change places while that lowers the total cost
-/// (leader length, closeness to other marks). A required label looks for a
-/// place in the whole plot. One that still has none is not drawn but returned
-/// in `unplaced`. The search is deterministic and its work is bounded.
+/// Everything else is a price: a leader costs more than a place beside the
+/// mark, and the longer it is the more each pixel; so does crossing a line of
+/// the data, passing a mark or a line closely, or a text on a line that
+/// divides the plot. The labels are placed together: required ones first, then
+/// the optional ones in request order. A label that finds no free place moves
+/// its neighbours over, and at the end labels change places while that lowers
+/// the price of all of them together. A required label looks for a place in the
+/// whole plot. One that still has none is not drawn but returned in
+/// `unplaced`. The search is deterministic and its work is bounded.
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const LabelSurroundings& scene, const Font& font, Color color,
                                      const PointLabelLayout& options, Color default_leader_color,

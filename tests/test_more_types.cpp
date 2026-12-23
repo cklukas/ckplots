@@ -387,8 +387,7 @@ TEST_CASE("xychart point labels are placed beside their points, and required one
     CHECK(contains(texts, "delta"));
 
     // Twelve labels on one spot fan out around it. A pile that cannot fit
-    // leaves labels out and names them; pinned with `!` they look for a place
-    // in the whole plot.
+    // leaves labels out and names them, whether pinned with `!` or not.
     const auto pile = [](int count, const char* mark) {
         std::string out = "xychart-beta\n  x-axis 0 --> 10\n  y-axis 0 --> 10\n  scatter [";
         for (int i = 0; i < count; ++i)
@@ -404,7 +403,7 @@ TEST_CASE("xychart point labels are placed beside their points, and required one
     CHECK(optional >= 12u);
     CHECK(optional < 150u);
     const cplot::Scene pinned = render(pile(150, "!"));
-    CHECK(label_texts(pinned).size() >= optional);
+    CHECK(label_texts(pinned).size() >= 12u);
     CHECK_EQ(label_texts(pinned).size() + pinned.unplaced_labels.size(), 150u);
     check_deterministic(crowded);
 }

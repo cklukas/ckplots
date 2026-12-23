@@ -1411,14 +1411,19 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
         return place_point_labels(names, around, font, theme.text_color, {},
                                   theme.muted_text_color.with_alpha(0.8), measurer);
     };
-    // Headings first, clear of the points, and the names around them. Where
-    // names find no room, they go first and the headings take what is left.
+    // Headings first, clear of the points, and the names around them. Where a
+    // name finds no room or stands far from its point, the names go first and
+    // the headings take what is left, if that is better for the names.
     const std::vector<LabelPlacement> unplaced_headings = headings;
     place_labels(headings, obstacles, measurer);
     for (const LabelPlacement& heading : headings)
         around.texts.push_back(text_bounds(heading.text, measurer, 2.0));
     PlacedPointLabels placed = place_names();
-    if (!placed.unplaced.empty() && !headings.empty()) {
+    const bool far_away = std::any_of(
+        placed.leaders.begin(), placed.leaders.end(), [](const LineItem& leader) {
+            return ckplots::math::hypot(leader.b.x - leader.a.x, leader.b.y - leader.a.y) > 30.0;
+        });
+    if ((!placed.unplaced.empty() || far_away) && !headings.empty()) {
         around.texts.clear();
         PlacedPointLabels names_first = place_names();
         std::vector<RectF> taken;
@@ -1443,7 +1448,8 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
                        std::min(box.y + box.h, other.y + other.h) > std::max(box.y, other.y);
             });
         });
-        if (all_clear && names_first.unplaced.size() < placed.unplaced.size()) {
+        constexpr double kHeadings = 20.0; // the price of headings at less usual places
+        if (all_clear && names_first.cost + kHeadings < placed.cost) {
             headings = std::move(rest);
             placed = std::move(names_first);
         }

@@ -133,6 +133,7 @@ TEST_CASE("quadrant: every name of a crowded chart belongs to its own circle") {
 }
 
 TEST_CASE("names keep their rules for random points of every density and size") {
+    std::size_t roundabouts = 0;
     for (const std::size_t count : {4u, 12u, 30u, 60u, 150u})
         for (const double largest : {3.0, 9.0, 24.0})
             for (std::uint32_t seed = 1; seed <= 6; ++seed) {
@@ -182,6 +183,22 @@ TEST_CASE("names keep their rules for random points of every density and size") 
                 discs = discs_of(second);
                 expect_clean(label_rules::check(second, pair_up(names, discs), discs, 0.77),
                              "scatter, " + what);
+                RectF area = text_bounds(chart_test::items<TextItem>(second).front(),
+                                         default_text_measurer());
+                for (const LineItem& line : chart_test::items<LineItem>(second))
+                    if (line.style.cap != LineCap::Round) { // grid and axes span the plot
+                        const double right = std::max({area.x + area.w, line.a.x, line.b.x});
+                        const double bottom = std::max({area.y + area.h, line.a.y, line.b.y});
+                        area.x = std::min({area.x, line.a.x, line.b.x});
+                        area.y = std::min({area.y, line.a.y, line.b.y});
+                        area.w = right - area.x;
+                        area.h = bottom - area.y;
+                    }
+                for (const std::string& far :
+                     label_rules::roundabout(second, pair_up(names, discs), discs, area, 0.77)) {
+                    std::fprintf(stderr, "scatter, %s: %s\n", what.c_str(), far.c_str());
+                    ++roundabouts;
+                }
 
                 Figure bubble;
                 bubble.size(760, 500);
@@ -195,6 +212,66 @@ TEST_CASE("names keep their rules for random points of every density and size") 
                 expect_clean(label_rules::check(third, pair_up(names, discs), discs, 0.77),
                              "bubble, " + what);
             }
+    CHECK_EQ(roundabouts, 0u);
+}
+
+TEST_CASE("a name close to other marks stays near its own on a short connector") {
+    // Two marks side by side under a line, others around them: the text above
+    // the second one has no margin to the first. It may not hang on a line
+    // across the picture, which takes the places of its neighbours in turn.
+    const std::string text = R"(---
+config:
+  xyChart:
+    width: 760
+    height: 540
+    xAxis:
+      scale: log
+---
+xychart-beta
+    title "Rent against size"
+    x-axis "size" 0.846 --> 106
+    y-axis "rent" 0 --> 100
+    line {step: post, marker: none, width: 7} [(1.1, 28.5), (3.5, 48.2), (6.1, 55.7), (7.2, 72), (20.4, 82.8)]
+    line {step: post, marker: none, width: 1.6} [(4.7, 27.7), (6.6, 50.4), (17.8, 65.3), (37, 81.1)]
+    line {step: post, marker: none, width: 1.6} [(13.8, 59.5), (65.4, 77.2)]
+    line {step: post, marker: none, width: 1.6} [(15.2, 41.2), (74.9, 65.7)]
+    scatter {marker: square} [(24.2, 66.6, "house-1.1:40b-abc"), (19, 60.3, "harbour-2-side:26b-abc"), (17.7, 49.6, "orchard4.2:30b"), (18.6, 49, "Upper-Meadows-30B-A3B-R"), (19.3, 44.3, "garden4.0:32b"), (67.4, 43.1, "bridge4:row"), (19, 37.8, "elm-4.7-field")]
+    scatter {marker: square} [(37, 81.1, "north4:35b-abc"), (54.2, 77.3, "North4-35B-ABC"), (81.4, 74.2, "north3.5:122b"), (17.8, 65.3, "north3.6:27b-harbour-abc"), (51.7, 62.4, "north3-harbour-row"), (18.6, 52.6, "north3:30b-abc-terraced"), (18.6, 40.4, "north3-harbour:30b")]
+    scatter {marker: square} [(15.6, 65.2, "mills4:26b-abc-de-fgh"), (20.4, 82.8, !"mills4:31b"), (74.9, 65.7, "southend-2:123b"), (15.2, 41.2, "southend-small-2:24b"), (65.4, 77.2, "oak-lan:120b"), (13.8, 59.5, "oak-lan:20b")]
+)";
+    cworks::Diagnostics problems;
+    cdiagram::RenderOptions options;
+    options.diagnostics = &problems;
+    const Scene scene = cdiagram::render(text, options);
+    CHECK(problems.empty());
+    CHECK(scene.unplaced_labels.empty());
+    double longest = 0.0, sum = 0.0;
+    for (const LineItem& line : chart_test::items<LineItem>(scene))
+        if (line.style.cap == LineCap::Round) {
+            const double length = label_rules::between(line.a, line.b);
+            longest = std::max(longest, length);
+            sum += length;
+        }
+    CHECK(longest < 90.0);
+    CHECK(sum < 300.0);
+    // No connector runs along a line of the data, where it is not seen.
+    std::vector<std::pair<Point, Point>> pieces;
+    for (const PolylineItem& line : chart_test::items<PolylineItem>(scene))
+        for (std::size_t i = 1; i < line.points.size(); ++i)
+            pieces.emplace_back(line.points[i - 1], line.points[i]);
+    CHECK(!pieces.empty());
+    for (const LineItem& line : chart_test::items<LineItem>(scene)) {
+        if (line.style.cap != LineCap::Round) continue;
+        for (const auto& piece : pieces) {
+            int hidden = 0;
+            for (int step = 0; step <= 20; ++step) {
+                const Point p{line.a.x + (line.b.x - line.a.x) * step / 20.0,
+                              line.a.y + (line.b.y - line.a.y) * step / 20.0};
+                if (label_rules::to_line(p, piece.first, piece.second) < 1.5) ++hidden;
+            }
+            CHECK(hidden < 10);
+        }
+    }
 }
 
 TEST_CASE("names without room are listed, in the scene, the file and the diagnostics") {
@@ -268,6 +345,33 @@ TEST_CASE("the names of points without a marker are told apart as well") {
         if (line.points.size() == xs.size())
             for (const Point p : line.points) spots.push_back({p, 1.6});
     expect_clean(label_rules::check(scene, pair_up(names, spots), spots, 0.77), "line");
+}
+
+TEST_CASE("a required name looks for a place in the whole plot") {
+    // A line that covers the left two thirds of the plot leaves no room for a
+    // text within reach of the point in the middle of them.
+    std::vector<double> xs, ys;
+    for (int i = 0; i <= 160; ++i) {
+        xs.push_back(i / 2 * 0.1);
+        ys.push_back((i + 1) / 2 % 2 == 0 ? 0.0 : 10.0);
+    }
+    const auto drawn = [&](bool required) {
+        Figure figure;
+        figure.size(900, 500);
+        figure.axes().x_axis().range(0.0, 12.0);
+        figure.axes().y_axis().range(0.0, 10.0);
+        figure.axes().line(xs, ys);
+        figure.axes().scatter({3.95}, {5.0})
+            .point_labels(std::vector<std::string>{"far from the crowd"})
+            .required_point_labels({required});
+        const Scene scene = figure.build_scene();
+        CHECK_EQ(scene.unplaced_labels.empty(), required);
+        for (const TextItem& text : chart_test::items<TextItem>(scene))
+            if (text.text == "far from the crowd") return true;
+        return false;
+    };
+    CHECK(!drawn(false));
+    CHECK(drawn(true));
 }
 
 TEST_CASE("point labels keep off the author's notes and lines") {
