@@ -501,18 +501,21 @@ private:
     }
 
     void lead_routes() {
+        routes_ = layout_.routes;
+        std::vector<ShapeEnd> ends;
         for (std::size_t k = 0; k < drawn_.size(); ++k) {
-            std::vector<Point> route = layout_.routes[k];
-            for (Point& p : route) p = {p.x + kPageEdge, p.y + kPageEdge};
+            for (Point& p : routes_[k]) p = {p.x + kPageEdge, p.y + kPageEdge};
             const auto lead_on = [&](int i, const OrthoEnd& end, bool at_front) {
                 if (end.is_frame) return;
                 const RectF rect = moved(layout_.boxes[idx(end.index)]);
-                meet_outline(route, at_front, middle(rect), outline_of(i, rect));
+                ends.push_back({k, at_front, i, middle(rect), outline_of(i, rect)});
             };
             lead_on(drawn_[k]->from, graph_.edges[k].from, true);
             lead_on(drawn_[k]->to, graph_.edges[k].to, false);
-            routes_.push_back(std::move(route));
         }
+        std::vector<RectF> labels;
+        for (const RectF& label : layout_.label_rects) labels.push_back(moved(label));
+        meet_outlines(routes_, ends, labels);
     }
 
     void draw_edges() {

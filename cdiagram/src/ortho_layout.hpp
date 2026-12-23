@@ -99,14 +99,24 @@ struct OrthoResult {
 /// reader could use.
 OrthoResult layout_ortho(const OrthoGraph& graph);
 
-/// Lead an end of `route` on to the shape that is drawn inside its box. A
-/// route ends at the box's rectangle; a circle, a cylinder or a slanted side
-/// begins further in, at `outline`, a closed polygon around `center`. The line
-/// goes on straight; where it would miss the shape or come in the way of a line
-/// at the next side, because there are several side by side, it turns towards
-/// the shape at the last moment.
-void meet_outline(std::vector<Point>& route, bool at_front, Point center,
-                  const std::vector<Point>& outline);
+/// An end of a route at a shape that is drawn inside its box.
+struct ShapeEnd {
+    std::size_t route = 0;
+    bool at_front = false;       ///< the route begins there; else it ends there
+    int shape = 0;               ///< ends with the same number are at the same shape
+    Point center;
+    std::vector<Point> outline;  ///< a closed polygon around `center`
+};
+
+/// Lead routes on to the shapes at their ends. A route ends at the rectangle
+/// of its box; a circle, a cylinder or a slanted side begins further in. The
+/// line goes on straight; where it would miss the shape, or come in the way of
+/// a line beside it or at the next side, it turns towards the shape at the
+/// last moment. All ends at a shape belong in one call, so that they keep
+/// their arrowheads apart as far as the shape has room for them. `labels` are
+/// the rectangles of the texts, which interrupt a line that comes too close.
+void meet_outlines(std::vector<std::vector<Point>>& routes, const std::vector<ShapeEnd>& ends,
+                   const std::vector<RectF>& labels);
 
 /// Whether a route comes into `rect`, or closer to it than `clearance`.
 bool runs_through(const std::vector<Point>& route, const RectF& rect, double clearance = 0.0);

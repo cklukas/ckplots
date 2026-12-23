@@ -466,26 +466,6 @@ private:
         }
     }
 
-    /// The route on to the drawn outline, which for a cylinder lies behind
-    /// the border of its rectangle.
-    std::vector<Point> finished(std::vector<Point> route, const Relation& relation) const {
-        for (Point& p : route) p = {p.x + kPageEdge, p.y + kPageEdge};
-        if (route.size() < 2) return route;
-        const auto outline = [&](const c4::End& end) -> std::vector<Point> {
-            if (end.boundary) return {};
-            const Element& element = model_.elements[idx(end.index)];
-            if (element.form == Form::Box) return {};
-            return cylinder_outline(moved(layout_.boxes[idx(end.index)]), element.form == Form::Queue);
-        };
-        const auto lead_on = [&](const c4::End& end, bool at_front) {
-            if (!end.boundary)
-                meet_outline(route, at_front, middle(moved(layout_.boxes[idx(end.index)])), outline(end));
-        };
-        lead_on(relation.from, true);
-        lead_on(relation.to, false);
-        return route;
-    }
-
     /// Where a label goes that the author moved by `$offsetX`, `$offsetY`: as
     /// far that way as nothing is in it, and as it is still seen to belong to
     /// its own line. The offsets were chosen for another layout, and a label
@@ -536,10 +516,22 @@ private:
     }
 
     void lead_routes() {
+        // A cylinder begins further in than its rectangle.
+        routes_ = layout_.routes;
+        std::vector<ShapeEnd> ends;
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
-            routes_.push_back(finished(layout_.routes[k], model_.relations[k]));
+            for (Point& p : routes_[k]) p = {p.x + kPageEdge, p.y + kPageEdge};
             label_places_.push_back(moved(layout_.label_rects[k]));
+            for (const bool at_front : {true, false}) {
+                const c4::End& end = at_front ? model_.relations[k].from : model_.relations[k].to;
+                if (end.boundary) continue;
+                const Form form = model_.elements[idx(end.index)].form;
+                if (form == Form::Box) continue;
+                const RectF rect = moved(layout_.boxes[idx(end.index)]);
+                ends.push_back({k, at_front, end.index, middle(rect), cylinder_outline(rect, form == Form::Queue)});
+            }
         }
+        meet_outlines(routes_, ends, label_places_);
         for (std::size_t k = 0; k < model_.relations.size(); ++k) label_places_[k] = offset_label(k);
     }
 

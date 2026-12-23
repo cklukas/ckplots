@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <optional>
 #include <queue>
@@ -1115,64 +1116,191 @@ std::optional<Point> first_meeting(Point from, Point toward, const std::vector<P
     return Point{dx == 0.0 ? from.x : from.x + nearest * dx, dy == 0.0 ? from.y : from.y + nearest * dy};
 }
 
+/// Do two pieces of lines cross or touch?
+bool pieces_meet(Point a, Point b, Point c, Point d) {
+    if (std::max(a.x, b.x) < std::min(c.x, d.x) || std::max(c.x, d.x) < std::min(a.x, b.x) ||
+        std::max(a.y, b.y) < std::min(c.y, d.y) || std::max(c.y, d.y) < std::min(a.y, b.y))
+        return false;
+    const auto side = [](Point p, Point q, Point r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
+    return side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0;
+}
+
+/// How a line comes in to a shape. `far` counts from the middle of the shape
+/// towards where the line comes from, `off` away from its axis, to either side.
+struct Approach {
+    Approach(const std::vector<Point>& route, const ShapeEnd& end) : shape(&end) {
+        tip = end.at_front ? route.front() : route.back();
+        const Point before = end.at_front ? route[1] : route[route.size() - 2];
+        upright = tip.x == before.x;
+        ahead = upright ? (tip.y >= before.y ? 1.0 : -1.0) : (tip.x >= before.x ? 1.0 : -1.0);
+        for (const Point p : end.outline) {
+            reach = std::max(reach, std::abs(far_of(p)));
+            breadth = std::max(breadth, std::abs(off_of(p)));
+        }
+        box = far_of(tip);
+        off = off_of(tip);
+        // The lines of each side of a shape keep to the sector between its
+        // middle and its corners, so that those of two sides cannot meet.
+        // `corner` is how far aside the outline leaves the sector; up to
+        // `inner` a line goes on straight. That is half of it, or more where
+        // the shape begins at once, but not so close to the corner that it
+        // meets the lines of the next side.
+        constexpr double kDeep = kMargin - 2.0, kApart = 4.0;
+        const auto sector = [&](double hand) {
+            double corner = 0.0, broad = 0.0;
+            if (const auto diagonal = first_meeting(point(reach, hand * breadth), end.center, end.outline))
+                corner = std::abs(off_of(*diagonal));
+            if (const auto level = first_meeting(point(reach - kDeep, hand * (breadth + 1.0)),
+                                                 point(reach - kDeep, hand * breadth), end.outline))
+                broad = hand * off_of(*level);
+            const double inner = std::max(corner / 2.0, std::min({broad, breadth - kDeep, corner - kApart}));
+            return std::pair(corner, inner);
+        };
+        const auto [low_corner, low_inner] = sector(-1.0);
+        const auto [high_corner, high_inner] = sector(1.0);
+        low = -std::max(low_inner, low_corner - 1.0);
+        high = std::max(high_inner, high_corner - 1.0);
+        // The farther out a line comes in, the farther out it arrives.
+        const double corner = off < 0.0 ? low_corner : high_corner, inner = off < 0.0 ? low_inner : high_inner;
+        const double aside = std::abs(off);
+        arrives = aside <= inner ? off : std::copysign(corner - (corner - inner) * inner / aside, off);
+    }
+
+    double far_of(Point p) const { return -ahead * (upright ? p.y - shape->center.y : p.x - shape->center.x); }
+    double off_of(Point p) const { return upright ? p.x - shape->center.x : p.y - shape->center.y; }
+    Point point(double far, double aside) const {
+        const Point c = shape->center;
+        return upright ? Point{c.x + aside, c.y - ahead * far} : Point{c.x - ahead * far, c.y + aside};
+    }
+    /// On the line itself, to the last digit: what is level stays level.
+    Point in_line(double far) const {
+        const Point p = point(far, off);
+        return upright ? Point{tip.x, p.y} : Point{p.x, tip.y};
+    }
+    /// The side of the shape it comes to: 0 to 3.
+    int side() const { return (upright ? 2 : 0) + (ahead > 0.0 ? 1 : 0); }
+
+    std::optional<Point> hit(double at) const {
+        const double start = std::max(reach, box) + 1.0;
+        return first_meeting(point(start, at), point(start - 1.0, at), shape->outline);
+    }
+
+    /// Where a line that comes from as far as `from` turns towards the shape,
+    /// to meet it at `aimed`. Just before it, but early enough that the bend
+    /// stays clear of the line beside it, and that the arrowhead does not cover
+    /// all of the last piece: if need be up to kInFront before the box, where
+    /// nothing else passes (kMargin). It turns behind one of the `labels` that
+    /// stands beside it, though, where the slanted piece would run into the
+    /// space around the text and be interrupted there.
+    Point turn(double from, Point aimed, const std::vector<RectF>& labels) const {
+        constexpr double kBefore = 24.0, kInFront = kMargin - 4.0, kSlant = 21.0, kGap = 3.5;
+        const double stop = std::max(reach, breadth > 0.0 ? std::abs(off) * reach / breadth : 0.0) + kBefore;
+        const double late = std::min({from, box, stop});
+        double far = std::min({from, stop, std::max(box, std::min(box + kInFront, far_of(aimed) + kSlant))});
+        for (const RectF& label : labels) {
+            const Point bend = in_line(far);
+            const std::vector<std::vector<Point>> left = split_route({bend, aimed}, {label}, kGap);
+            if (left.size() == 1 && left[0].front().x == bend.x && left[0].front().y == bend.y &&
+                left[0].back().x == aimed.x && left[0].back().y == aimed.y)
+                continue;
+            const double behind = std::min(far_of({label.x, label.y}), far_of({label.x + label.w, label.y + label.h}));
+            far = std::clamp(behind - kGap, late, far);
+        }
+        return in_line(far);
+    }
+
+    /// Lead the end of `route` on to the shape, to arrive at `at`.
+    void finish(std::vector<Point>& route, double at, const std::vector<RectF>& labels) const {
+        if (shape->at_front) std::reverse(route.begin(), route.end());
+        const Point before = route[route.size() - 2];
+        const std::optional<Point> aimed = hit(at);
+        if (aimed && at == off) {
+            route.back() = in_line(far_of(*aimed));
+        } else if (aimed) {
+            const Point bend = turn(far_of(before), *aimed, labels);
+            route.back() = bend;
+            if (bend.x == before.x && bend.y == before.y) route.pop_back();
+            route.push_back(*aimed);
+        }
+        if (shape->at_front) std::reverse(route.begin(), route.end());
+    }
+
+    const ShapeEnd* shape;
+    Point tip;
+    bool upright = false;
+    double ahead = 1.0;
+    double reach = 0.0, breadth = 0.0;  ///< half the size of the shape, along the line and across
+    double box = 0.0, off = 0.0;        ///< where the line meets the box
+    double low = 0.0, high = 0.0;       ///< between them a line of this side may arrive
+    double arrives = 0.0;               ///< where it does when it is alone
+};
+
+/// `wish`, ascending, moved until neighbours are `gap` apart, all of them from
+/// `low` to `high`; closer together where there is no room for that.
+std::vector<double> kept_apart(const std::vector<double>& wish, double low, double high, double gap) {
+    const std::size_t n = wish.size();
+    if (n < 2) return wish;
+    gap = std::min(gap, (high - low) / static_cast<double>(n - 1));
+    const auto up = [&](std::vector<double> v) {
+        v[0] = std::max(v[0], low);
+        for (std::size_t i = 1; i < n; ++i) v[i] = std::max(v[i], v[i - 1] + gap);
+        return v;
+    };
+    const auto down = [&](std::vector<double> v) {
+        v[n - 1] = std::min(v[n - 1], high);
+        for (std::size_t i = n - 1; i-- > 0;) v[i] = std::min(v[i], v[i + 1] - gap);
+        return v;
+    };
+    // Each order favours one end; half way between, neither is.
+    std::vector<double> a = down(up(wish));
+    const std::vector<double> b = up(down(wish));
+    for (std::size_t i = 0; i < n; ++i) a[i] = (a[i] + b[i]) / 2.0;
+    return a;
+}
+
 } // namespace
 
-void meet_outline(std::vector<Point>& route, bool at_front, Point center,
-                  const std::vector<Point>& outline) {
-    if (route.size() < 2 || outline.empty()) return;
-    if (at_front) std::reverse(route.begin(), route.end());
-    const Point end = route.back(), before = route[route.size() - 2];
-    const bool upright = end.x == before.x;
-    const double ahead = upright ? (end.y >= before.y ? 1.0 : -1.0) : (end.x >= before.x ? 1.0 : -1.0);
-    // `far` counts from the middle towards where the line comes from, `aside`
-    // away from the axis of the shape.
-    const auto far_of = [&](Point p) { return -ahead * (upright ? p.y - center.y : p.x - center.x); };
-    const double shift = upright ? end.x - center.x : end.y - center.y;
-    const double aside = std::abs(shift), hand = shift < 0.0 ? -1.0 : 1.0;
-    const auto point = [&](double far, double off) {
-        return upright ? Point{center.x + hand * off, center.y - ahead * far}
-                       : Point{center.x - ahead * far, center.y + hand * off};
-    };
-    double reach = 0.0, breadth = 0.0;
-    for (const Point p : outline) {
-        reach = std::max(reach, std::abs(upright ? p.y - center.y : p.x - center.x));
-        breadth = std::max(breadth, std::abs(upright ? p.x - center.x : p.y - center.y));
+void meet_outlines(std::vector<std::vector<Point>>& routes, const std::vector<ShapeEnd>& ends,
+                   const std::vector<RectF>& labels) {
+    constexpr double kHeads = 10.0;  // two arrowheads beside each other
+    std::vector<Approach> lines;
+    std::map<std::pair<int, int>, std::vector<std::size_t>> sides;
+    for (const ShapeEnd& end : ends) {
+        const std::vector<Point>& route = routes[end.route];
+        if (route.size() < 2 || end.outline.empty()) continue;
+        lines.emplace_back(route, end);
+        sides[{end.shape, lines.back().side()}].push_back(lines.size() - 1);
     }
-    const std::optional<Point> hit = first_meeting(end, point(far_of(end) - 1.0, aside), outline);
-    // The lines of each side of a shape keep to the sector between its middle
-    // and its corners, so that those of two sides cannot meet. `corner` is how
-    // far aside the outline leaves the sector; up to `inner` a line goes on
-    // straight. That is half of it, or more where the shape begins at once, but
-    // not so close to the corner that it meets the lines of the next side.
-    const auto aside_of = [&](Point p) { return hand * (upright ? p.x - center.x : p.y - center.y); };
-    double corner = 0.0, broad = 0.0;
-    if (const std::optional<Point> diagonal = first_meeting(point(reach, breadth), center, outline))
-        corner = std::abs(aside_of(*diagonal));
-    constexpr double kDeep = kMargin - 2.0;
-    if (const std::optional<Point> level =
-            first_meeting(point(reach - kDeep, breadth + 1.0), point(reach - kDeep, breadth), outline))
-        broad = aside_of(*level);
-    constexpr double kApart = 4.0;
-    const double inner = std::max(corner / 2.0, std::min({broad, breadth - kDeep, corner - kApart}));
-    if (hit && aside <= inner) {
-        route.back() = *hit;
-    } else if (breadth > 0.0 && aside > 0.0) {
-        // The others turn towards the shape just before it, in their order:
-        // the farther out a line comes in, the farther out it arrives. Early
-        // enough that the bend stays clear of the line beside it, and that the
-        // arrowhead does not cover all of the last piece: up to kInFront before
-        // the box, where nothing else passes (kMargin).
-        constexpr double kBefore = 24.0, kInFront = kMargin - 4.0;
-        const double stop = std::max(reach, aside * reach / breadth) + kBefore;
-        const Point turn = point(std::min({far_of(before), far_of(end) + kInFront, stop}), aside);
-        const double arrives = aside > inner ? corner - (corner - inner) * inner / aside : aside;
-        const Point level = point(reach + 1.0, arrives);
-        route.back() = turn;
-        if (turn.x == before.x && turn.y == before.y) route.pop_back();
-        if (const std::optional<Point> aimed = first_meeting(level, point(reach, arrives), outline))
-            route.push_back(*aimed);
+    for (auto& side : sides) {
+        std::vector<std::size_t>& members = side.second;
+        std::stable_sort(members.begin(), members.end(),
+                         [&](std::size_t a, std::size_t b) { return lines[a].off < lines[b].off; });
+        std::vector<double> wish;
+        bool close = false;
+        for (const std::size_t m : members) {
+            close = close || (!wish.empty() && lines[m].arrives - wish.back() < kHeads);
+            wish.push_back(lines[m].arrives);
+        }
+        if (!close) continue;
+        const Approach& any = lines[members.front()];
+        const std::vector<double> apart = kept_apart(wish, any.low, any.high, kHeads);
+        // Far more lines than the shape is wide: closer together, but not
+        // across one another.
+        const auto last_piece = [&](std::size_t i) {
+            const Approach& line = lines[members[i]];
+            const Point to = line.hit(apart[i]).value_or(line.tip);
+            return std::pair(line.turn(std::numeric_limits<double>::max(), to, labels), to);
+        };
+        bool cross = false;
+        for (std::size_t i = 1; i < members.size() && !cross; ++i) {
+            const auto [a, b] = last_piece(i - 1);
+            const auto [c, d] = last_piece(i);
+            cross = pieces_meet(a, b, c, d);
+        }
+        if (cross) continue;
+        for (std::size_t i = 0; i < members.size(); ++i) lines[members[i]].arrives = apart[i];
     }
-    if (at_front) std::reverse(route.begin(), route.end());
+    for (const Approach& line : lines) line.finish(routes[line.shape->route], line.arrives, labels);
 }
 
 bool runs_through(const std::vector<Point>& route, const RectF& rect, double clearance) {
@@ -1201,8 +1329,16 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
             along[r].push_back(length);
         }
     }
+    // Nor does it hide a bend towards a round shape: behind the interruption
+    // the line would go on in another direction.
+    constexpr double kBend = 7.0;
+    const auto slanted = [&](std::size_t r, std::size_t i) {
+        return i + 1 < routes[r].size() && routes[r][i].x != routes[r][i + 1].x && routes[r][i].y != routes[r][i + 1].y;
+    };
     const auto may_give_way = [&](std::size_t r, std::size_t i, double from_point) {
         const double at = along[r][i] + from_point;
+        if (from_point < kBend && i > 0 && slanted(r, i - 1)) return false;
+        if (along[r][i + 1] - at < kBend && slanted(r, i + 1)) return false;
         return at >= kLeft && along[r].back() - at >= kLeft;
     };
     struct Upright {
