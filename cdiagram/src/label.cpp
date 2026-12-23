@@ -408,11 +408,13 @@ private:
         if (!element || (tag.attributes.empty() && !void_element(tag.name) &&
                          end_tags_.count(tag.name) == 0))
             return i;
-        report(site_, "the HTML element <" + tag.name + "> is not drawn (its text is kept)");
+        const bool code = tag.name == "script" || tag.name == "style";
+        report(site_, "the HTML element <" + tag.name +
+                          (code ? "> and its content are left out" : "> is not drawn (its text is kept)"));
         if (block_element(tag.name)) fresh_line();
         if (tag.name == "li") put("\xE2\x80\xA2 "); // a bullet
         if (tag.name == "img") put(attribute(tag.attributes, "alt"));
-        if (tag.name == "script" || tag.name == "style") {
+        if (code) {
             // Not text: skip to the end tag.
             const std::size_t close = text_.find("</" + tag.name, end);
             return close == std::string_view::npos ? text_.size() : close;

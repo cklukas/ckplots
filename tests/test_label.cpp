@@ -124,7 +124,8 @@ TEST_CASE("an element that is not drawn keeps its text and is reported") {
 
     diagnostics.clear();
     CHECK_EQ(spelled("x<script>alert(1)</script>y", &diagnostics), std::string("xy"));
-    CHECK(!diagnostics.empty());
+    REQUIRE(diagnostics.size() == 1u);
+    CHECK(diagnostics[0].message.find("<script> and its content are left out") != std::string::npos);
 }
 
 TEST_CASE("icons and formulas are reported, never dropped in silence") {

@@ -127,6 +127,15 @@ TEST_CASE("every parser reports its offending line rather than dropping it") {
     }
 }
 
+TEST_CASE("the examples of the catalogue are what Mermaid accepts") {
+    for (const auto& entry : cdiagram::catalogue()) {
+        for (const auto& source : {entry.example, entry.minimal}) {
+            const cworks::Diagnostics found = cdiagram::check(source);
+            CHECK_EQ(entry.name + ": " + (found.empty() ? "" : found.front().message), entry.name + ": ");
+        }
+    }
+}
+
 TEST_CASE("a statement for the whole diagram that is written twice is reported") {
     const struct {
         const char* source;
