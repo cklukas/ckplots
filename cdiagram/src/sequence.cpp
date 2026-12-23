@@ -305,8 +305,8 @@ private:
     // -- across -------------------------------------------------------------------
 
     void make_heads() {
-        const double min_w = std::max(64.0, matter_.number("width").value_or(0.0));
-        const double min_h = std::max(34.0, matter_.number("height").value_or(0.0));
+        const double min_w = std::max(64.0, matter_.length("width").value_or(0.0));
+        const double min_h = std::max(34.0, matter_.length("height").value_or(0.0));
         double boxes_h = min_h;
         for (const Participant& participant : model_.participants) {
             HeadBox head;
@@ -389,7 +389,7 @@ private:
 
     void place_columns() {
         const std::size_t n = heads_.size();
-        Columns columns(heads_, std::max(10.0, matter_.number("actorMargin").value_or(60.0)));
+        Columns columns(heads_, std::max(10.0, matter_.length("actorMargin").value_or(60.0)));
         const auto each_text = [&](const auto& rule) {
             for (std::size_t i = 0; i < model_.steps.size(); ++i)
                 if (model_.steps[i].kind == StepKind::Message || model_.steps[i].kind == StepKind::Note)

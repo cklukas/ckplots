@@ -4,6 +4,10 @@
 
 #include "frontmatter.hpp"
 
+#include <cmath>
+
+#include <cworks/format.hpp>
+
 #include "diagnostics.hpp"
 #include "source.hpp"
 
@@ -60,9 +64,9 @@ std::optional<double> FrontMatter::number_of(const cworks::YamlNode* node,
     const std::optional<std::string> value = text_of(node, key);
     if (!value) return std::nullopt;
     double parsed = 0.0;
-    if (!parse_number(*value, parsed)) {
+    if (!parse_number(*value, parsed) || !std::isfinite(parsed)) {
         diagnose_unsupported(*options_, section_, 1, key,
-                             "expects a number, got '" + *value + "'");
+                             "expects a number, got '" + excerpt(*value) + "'");
         return std::nullopt;
     }
     return parsed;
@@ -109,12 +113,21 @@ std::optional<double> FrontMatter::shared_number(std::string_view key) const {
 double FrontMatter::wrap_width(std::string_view key, double fallback) const {
     const std::optional<double> value = number(key);
     if (!value) return fallback;
-    if (!(*value > 0.0) || !(*value <= 100000.0)) {
+    if (!(*value > 0.0) || !(*value <= kLargestCanvas)) {
         diagnose_unsupported(*options_, section_, 1, key,
                              "is not a width text can wrap at and was ignored");
         return fallback;
     }
     return *value;
+}
+
+std::optional<double> FrontMatter::length(std::string_view key) const {
+    const std::optional<double> value = number(key);
+    if (!value || (*value >= 0.0 && *value <= kLargestLength)) return value;
+    diagnose_unsupported(*options_, section_, 1, key,
+                         "it has to lie between 0 and " +
+                             cworks::format_double_plain(kLargestLength) + " px");
+    return std::nullopt;
 }
 
 double FrontMatter::dimension(std::string_view key, double fallback) const {
@@ -123,6 +136,12 @@ double FrontMatter::dimension(std::string_view key, double fallback) const {
     if (*value < 60.0) {
         diagnose_unsupported(*options_, section_, 1, key,
                              "is too small for a canvas and was ignored");
+        return fallback;
+    }
+    if (*value > kLargestCanvas) {
+        diagnose_unsupported(*options_, section_, 1, key,
+                             "a canvas has at most " +
+                                 cworks::format_double_plain(kLargestCanvas) + " px");
         return fallback;
     }
     return *value;

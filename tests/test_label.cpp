@@ -233,7 +233,7 @@ TEST_CASE("a label reads any input in time that grows with its length") {
     // quadratic without its bound; the test process has a time limit.
     const std::size_t n = 100000;
     for (const char* unit : {"<", "<b", "</b>", "<b>", "*", "_a", "**a ", "&", "#", "$$", "fa:fa-",
-                             "a ", "x", "<i>*"}) {
+                             "a ", "x", "<i>*", "<!--"}) {
         std::string text = "\"`";
         while (text.size() < n) text += unit;
         text += "`\"";
