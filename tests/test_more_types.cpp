@@ -1000,9 +1000,9 @@ TEST_CASE("gitgraph commit types, ids, and cherry-picks render (S5)") {
         "  commit id: \"base\"\n"
         "  commit type: HIGHLIGHT tag: \"v1\"\n"
         "  branch feature\n"
-        "  commit type: REVERSE\n"
+        "  commit type: REVERSE id: \"undo\"\n"
         "  checkout main\n"
-        "  cherry-pick id: \"base\"\n";
+        "  cherry-pick id: \"undo\"\n";
     const cplot::Scene scene = render(src);
     CHECK(count<cplot::RectItem>(scene) >= 1u);   // the HIGHLIGHT square
     const std::string svg = cplot::SvgRenderer().render(render(src));

@@ -57,7 +57,7 @@ constexpr Grammar kGrammars[] = {
     {DiagramType::Kanban, "kanban", TitleRule::None, false, true, "[{"},
     {DiagramType::Packet, "packet", TitleRule::Statement},
     {DiagramType::Requirement, "requirement", TitleRule::Fallback, false, true},
-    {DiagramType::Radar, "radar", TitleRule::Statement},
+    {DiagramType::Radar, "radar", TitleRule::Statement, false, false, "{"},
     {DiagramType::Treemap, "treemap", TitleRule::Statement},
     {DiagramType::Block, "block", TitleRule::Fallback, false, true},
     {DiagramType::C4, "c4", TitleRule::Statement, false, true},
@@ -713,6 +713,12 @@ std::string leading_keyword(std::string_view source) {
 }
 
 std::string frontmatter(std::string_view source) { return take_apart(source).front_matter; }
+
+std::string lowercase(std::string text) {
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
 
 std::string unquote(std::string_view text) {
     if (text.size() >= 2 && text.front() == '"' && text.back() == '"')

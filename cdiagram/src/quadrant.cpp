@@ -2,7 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cplot/structured_charts.hpp>
@@ -21,26 +25,17 @@
 namespace cdiagram::detail {
 namespace {
 
-bool starts_with(const std::string& text, const char* prefix) {
-    return text.rfind(prefix, 0) == 0;
+/// The endpoints of an axis: `lower --> upper`, either of them quoted or not.
+void parse_endpoints(const std::string& text, cplot::AxisEndpoints& endpoints,
+                     const LabelSite& site) {
+    const std::size_t from = text.starts_with('"') ? text.find('"', 1) : 0;
+    const std::size_t arrow = text.find("-->", from == std::string::npos ? 0 : from);
+    endpoints.lower = plain_text(cworks::trim(text.substr(0, arrow)), site);
+    endpoints.upper = arrow == std::string::npos
+                          ? std::string{}
+                          : plain_text(cworks::trim(text.substr(arrow + 3)), site);
 }
 
-void parse_endpoints(const std::string& text, cplot::AxisEndpoints& endpoints) {
-    const std::size_t arrow = text.find("-->");
-    if (arrow == std::string::npos) {
-        endpoints.lower = cworks::trim(text);
-    } else {
-        endpoints.lower = cworks::trim(text.substr(0, arrow));
-        endpoints.upper = cworks::trim(text.substr(arrow + 3));
-    }
-}
-
-} // namespace
-
-/// Mermaid quadrant point styling — `radius:` / `color:` / `stroke-color:` /
-/// `stroke-width:`. A different vocabulary from the shared box styles
-/// (points have no fill/dash), so it stays local to this builder; used by
-/// both `classDef` definitions and inline tails after the coordinates.
 struct PointProps {
     std::optional<double> radius;
     std::optional<cplot::Color> color;
@@ -101,11 +96,69 @@ PointProps parse_point_props(std::string_view text, const RenderOptions& options
     return p;
 }
 
+/// `Name[:::class …]: [x, y] [key: value, …]`.
+struct PointStatement {
+    std::string name; ///< source text
+    std::vector<std::string> classes;
+    double x = 0.0;
+    double y = 0.0;
+    std::string style; ///< what follows the coordinates
+};
+
+/// Read a point, or nothing when the statement is none: a point is a name, a
+/// colon and a `[`. From there on it is one, and what is wrong with it is an
+/// error, because a chart that leaves out a point says something else.
+std::optional<PointStatement> read_point(const SourceLine& line) {
+    const std::string& text = line.text;
+    std::size_t name_end = 0;
+    if (text.starts_with('"')) {
+        const std::size_t close = text.find('"', 1);
+        if (close == std::string::npos) return std::nullopt;
+        name_end = close + 1;
+    }
+    const std::size_t open = text.find('[', name_end);
+    const std::size_t colon = open == std::string::npos ? open : text.rfind(':', open);
+    if (colon == std::string::npos || colon < name_end || colon == 0 ||
+        !cworks::trim(text.substr(colon + 1, open - colon - 1)).empty())
+        return std::nullopt;
+
+    const auto fail = [&](const std::string& what) {
+        throw Error(cworks::validation_failed(at_line("quadrantChart", line.number, what)));
+    };
+    PointStatement point;
+    std::string head = text.substr(0, colon);
+    const std::size_t mark = head.find(":::", name_end);
+    if (mark != std::string::npos) {
+        std::string rest = head.substr(mark + 3);
+        for (std::size_t next = 0; next != std::string::npos;) {
+            next = rest.find(":::");
+            if (std::string name = cworks::trim(rest.substr(0, next)); !name.empty())
+                point.classes.push_back(std::move(name));
+            if (next != std::string::npos) rest = rest.substr(next + 3);
+        }
+        head = head.substr(0, mark);
+    }
+    point.name = cworks::trim(head);
+    if (point.name.empty()) fail("a point needs a name before the ':'");
+    const std::size_t close = text.find(']', open);
+    if (close == std::string::npos) fail("the coordinates are never closed with ']'");
+    const std::string pair = text.substr(open + 1, close - open - 1);
+    const std::size_t comma = pair.find(',');
+    if (comma == std::string::npos || !parse_number(cworks::trim(pair.substr(0, comma)), point.x) ||
+        !parse_number(cworks::trim(pair.substr(comma + 1)), point.y))
+        fail("expected [x, y], two numbers from 0 to 1, got '[" + excerpt(pair) + "]'");
+    if (!(point.x >= 0.0 && point.x <= 1.0 && point.y >= 0.0 && point.y <= 1.0))
+        fail("'" + point.name + "' lies outside the chart: x and y are from 0 to 1");
+    point.style = cworks::trim(text.substr(close + 1));
+    return point;
+}
+
+} // namespace
+
 cplot::Scene build_quadrant(const Document& source, const RenderOptions& options) {
-    const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> known = {
         "title",      "x-axis",     "y-axis",     "quadrant-1",
-        "quadrant-2", "quadrant-3", "quadrant-4"};
+        "quadrant-2", "quadrant-3", "quadrant-4", "classDef"};
     cplot::QuadrantChart chart;
     chart.title = plain_text(source.title(), {&options, "quadrantChart", 0});
     std::map<std::string, PointProps> point_classes;  // classDef definitions
@@ -113,114 +166,65 @@ cplot::Scene build_quadrant(const Document& source, const RenderOptions& options
         std::size_t point;
         std::vector<std::string> classes;
         PointProps inline_props;
+        std::size_t line;
     };
     std::vector<PendingStyle> pending;  // resolved after all classDefs are read
-    for (std::size_t index = 1; index < lines.size(); ++index) {
-        const SourceLine& source_line = lines[index];
-        const std::string& line = source_line.text;
-        if (starts_with(line, "x-axis")) {
-            parse_endpoints(line.substr(6), chart.x_axis);
-        } else if (starts_with(line, "y-axis")) {
-            parse_endpoints(line.substr(6), chart.y_axis);
-        } else if (starts_with(line, "quadrant-")) {
-            const int quadrant = line.size() > 9 ? line[9] - '1' : -1;
-            const std::string label = line.size() > 10 ? cworks::trim(line.substr(10)) : "";
-            if (quadrant == 0)
-                chart.quadrants.top_right = label;
-            else if (quadrant == 1)
-                chart.quadrants.top_left = label;
-            else if (quadrant == 2)
-                chart.quadrants.bottom_left = label;
-            else if (quadrant == 3)
-                chart.quadrants.bottom_right = label;
-            else
-                diagnose_unrecognized(options, "quadrantChart", source_line.number, line,
-                                       known);
-        } else if (starts_with(line, "classDef ")) {
-            // C2: classDef <name[,name]> radius: .., color: .., ...
-            const std::string rest = cworks::trim(line.substr(9));
-            const std::size_t sp = rest.find_first_of(" \t");
-            if (sp == std::string::npos) {
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("quadrantChart", source_line.number,
-                                 "classDef needs a name and properties (ignored)"));
-                continue;
-            }
-            const PointProps props = parse_point_props(cworks::trim(rest.substr(sp + 1)),
-                                                       options, source_line.number);
-            for (const std::string& name : split_commas(rest.substr(0, sp)))
-                point_classes[name].merge(props);
-        } else {
-            // A data point: `Name: [x, y]`, optionally `Name:::class: [...]`
-            // and/or a style tail after the coordinates. The name/coordinate
-            // split is the last colon before '[' so `:::` never bleeds in.
-            bool parsed = false;
-            const std::size_t bracket = line.find('[');
-            const std::size_t colon =
-                bracket == std::string::npos ? std::string::npos : line.rfind(':', bracket);
-            if (colon != std::string::npos) {
-                std::string name = cworks::trim(line.substr(0, colon));
-                std::string coordinates = cworks::trim(line.substr(colon + 1));
-                PendingStyle style;
-                // `Name:::class` assigns point classDefs inline (repeatable).
-                if (std::size_t mark = name.find(":::"); mark != std::string::npos) {
-                    std::string tail = name.substr(mark + 3);
-                    name = cworks::trim(name.substr(0, mark));
-                    while ((mark = tail.find(":::")) != std::string::npos) {
-                        style.classes.push_back(cworks::trim(tail.substr(0, mark)));
-                        tail = tail.substr(mark + 3);
-                    }
-                    if (!cworks::trim(tail).empty())
-                        style.classes.push_back(cworks::trim(tail));
-                }
-                // Mermaid v11 per-point style tail after the coordinates
-                // (`radius:`, `color:`, ...). Parsed — and it must never
-                // cost the DATA POINT.
-                if (const std::size_t close = coordinates.find(']');
-                    close != std::string::npos && close + 1 < coordinates.size()) {
-                    const std::string tail = cworks::trim(coordinates.substr(close + 1));
-                    if (!tail.empty())
-                        style.inline_props =
-                            parse_point_props(tail, options, source_line.number);
-                    coordinates = cworks::trim(coordinates.substr(0, close + 1));
-                }
-                if (!name.empty() && coordinates.size() >= 2 && coordinates.front() == '[' &&
-                    coordinates.back() == ']') {
-                    const std::size_t comma = coordinates.find(',');
-                    double x = 0.0;
-                    double y = 0.0;
-                    if (comma != std::string::npos &&
-                        parse_number(cworks::trim(coordinates.substr(1, comma - 1)), x) &&
-                        parse_number(cworks::trim(coordinates.substr(
-                                         comma + 1, coordinates.size() - comma - 2)),
-                                     y)) {
-                        style.point = chart.points.size();
-                        chart.point("point:" + std::to_string(chart.points.size()), name, x,
-                                    y);
-                        if (!style.classes.empty() || style.inline_props.radius ||
-                            style.inline_props.color || style.inline_props.stroke_color ||
-                            style.inline_props.stroke_width)
-                            pending.push_back(std::move(style));
-                        parsed = true;
-                    }
-                }
-            }
-            if (!parsed) {
-                const std::string keyword = line.substr(0, line.find_first_of(" \t"));
-                diagnose_unrecognized(options, "quadrantChart", source_line.number, keyword,
-                                       known);
-            }
+    const std::pair<std::string_view, std::string*> texts[] = {
+        {"quadrant-1", &chart.quadrants.top_right},
+        {"quadrant-2", &chart.quadrants.top_left},
+        {"quadrant-3", &chart.quadrants.bottom_left},
+        {"quadrant-4", &chart.quadrants.bottom_right}};
+    for_each_statement(source, options, known, [&](const SourceLine& statement) {
+        const std::string& line = statement.text;
+        const LabelSite site{&options, "quadrantChart", statement.number};
+        if (starts_word(line, "x-axis")) {
+            parse_endpoints(cworks::trim(line.substr(6)), chart.x_axis, site);
+            return true;
         }
-    }
-    if (chart.points.empty()) throw Error(cworks::validation_failed("quadrantChart: no points"));
+        if (starts_word(line, "y-axis")) {
+            parse_endpoints(cworks::trim(line.substr(6)), chart.y_axis, site);
+            return true;
+        }
+        for (const auto& [keyword, text] : texts)
+            if (starts_word(line, keyword)) {
+                *text = plain_text(cworks::trim(line.substr(keyword.size())), site);
+                return true;
+            }
+        if (starts_word(line, "classDef")) {
+            const std::string rest = cworks::trim(line.substr(8));
+            const std::size_t space = rest.find_first_of(" \t");
+            if (space == std::string::npos) return false;
+            const PointProps props = parse_point_props(cworks::trim(rest.substr(space + 1)),
+                                                       options, statement.number);
+            for (const std::string& name : split_commas(rest.substr(0, space)))
+                point_classes[name].merge(props);
+            return true;
+        }
+        std::optional<PointStatement> point = read_point(statement);
+        if (!point) return false;
+        std::string name = plain_text(point->name, site);
+        if (name.empty()) name = point->name;
+        pending.push_back({chart.points.size(), std::move(point->classes),
+                           point->style.empty()
+                               ? PointProps{}
+                               : parse_point_props(point->style, options, statement.number),
+                           statement.number});
+        chart.point("point:" + std::to_string(chart.points.size()), name, point->x, point->y);
+        return true;
+    });
 
-    // C2: resolve point styles — classes in application order, then the
-    // inline tail on top (last wins per property).
+    // A point's classes apply in the order they are named, then its own
+    // properties on top.
     for (const PendingStyle& style : pending) {
         PointProps resolved;
-        for (const std::string& cls : style.classes)
-            if (const auto it = point_classes.find(cls); it != point_classes.end())
+        for (const std::string& cls : style.classes) {
+            const auto it = point_classes.find(cls);
+            if (it != point_classes.end())
                 resolved.merge(it->second);
+            else
+                diagnose_unsupported(options, "quadrantChart", style.line, ":::" + cls,
+                                     "no classDef defines this class");
+        }
         resolved.merge(style.inline_props);
         cplot::QuadrantPoint& point = chart.points[style.point];
         point.color = resolved.color;

@@ -17,6 +17,7 @@
 
 #include "diagnostics.hpp"
 #include "entities.hpp"
+#include "source.hpp"
 
 namespace cdiagram::detail {
 
@@ -169,11 +170,6 @@ bool block_element(std::string_view name) {
     return std::binary_search(std::begin(kBlocks), std::end(kBlocks), name);
 }
 
-std::string lower(std::string text) {
-    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
-}
-
 void report(const LabelSite& site, const std::string& what) {
     if (site.options != nullptr && site.options->diagnostics != nullptr)
         diagnose(*site.options, cworks::Diagnostic::Severity::Warning,
@@ -190,10 +186,10 @@ RunStyle css_style(const std::string& css, const LabelSite& site) {
         start = end + 1;
         if (entry.empty()) continue;
         const std::size_t colon = entry.find(':');
-        const std::string key = lower(cworks::trim(entry.substr(0, colon)));
+        const std::string key = lowercase(cworks::trim(entry.substr(0, colon)));
         const std::string value =
             colon == std::string::npos ? "" : cworks::trim(entry.substr(colon + 1));
-        const std::string word = lower(value);
+        const std::string word = lowercase(value);
         if (key == "color") {
             if (const std::optional<Color> color = cplot::parse_css_color(value)) style.color = color;
             else report(site, "unrecognized colour '" + value + "' in a label (ignored)");

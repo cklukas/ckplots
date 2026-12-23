@@ -137,6 +137,10 @@ void for_each_statement(const Document& document, const RenderOptions& options,
 /// return the input unchanged.
 std::string unquote(std::string_view text);
 
+/// `text` with its ASCII letters in lower case, for keywords and values that
+/// Mermaid reads in either.
+std::string lowercase(std::string text);
+
 /// Whether `line` is the word `word` alone or followed by white space.
 bool starts_word(std::string_view line, std::string_view word);
 /// The same without regard to the case of ASCII letters.

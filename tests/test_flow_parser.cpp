@@ -495,7 +495,7 @@ TEST_CASE("flowchart grammar: styles for something that is not there") {
     const Read r = read("flowchart TD\nA --> B\nstyle C fill:#fff\nclass A,D known\nclassDef known fill:#fff\nA:::unknown\nclick E \"https://example.com\"");
     CHECK(r.says("(line 3): 'C' in 'style'"));
     CHECK(r.says("(line 4): 'D' in 'class'"));
-    CHECK(r.says("(line 6): the class 'unknown' is not defined with classDef"));
+    CHECK(r.says("(line 6): no classDef defines the class 'unknown'"));
     CHECK(r.says("(line 7): 'E' in 'click'"));
     CHECK_EQ(r.said.size(), std::size_t{4});
 }

@@ -157,11 +157,15 @@ struct AxisSpec {
     double maximum = 0.0;
 };
 
-bool parse_range(std::string text, AxisSpec& axis) {
+/// An axis title and, where it was written, its range. The title is kept as
+/// source text.
+bool parse_range(const LineStarts& starts, const SourceLine& line, std::string text,
+                 AxisSpec& axis) {
     text = cworks::trim(text);
-    const std::size_t arrow = text.find("-->");
+    const std::size_t quoted = text.starts_with('"') ? text.find('"', 1) : std::string::npos;
+    const std::size_t arrow = text.find("-->", quoted == std::string::npos ? 0 : quoted);
     if (arrow == std::string::npos) {
-        axis.label = unquote(text);
+        axis.label = text;
         return false;
     }
     const std::string right = cworks::trim(text.substr(arrow + 3));
@@ -172,15 +176,13 @@ bool parse_range(std::string text, AxisSpec& axis) {
     double minimum = 0.0;
     double maximum = 0.0;
     if (!parse_number(lower, minimum) || !parse_number(right, maximum) ||
-        !std::isfinite(minimum) || !std::isfinite(maximum)) {
-        axis.label = unquote(left);
-        return false;
-    }
+        !std::isfinite(minimum) || !std::isfinite(maximum))
+        refuse(starts, line, line.text.find("-->"), 3,
+               "an axis range is two numbers, minimum --> maximum");
     if (!(minimum < maximum))
-        throw Error(cworks::validation_failed("xychart-beta: axis range needs minimum < maximum"));
-    axis.label = separator == std::string::npos
-                     ? std::string{}
-                     : unquote(cworks::trim(left.substr(0, separator)));
+        refuse(starts, line, 0, line.text.size(), "axis range needs minimum < maximum");
+    axis.label = separator == std::string::npos ? std::string{}
+                                                : cworks::trim(left.substr(0, separator));
     axis.explicit_range = true;
     axis.minimum = minimum;
     axis.maximum = maximum;
@@ -223,16 +225,27 @@ void refuse_trailing(const LineStarts& starts, const SourceLine& line, std::size
         refuse(starts, line, after, line.text.size() - after, "unexpected text after " + what);
 }
 
-/// The numbers of a value list, each finite.
+/// The numbers of a value list, each finite, with the text that may follow
+/// each of them in quotes: `[540 "first", 65]`. `labels` stays empty when no
+/// value has one; an entry is source text, quotes included.
 std::vector<double> list_values(const LineStarts& starts, const SourceLine& line,
-                                const BracketList& list) {
+                                const BracketList& list, std::vector<std::string>& labels) {
     std::vector<double> values;
     values.reserve(list.items.size());
     for (const ListItem& item : list.items) {
+        const std::size_t quote = item.text.find('"');
+        const std::string number = cworks::trim(item.text.substr(0, quote));
         double value = 0.0;
-        if (!parse_number(item.text, value) || !std::isfinite(value))
+        if (!parse_number(number, value) || !std::isfinite(value))
             refuse(starts, line, item.column, item.length,
                    "'" + item.text + "' is not a finite number");
+        if (quote != std::string::npos) {
+            if (item.text.size() < quote + 2 || !item.text.ends_with('"'))
+                refuse(starts, line, item.column + quote, item.length - quote,
+                       "a value is followed by nothing, or by its label in quotes");
+            labels.resize(list.items.size());
+            labels[values.size()] = item.text.substr(quote);
+        }
         values.push_back(value);
     }
     return values;
@@ -284,6 +297,7 @@ struct Series {
     std::string title;
     SeriesOptions options;
     std::vector<double> values;
+    std::vector<std::string> labels; ///< of the values; empty when none has one
     std::vector<DataPoint> points;
     bool point_list = false;
     SourceLine line;
@@ -528,8 +542,8 @@ std::vector<DataPoint> point_list(const LineStarts& starts, const SourceLine& li
                 point.required = true;
                 label = cworks::trim(label.substr(1));
             }
-            point.label = unquote(label);
-            if (point.label.empty())
+            point.label = label;
+            if (unquote(label).empty())
                 refuse(starts, line, parts[2].column, std::max<std::size_t>(parts[2].length, 1),
                        "the point's label is empty: write a label or leave the entry out");
         }
@@ -559,7 +573,7 @@ Series read_series(const LineStarts& starts, const SourceLine& line, SeriesKind 
         const std::size_t past = past_quote(text, at);
         if (past == std::string::npos)
             refuse(starts, line, at, text.size() - at, "the title's quote is never closed");
-        series.title = text.substr(at + 1, past - at - 2);
+        series.title = text.substr(at, past - at);
         at = skip_blanks(text, past);
     } else {
         const std::size_t stop = text.find_first_of("{[", at);
@@ -600,7 +614,7 @@ Series read_series(const LineStarts& starts, const SourceLine& line, SeriesKind 
                    "a scatter series is a list of points: write [(x, y), ...]");
         series.list = required_list(starts, line, at, "a non-empty [value, ...] list");
         refuse_trailing(starts, line, series.list.close + 1, "the value list");
-        series.values = list_values(starts, line, series.list);
+        series.values = list_values(starts, line, series.list, series.labels);
     }
     return series;
 }
@@ -807,6 +821,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
         const std::vector<double> xs = positions(entry.values.size(), x_axis);
         cplot::StepSeries& step = panel.step(xs, entry.values, *entry.options.step);
         step.marker(marker, 3.5).hit_id(id).label(label);
+        if (!entry.labels.empty()) step.point_labels(entry.labels);
         if (entry.options.color) step.color(*entry.options.color);
         if (entry.options.bold) step.bold(*entry.options.bold);
         if (entry.options.width) step.stroke_width(*entry.options.width);
@@ -819,6 +834,7 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
         : horizontal ? panel.line(entry.values, positions(entry.values.size(), x_axis))
                      : panel.line(positions(entry.values.size(), x_axis), entry.values);
     line.marker(marker, 3.5).hit_id(id).label(label);
+    if (!entry.labels.empty()) line.point_labels(entry.labels);
     if (entry.options.color) line.color(*entry.options.color);
     if (entry.options.bold) line.bold(*entry.options.bold);
     if (entry.options.width) line.stroke_width(*entry.options.width);
@@ -852,6 +868,10 @@ cplot::Scene build_xychart(const Document& source,
     // The series an `error` line may still attach to: the statement right
     // above it, and only while that series has no error line yet.
     bool series_above = false;
+    // The figure sets its texts itself, so it is given the characters.
+    const auto shown = [&](std::string_view text, const SourceLine& at) {
+        return plain_text(text, {&options, kType, at.number});
+    };
     static const std::vector<std::string> known = {
         "title", "subtitle", "x-axis", "y-axis", "bar", "line", "scatter", "error"};
 
@@ -881,35 +901,54 @@ cplot::Scene build_xychart(const Document& source,
         }
         series_above = keyword == "bar" || keyword == "line" || keyword == "scatter";
         if (keyword == "subtitle") {
-            subtitle = unquote(cworks::trim(line.substr(8)));
+            subtitle = shown(cworks::trim(line.substr(8)), source_line);
         } else if (keyword == "x-axis") {
             x_axis_line = source_line;
             const std::string rest = cworks::trim(line.substr(6));
-            const std::size_t bracket = rest.find('[');
+            // A bracket inside the quoted title opens no list.
+            const std::size_t title_end =
+                rest.starts_with('"') ? std::min(rest.find('"', 1), rest.size()) : 0;
+            const std::size_t bracket = rest.find('[', title_end);
             if (bracket != std::string::npos) {
-                x_axis.label = unquote(cworks::trim(rest.substr(0, bracket)));
+                x_axis.label = cworks::trim(rest.substr(0, bracket));
                 const BracketList list =
-                    required_list(starts, source_line, 6, "an [a, b, ...] category list");
+                    required_list(starts, source_line, line.find(rest, 6) + bracket,
+                                  "an [a, b, ...] category list");
                 categories.clear();
-                for (const ListItem& item : list.items) categories.push_back(item.text);
+                for (const ListItem& item : list.items)
+                    categories.push_back(
+                        shown(std::string_view(line).substr(item.column, item.length),
+                              source_line));
                 if (categories.size() == 1 && categories.front().empty())
                     refuse(starts, source_line, list.open, list.length(),
                            "x-axis category list is empty");
                 categories_line = source_line;
-            } else if (!parse_range(rest, x_axis)) {
-                diagnose_unrecognized(options, kType, source_line.number, line, known);
+            } else {
+                // Without a range the values stand at 0, 1, 2 …
+                (void)parse_range(starts, source_line, rest, x_axis);
             }
+            x_axis.label = shown(x_axis.label, source_line);
         } else if (keyword == "y-axis") {
             y_axis_line = source_line;
             const std::string rest = cworks::trim(line.substr(6));
-            (void)parse_range(rest, y_axis);
+            (void)parse_range(starts, source_line, rest, y_axis);
+            y_axis.label = shown(y_axis.label, source_line);
         } else if (series_above) {
             const SeriesKind kind = keyword == "bar"    ? SeriesKind::Bar
                                     : keyword == "line" ? SeriesKind::Line
                                                         : SeriesKind::Scatter;
-            series.push_back(read_series(starts, source_line, kind, keyword.size()));
+            Series& read = series.emplace_back(read_series(starts, source_line, kind,
+                                                           keyword.size()));
+            read.title = shown(read.title, source_line);
+            for (std::string& label : read.labels) label = shown(label, source_line);
+            for (DataPoint& point : read.points) point.label = shown(point.label, source_line);
+            if (kind == SeriesKind::Bar && !read.labels.empty()) {
+                diagnose_unsupported(options, kType, source_line.number, read.labels.front(),
+                                     "a label belongs to a point of a line; bars show none");
+                read.labels.clear();
+            }
         } else {
-            diagnose_unrecognized(options, kType, source_line.number, keyword, known);
+            diagnose_unrecognized(options, kType, source_line.number, line, known);
         }
     }
     if (series.empty())
@@ -983,12 +1022,6 @@ cplot::Scene build_xychart(const Document& source,
                    "error amounts on bars need categories: write the x axis as "
                    "x-axis [a, b, ...]");
     }
-    if (!bars.empty() && y_axis.explicit_range &&
-        (y_axis.minimum > 0.0 || y_axis.maximum < 0.0)) {
-        throw Error(cworks::validation_failed(
-            "xychart-beta: a bar chart's y-axis range must include zero"));
-    }
-
     // Logarithmic axes: Mermaid's x axis is the category axis and its y axis
     // the value axis, whichever way the chart faces.
     const bool log_x = log_scale(matter, options, "xAxis");
