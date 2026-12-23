@@ -114,7 +114,7 @@ void read_curves(const SourceLine& line, Radar& radar, const RenderOptions& opti
 /// One option: `min`, `max`, `ticks`, `graticule` or `showLegend` with its
 /// value.
 bool read_option(const std::string& text, const SourceLine& line, Radar& radar,
-                 const RenderOptions& options) {
+                 const RenderOptions& options, OncePerDiagram& once) {
     const std::size_t space = text.find_first_of(" \t");
     const std::string key = text.substr(0, space);
     const std::string value = space == std::string::npos ? "" : cworks::trim(text.substr(space));
@@ -122,6 +122,8 @@ bool read_option(const std::string& text, const SourceLine& line, Radar& radar,
         diagnose_unsupported(options, kType, line.number, text, expected);
         return true;
     };
+    if (key == "min" || key == "max" || key == "ticks" || key == "graticule" || key == "showLegend")
+        once(options, kType, line.number, key);
     double number = 0.0;
     const bool numeric = parse_number(value, number) && std::isfinite(number);
     if (key == "min" || key == "max") {
@@ -196,6 +198,7 @@ Radar parse_radar(const Document& source, const RenderOptions& options) {
     static const std::vector<std::string> kKnown = {
         "title", "axis", "curve", "min", "max", "ticks", "graticule", "showLegend"};
     Radar radar;
+    OncePerDiagram once;
     for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
         if (starts_word(line.text, "axis")) {
             for (const std::string& item : split_top(line.text.substr(4), ','))
@@ -207,7 +210,7 @@ Radar parse_radar(const Document& source, const RenderOptions& options) {
             return true;
         }
         for (const std::string& option : split_top(line.text, ','))
-            if (!read_option(option, line, radar, options)) return false;
+            if (!read_option(option, line, radar, options, once)) return false;
         return true;
     });
     if (radar.axes.empty() || radar.curves.empty())

@@ -1,0 +1,4 @@
+# The tests compare these files byte for byte, so Git must not change their
+# line ends on Windows.
+*.svg -text
+*.mmd -text

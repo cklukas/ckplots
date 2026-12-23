@@ -299,6 +299,7 @@ cplot::Scene build_heatmap(const Document& source, const RenderOptions& options)
     };
     cplot::TableHeatmapChart chart;
     chart.title = plain_text(source.title(), {&options, "heatmap", 0});
+    OncePerDiagram once;
     std::optional<SourceLine> columns_line;
     std::optional<SourceLine> summary_line;
     // A separator waiting for the row it stands above.
@@ -308,6 +309,7 @@ cplot::Scene build_heatmap(const Document& source, const RenderOptions& options)
         const std::string& text = line.text;
         const std::string keyword = text.substr(0, text.find_first_of(" \t[\""));
         if (keyword == "subtitle") {
+            once(options, kType, line.number, keyword);
             chart.subtitle = shown(cworks::trim(text.substr(8)), line);
         } else if (keyword == "separator") {
             if (skip_blanks(text, keyword.size()) < text.size())
