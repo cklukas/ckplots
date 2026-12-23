@@ -425,10 +425,10 @@ cplot::Scene build_er(const Document& source, const RenderOptions& options) {
                 canvas.text({box.x + 10.0 + e.type_w + 14.0, y}, e.attrs[a].name, font,
                             sty.muted, HAlign::Left, VAlign::Middle);
             // The key constraint (PK/FK/UK) sits in its own right-aligned
-            // column, accented so it reads at a glance.
+            // column.
             if (!e.attrs[a].key.empty())
                 canvas.text({box.x + box.w - 10.0, y}, e.attrs[a].key, font,
-                            sty.accent, HAlign::Right, VAlign::Middle);
+                            sty.muted, HAlign::Right, VAlign::Middle);
         }
     }
 

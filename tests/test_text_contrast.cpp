@@ -2,64 +2,27 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// The check looks at finished pictures: for every text whose middle lies on a
-// filled mark, the colours painted at that place are mixed as a viewer would
-// mix them, and the text has to stand out from the result by the WCAG ratio of
-// 4.5 : 1.
+// The check looks at finished pictures (contrast_probe.hpp): every text whose
+// middle lies on a filled mark has to stand out from what is painted there by
+// the WCAG ratio of 4.5 : 1.
 #include <cplot/color.hpp>
 #include <cplot/colormap.hpp>
 #include <cplot/figure.hpp>
 #include <cplot/registry.hpp>
 #include <cplot/structured_charts.hpp>
 
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "cworks/microtest.hpp"
-#include "chart_probe.hpp"
+#include "contrast_probe.hpp"
 
 using namespace cplot;
 
 namespace {
-
-bool inside_polygon(const std::vector<Point>& shape, Point p) {
-    bool in = false;
-    for (std::size_t i = 0, j = shape.size() - 1; i < shape.size(); j = i++)
-        if ((shape[i].y > p.y) != (shape[j].y > p.y) &&
-            p.x < (shape[j].x - shape[i].x) * (p.y - shape[i].y) / (shape[j].y - shape[i].y) +
-                      shape[i].x)
-            in = !in;
-    return in;
-}
-
-/// The fill `item` paints at `p`, if any.
-std::optional<Color> paint_at(const SceneItem& item, Point p) {
-    if (const auto* rect = std::get_if<RectItem>(&item)) {
-        const RectF& r = rect->rect;
-        if (rect->style.fill && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h)
-            return rect->style.fill;
-    } else if (const auto* circle = std::get_if<CircleItem>(&item)) {
-        if (circle->style.fill &&
-            std::hypot(p.x - circle->center.x, p.y - circle->center.y) <= circle->radius)
-            return circle->style.fill;
-    } else if (const auto* polygon = std::get_if<PolygonItem>(&item)) {
-        if (polygon->style.fill && inside_polygon(polygon->points, p)) return polygon->style.fill;
-    } else if (const auto* sector = std::get_if<SectorItem>(&item)) {
-        const double dx = p.x - sector->center.x, dy = p.y - sector->center.y;
-        const double r = std::hypot(dx, dy);
-        double angle = std::atan2(dx, -dy) * 180.0 / 3.14159265358979323846;
-        while (angle < sector->start_angle) angle += 360.0;
-        if (sector->style.fill && r >= sector->radius_inner && r <= sector->radius_outer &&
-            angle <= sector->end_angle)
-            return sector->style.fill;
-    }
-    return std::nullopt;
-}
 
 struct Finding {
     std::size_t on_marks = 0; ///< texts that stand on a coloured area
@@ -69,28 +32,14 @@ struct Finding {
 
 Finding inspect(const Scene& scene, const Theme& theme) {
     Finding out;
-    const std::vector<PlacedItem> drawn = collect_items(scene.root);
-    const Color page = composite(scene.background, colors::white);
-    for (std::size_t t = 0; t < drawn.size(); ++t) {
-        const auto* label = std::get_if<TextItem>(drawn[t].item);
-        if (label == nullptr || label->text.empty()) continue;
-        const RectF box = chart_test::text_box(*label);
-        const Point middle{box.x + box.w / 2.0, box.y + box.h / 2.0};
-        Color behind = page;
-        bool coloured = false;
-        for (std::size_t i = 0; i < t; ++i) {
-            const std::optional<Color> paint = paint_at(*drawn[i].item, middle);
-            if (!paint || paint->a <= 0.0) continue;
-            behind = composite(*paint, behind);
-            coloured = !(*paint == theme.background || *paint == theme.plot_background ||
-                         *paint == theme.page_background);
-        }
-        if (!coloured) continue;
+    for (const chart_test::ReadText& read :
+         chart_test::read_texts(scene, colors::white,
+                                {theme.background, theme.plot_background, theme.page_background})) {
+        if (!read.on_marks) continue;
         ++out.on_marks;
-        const double ratio = contrast_ratio(composite(label->color, behind), behind);
-        if (ratio < out.worst) {
-            out.worst = ratio;
-            out.text = label->text;
+        if (read.ratio < out.worst) {
+            out.worst = read.ratio;
+            out.text = read.text;
         }
     }
     return out;

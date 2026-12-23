@@ -312,9 +312,9 @@ cplot::Scene build_c4(const Document& source, const RenderOptions& options) {
         }
         if (const auto it = model.links.find(node.id); it != model.links.end())
             canvas.add_link(box, it->second.href, it->second.title, it->second.target);
-        const Color ink = node.font.value_or(cplot::colors::white);
+        const Color ink = node.font.value_or(text_on(*body.fill, sty));
         double y = box.y + small.size * 0.9 + 4.0;
-        canvas.text({c.x, y}, "[" + node.kind + "]", small, ink.with_alpha(0.85),
+        canvas.text({c.x, y}, "[" + node.kind + "]", small, ink,
                     HAlign::Center, VAlign::Middle);
         y += line_h;
         for (const std::string& l : node.label_lines) {
@@ -322,7 +322,7 @@ cplot::Scene build_c4(const Document& source, const RenderOptions& options) {
             y += line_h;
         }
         if (!node.tech.empty())
-            canvas.text({c.x, y}, node.tech, small, ink.with_alpha(0.85),
+            canvas.text({c.x, y}, node.tech, small, ink,
                         HAlign::Center, VAlign::Middle);
     }
 
