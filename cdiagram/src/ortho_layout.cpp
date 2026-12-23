@@ -1318,7 +1318,7 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
     constexpr double kClear = 1.0;
     // From an interruption to the end of the line: half of what it takes away,
     // the arrowhead and 12 px of line.
-    constexpr double kLeft = 26.0;
+    constexpr double kStillSeen = 26.0;
     // The length of every route up to each of its points.
     std::vector<std::vector<double>> along(routes.size());
     for (std::size_t r = 0; r < routes.size(); ++r) {
@@ -1331,15 +1331,15 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
     }
     // Nor does it hide a bend towards a round shape: behind the interruption
     // the line would go on in another direction.
-    constexpr double kBend = 7.0;
+    constexpr double kClearOfBend = 7.0;
     const auto slanted = [&](std::size_t r, std::size_t i) {
         return i + 1 < routes[r].size() && routes[r][i].x != routes[r][i + 1].x && routes[r][i].y != routes[r][i + 1].y;
     };
     const auto may_give_way = [&](std::size_t r, std::size_t i, double from_point) {
         const double at = along[r][i] + from_point;
-        if (from_point < kBend && i > 0 && slanted(r, i - 1)) return false;
-        if (along[r][i + 1] - at < kBend && slanted(r, i + 1)) return false;
-        return at >= kLeft && along[r].back() - at >= kLeft;
+        if (from_point < kClearOfBend && i > 0 && slanted(r, i - 1)) return false;
+        if (along[r][i + 1] - at < kClearOfBend && slanted(r, i + 1)) return false;
+        return at >= kStillSeen && along[r].back() - at >= kStillSeen;
     };
     struct Upright {
         double x, lo, hi;
