@@ -824,6 +824,8 @@ WindRoseSeries& WindRoseSeries::set_data(std::span<const double> theta,
     if (!weights.empty() && weights.size() != theta.size())
         throw Error(cworks::validation_failed(
             "wind rose: weights must be empty or match theta length"));
+    detail::check_drawable(theta, "wind rose");
+    detail::check_drawable(weights, "wind rose");
     for (std::size_t i = 0; i < weights.size(); ++i) {
         if (std::isfinite(weights[i]) && weights[i] < 0.0)
             throw Error(cworks::validation_failed("wind rose: weights must be non-negative"));

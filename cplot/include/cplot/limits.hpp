@@ -32,6 +32,10 @@ inline constexpr std::uint64_t kMaxHistogramBins = 100'000ULL;
 /// whole grid, and more than a few dozen cannot be told apart.
 inline constexpr std::uint64_t kMaxContourLevels = 1'000ULL;
 
+/// The longest side of a figure in pixels, more than 25 m on paper. Marks are
+/// kept within ten times this distance.
+inline constexpr double kMaxFigureSide = 100'000.0;
+
 /// Resource bounds enforced while building and rendering a figure.
 struct RenderLimits {
     /// Data points in a single series. Soft: a chart past this is

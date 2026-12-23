@@ -115,6 +115,31 @@ TEST_CASE("bounds: a treemap has at most 500 levels") {
         "levels");
 }
 
+TEST_CASE("bounds: labels are placed beside lines that run far out of the plot") {
+    // The boxes a label keeps off are laid along what the plot shows of a
+    // line. Along all of it, one segment here would take more than any memory.
+    std::vector<double> x, y;
+    for (int i = 0; i < 2000; ++i) {
+        x.push_back(i / 2000.0);
+        y.push_back(i % 2 == 0 ? -1e100 : 1e100);
+    }
+    for (const bool steps : {false, true}) {
+        const double took = seconds([&] {
+            Figure figure;
+            figure.size(480, 360);
+            Axes& axes = figure.axes();
+            if (steps)
+                axes.step(x, y);
+            else
+                axes.line(x, y);
+            axes.scatter({0.25, 0.75}, {0.5, 0.5}).point_labels(std::vector<std::string>{"a", "b"});
+            axes.y_axis().range(0.0, 1.0);
+            CHECK(figure.to_svg().size() < 4000000u);
+        });
+        CHECK(took < kDrawSeconds);
+    }
+}
+
 TEST_CASE("bounds: large categorical data takes time in proportion") {
     constexpr std::size_t kCount = 40000;
     std::vector<std::string> names;

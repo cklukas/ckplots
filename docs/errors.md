@@ -67,6 +67,7 @@ Some settings ask for work without any data, and have fixed limits:
 | bins of a histogram | 100,000 |
 | levels of a contour plot | 1,000 |
 | levels of a treemap | 500 |
+| each side of a figure | 100,000 pixels |
 | width and precision in a number format | 64 and 32 |
 
 Diagrams from text have limits of their own on the size of a source and the

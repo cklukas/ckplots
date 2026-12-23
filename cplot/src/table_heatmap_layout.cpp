@@ -411,8 +411,8 @@ Scene build_scene(const Figure& fig, const TableHeatmapChart& chart) {
     if (fig.width() + 0.5 < layout.width || fig.height() + 0.5 < layout.height)
         throw Error(cworks::validation_failed(
             "figure is too small for the table heatmap: it needs " +
-            std::to_string(static_cast<int>(layout.width)) + " x " +
-            std::to_string(static_cast<int>(layout.height)) + " px"));
+            format_value(std::ceil(layout.width)) + " x " +
+            format_value(std::ceil(layout.height)) + " px"));
 
     Scene scene = base_scene(fig, chart.title);
     PanelLayers panel;

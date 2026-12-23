@@ -852,8 +852,7 @@ void emit_data_marker(std::vector<SceneItem>& out, const detail::GeomContext& ct
 
 /// Tell the panel where a data line runs, as boxes every few pixels along
 /// it, so point labels can keep off the line where they have the choice.
-void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
-    if (ctx.stroke_bounds == nullptr && ctx.stroke_segments == nullptr) return;
+void note_seen_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
     constexpr double kSpacing = 6.0;
     const double half = width / 2.0 + 1.0;
     for (std::size_t i = 1; i < run.size(); ++i) {
@@ -871,6 +870,18 @@ void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, 
             ctx.stroke_bounds->push_back(RectF{x - half, y - half, 2.0 * half, 2.0 * half});
         }
     }
+}
+
+/// note_seen_stroke() for the parts of the line inside the plot. Labels stand
+/// there, so nothing else matters, and the rest may be any distance long.
+void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
+    if (ctx.stroke_bounds == nullptr && ctx.stroke_segments == nullptr) return;
+    const double edge = width / 2.0 + 1.0;
+    const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
+    const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
+    const RectF seen{left - edge, top - edge, right - left + 2.0 * edge, bottom - top + 2.0 * edge};
+    for (const std::vector<Point>& part : clip_polyline(run, seen))
+        note_seen_stroke(ctx, part, width);
 }
 
 /// Hand one point label to the panel's label placement. `clearance` is the
@@ -3503,7 +3514,8 @@ HistogramSeries& HistogramSeries::bin_rule(HistogramBinRule rule) {
 }
 
 HistogramSeries& HistogramSeries::bin_width(double width) {
-    if (!(width > 0.0)) throw Error(cworks::validation_failed("histogram: bin_width must be > 0"));
+    if (!(width > 0.0) || !std::isfinite(width))
+        throw Error(cworks::validation_failed("histogram: bin_width must be > 0"));
     if (bins_ > 0 || bin_rule_explicit_)
         throw Error(cworks::validation_failed("histogram: bin_width is mutually exclusive with an explicit "
                                               "bins/bin_rule; remove one"));
@@ -3514,6 +3526,10 @@ HistogramSeries& HistogramSeries::bin_width(double width) {
 
 HistogramSeries& HistogramSeries::range(double minimum, double maximum) {
     if (!(maximum > minimum)) throw Error(cworks::validation_failed("histogram: range maximum must exceed minimum"));
+    const double ends[] = {minimum, maximum};
+    if (!std::isfinite(minimum) || !std::isfinite(maximum))
+        throw Error(cworks::validation_failed("histogram: the ends of a range must be finite numbers"));
+    detail::check_drawable(ends, "histogram range");
     range_ = {minimum, maximum};
     compute();
     return *this;
@@ -3535,6 +3551,7 @@ void HistogramSeries::compute() {
     for (double v : values_)
         if (std::isfinite(v)) clean.push_back(v);
     if (clean.empty()) return;
+    detail::check_drawable(clean, "histogram");
 
     // Resolve the covered range: an explicit range() always wins. Failing
     // that, trim_percentile() narrows it to the central (100 - 2p)% of the
@@ -3597,7 +3614,8 @@ void HistogramSeries::compute() {
         // The quotient only finds the neighbourhood: the edges as they are
         // drawn decide which bin a value belongs to, so one that lies on an
         // edge is counted to the right of it whatever the division rounded to.
-        auto bin = static_cast<std::size_t>(std::clamp((v - lo) / width, 0.0, last));
+        const double near_bin = (v - lo) / width; // no number for a width that rounds to 0
+        std::size_t bin = near_bin > 0.0 ? static_cast<std::size_t>(std::min(near_bin, last)) : 0;
         while (bin > 0 && v < edges_[bin]) --bin;
         while (bin + 1 < bin_count && v >= edges_[bin + 1]) ++bin;
         counts_[bin] += 1.0;

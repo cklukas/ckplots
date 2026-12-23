@@ -83,7 +83,7 @@ std::optional<Color> parse_css_paint(std::string_view text);
 /// linearly. Used by the colormap sampler and by the Sankey gradient link
 /// mode, both of which need deterministic, backend-independent color mixing.
 inline Color lerp(Color a, Color b, double t) {
-    t = std::clamp(t, 0.0, 1.0);
+    t = t > 0.0 ? std::min(t, 1.0) : 0.0; // NaN counts as 0
     const auto mix = [&](std::uint8_t x, std::uint8_t y) {
         return static_cast<std::uint8_t>(std::round(x + (static_cast<int>(y) - x) * t));
     };

@@ -173,7 +173,8 @@ std::vector<Point> tessellate_sector(const SectorItem& sector) {
     if (span == 0.0 || sector.radius_outer <= 0.0) return pts;
 
     // Deterministic segment count: one segment per ~3 degrees, at least 2.
-    const int segments = std::clamp(static_cast<int>(std::ceil(std::abs(span) / 3.0)), 2, 256);
+    const double wanted = std::ceil(std::abs(span) / 3.0);
+    const int segments = wanted < 256.0 ? std::max(2, static_cast<int>(wanted)) : 256;
     pts.reserve(static_cast<std::size_t>(segments) * 2 + 4);
 
     for (int i = 0; i <= segments; ++i) {

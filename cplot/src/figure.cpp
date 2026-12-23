@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #include "cplot/figure.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -12,8 +13,10 @@
 #include <cworks/app_error.hpp>
 #include <cworks/limits.hpp>
 
+#include "cplot/limits.hpp"
 #include "cplot/svg.hpp"
 #include "cplot/subplot_grid.hpp"
+#include "cplot/ticks.hpp"
 #include "internal.hpp"
 #include "io_error.hpp"
 
@@ -27,8 +30,12 @@ Figure::Figure(Figure&&) noexcept = default;
 Figure& Figure::operator=(Figure&&) noexcept = default;
 
 Figure& Figure::size(double width, double height) {
-    if (width <= 0 || height <= 0)
+    if (!(width > 0.0) || !(height > 0.0)) // false for NaN too
         throw Error(cworks::validation_failed("figure size must be positive"));
+    if (!(width <= kMaxFigureSide) || !(height <= kMaxFigureSide))
+        throw Error(cworks::validation_failed(
+            "figure size: a side can have at most 100000 pixels, got " +
+            detail::format_value(width) + " x " + detail::format_value(height)));
     width_ = width;
     height_ = height;
     return *this;
@@ -45,7 +52,8 @@ Figure& Figure::size(Length width, Length height) {
 }
 
 Figure& Figure::dpi(double dpi) {
-    if (dpi <= 0) throw Error(cworks::validation_failed("dpi must be positive"));
+    if (!(dpi > 0.0) || !std::isfinite(dpi))
+        throw Error(cworks::validation_failed("dpi must be positive"));
     dpi_ = dpi;
     return *this;
 }

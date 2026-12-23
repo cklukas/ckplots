@@ -81,6 +81,7 @@ public:
     Figure(Figure&&) noexcept;
     Figure& operator=(Figure&&) noexcept;
 
+    /// Throws cplot::Error unless both are positive and at most kMaxFigureSide.
     Figure& size(double width, double height);
     /// Physical size, e.g. fig.size(85_mm, 55_mm) with using namespace
     /// cplot::units. Layout uses CSS pixels (96/in); SVG keeps the

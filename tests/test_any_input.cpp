@@ -5,8 +5,10 @@
 // Values come from measurements, files and other programs. Whatever they are,
 // a chart either draws a file any viewer can read (all numbers finite and
 // within reach, a bounded size) or throws cplot::Error and says why.
+#include <cplot/color.hpp>
 #include <cplot/error.hpp>
 #include <cplot/figure.hpp>
+#include <cplot/limits.hpp>
 #include <cplot/structured_charts.hpp>
 
 #include <cmath>
@@ -149,4 +151,45 @@ TEST_CASE("ranges and sizes that are no numbers are refused") {
         symlog.axes().y_axis().symlog().linthresh(bad);
         CHECK_THROWS_AS(symlog.to_svg(), Error);
     }
+}
+
+TEST_CASE("a figure has a size a picture can have") {
+    for (const double bad : {kNaN, kInf, -kInf, 0.0, -1.0, 100001.0, 1e300}) {
+        Figure figure;
+        CHECK_THROWS_AS(figure.size(bad, 100.0), Error);
+        CHECK_THROWS_AS(figure.size(100.0, bad), Error);
+    }
+    for (const double bad : {kNaN, kInf, 0.0}) CHECK_THROWS_AS(Figure{}.dpi(bad), Error);
+    Figure largest;
+    largest.size(kMaxFigureSide, 100.0).axes().line({0.0, 1.0}, {0.0, 1.0});
+    CHECK(unreadable_number(largest.to_svg()).empty());
+}
+
+TEST_CASE("histogram and wind rose settings that are no numbers are refused") {
+    const Values data{0.0, 1.0, 2.0};
+    for (const double bad : {kNaN, kInf}) {
+        Figure figure;
+        HistogramSeries& bars = figure.axes().histogram(data);
+        CHECK_THROWS_AS(bars.bin_width(bad), Error);
+        CHECK_THROWS_AS(bars.range(0.0, bad), Error);
+        CHECK_THROWS_AS(bars.range(-bad, 1.0), Error);
+    }
+    Figure figure;
+    CHECK_THROWS_AS(figure.axes().histogram(Values{kMax, -kMax}), Error);
+    CHECK_THROWS_AS(figure.axes().histogram(data).range(-kMax, kMax), Error);
+    CHECK_THROWS_AS(figure.axes().wind_rose(Values{1.0, kMax}), Error);
+    // The narrowest range there is: its bins have no width a double can hold.
+    Figure narrow;
+    const HistogramSeries& one = narrow.axes().histogram(data).range(0.0, kMin);
+    double counted = 0.0;
+    for (const double count : one.bin_counts()) counted += count;
+    CHECK(counted == 3.0);
+}
+
+TEST_CASE("mixing colours by a share that is no number gives the first colour") {
+    const Color a = Color::rgb(0x102030);
+    const Color b = Color::rgb(0xF0E0D0);
+    CHECK(lerp(a, b, kNaN) == a);
+    CHECK(lerp(a, b, -kInf) == a);
+    CHECK(lerp(a, b, kInf) == b);
 }
