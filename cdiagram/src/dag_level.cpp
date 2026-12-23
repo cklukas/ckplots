@@ -314,7 +314,7 @@ private:
     bool compact(const std::vector<int>& root, bool mirrored, std::vector<double>& x) const;
     void assign_depth();
     void stack_layers();
-    Box frame_of(int c) const;
+    std::vector<Box> frames() const;
     Layout finish();
     void draw_loops(Layout& out) const;
     bool clear(int item, Spot from, Spot to) const;
@@ -1458,21 +1458,18 @@ void Component::stack_layers() {
 }
 
 /// A cluster's frame, from the items and the frames inside it.
-Box Component::frame_of(int c) const {
-    Box box;
-    for (std::size_t v = 0; v < items_.size(); ++v) {
-        const Item& item = items_[v];
-        if (!covers(c, item.cluster)) continue;
+std::vector<Box> Component::frames() const {
+    std::vector<Box> boxes(static_cast<std::size_t>(cn_));
+    for (const Item& item : items_) {
         double lo = center_[item.layer] - item.depth / 2.0;
         double hi = center_[item.layer] + item.depth / 2.0;
-        for (int x = item.cluster;; x = g_.clusters[x].parent) {
-            if (item.layer == layer_of_[first_[x] * kSubs]) lo -= inset_[x].d_lo;
-            if (item.layer == layer_of_[last_[x] * kSubs]) hi += inset_[x].d_hi;
-            if (x == c) break;
+        for (int c = item.cluster; c >= 0; c = g_.clusters[c].parent) {
+            if (item.layer == layer_of_[first_[c] * kSubs]) lo -= inset_[c].d_lo;
+            if (item.layer == layer_of_[last_[c] * kSubs]) hi += inset_[c].d_hi;
+            boxes[c].add(frame_lo_[c], frame_hi_[c], lo, hi);
         }
-        box.add(frame_lo_[c], frame_hi_[c], lo, hi);
     }
-    return box;
+    return boxes;
 }
 
 void Component::assign_depth() {
@@ -1481,13 +1478,15 @@ void Component::assign_depth() {
     stack_layers();
     // A frame that has to be longer than what it holds gets the difference as
     // margin, and everything after it moves out of the way.
+    std::vector<Box> boxes = frames();
     for (int c = cn_ - 1; c >= 0; --c) {
-        const Box box = frame_of(c);
+        const Box& box = boxes[c];
         const double need = g_.clusters[c].min_size.d - (box.d_hi - box.d_lo);
         if (need <= 0.0) continue;
         inset_[c].d_lo += need / 2.0;
         inset_[c].d_hi += need / 2.0;
         stack_layers();
+        boxes = frames();
     }
 }
 
@@ -1543,13 +1542,12 @@ void Component::draw_loops(Layout& out) const {
 Layout Component::finish() {
     Layout out;
     out.centers.resize(static_cast<std::size_t>(n_));
-    out.frames.resize(static_cast<std::size_t>(cn_));
     out.routes.resize(static_cast<std::size_t>(m_));
     out.labels.resize(static_cast<std::size_t>(m_));
     out.from_labels.resize(static_cast<std::size_t>(m_));
     out.to_labels.resize(static_cast<std::size_t>(m_));
     for (int i = 0; i < n_; ++i) out.centers[i] = {x_[i], center_[items_[i].layer]};
-    for (int c = 0; c < cn_; ++c) out.frames[c] = frame_of(c);
+    out.frames = frames();
     draw_loops(out);
 
     const auto top = [&](int l) { return center_[l] - thick_[l] / 2.0; };
@@ -1565,11 +1563,6 @@ Layout Component::finish() {
         double port = 0.0;  ///< where on a node, from its middle
     };
     std::vector<std::vector<Stop>> ways(static_cast<std::size_t>(m_));
-    const auto on_frame = [&](int c, double wish) {
-        const Box& frame = out.frames[c];
-        const double lo = frame.b_lo + kFrameCorner, hi = frame.b_hi - kFrameCorner;
-        return lo <= hi ? std::clamp(wish, lo, hi) : (frame.b_lo + frame.b_hi) / 2.0;
-    };
     for (int k = 0; k < m_; ++k) {
         for (const int v : chain_[k])
             ways[k].push_back({v, x_[v], top(items_[v].layer), bottom(items_[v].layer), 0.0});
@@ -1579,12 +1572,29 @@ Layout Component::finish() {
         for (int k = 0; k < m_; ++k)
             for (const int v : chain_[k])
                 if (v >= n_) edge_of[v] = k;
-        for (const Landing& landing : landings_) {
-            std::vector<Stop>& way = ways[edge_of[landing.item]];
-            const Box& frame = out.frames[landing.cluster];
-            const double x = on_frame(landing.cluster, x_[landing.item]);
-            if (landing.below) way.push_back({-1, x, frame.d_lo, frame.d_lo, 0.0});
-            else way.insert(way.begin(), {-1, x, frame.d_hi, frame.d_hi, 0.0});
+        // A line meets the frame where it comes to it, or at the nearest
+        // place on that side. Those that would meet it at the same place, all
+        // coming from beyond a corner, meet it next to each other.
+        std::map<std::pair<int, bool>, std::vector<int>> sides;
+        for (const Landing& landing : landings_) sides[{landing.cluster, landing.below}].push_back(landing.item);
+        for (auto& [side, items] : sides) {
+            const Box& frame = out.frames[side.first];
+            const double middle = (frame.b_lo + frame.b_hi) / 2.0;
+            const double lo = std::min(frame.b_lo + kFrameCorner, middle);
+            const double hi = std::max(frame.b_hi - kFrameCorner, middle);
+            std::stable_sort(items.begin(), items.end(), [&](int a, int b) { return x_[a] < x_[b]; });
+            const std::size_t n = items.size();
+            const double step = n < 2 ? 0.0 : std::min(kPortStep, (hi - lo) / static_cast<double>(n - 1));
+            std::vector<double> at(n);
+            for (std::size_t i = 0; i < n; ++i)
+                at[i] = std::max(std::clamp(x_[items[i]], lo, hi), i == 0 ? lo : at[i - 1] + step);
+            for (std::size_t i = n; i-- > 0;)
+                at[i] = std::min(at[i], hi - step * static_cast<double>(n - 1 - i));
+            for (std::size_t i = 0; i < n; ++i) {
+                std::vector<Stop>& way = ways[edge_of[items[i]]];
+                if (side.second) way.push_back({-1, at[i], frame.d_lo, frame.d_lo, 0.0});
+                else way.insert(way.begin(), {-1, at[i], frame.d_hi, frame.d_hi, 0.0});
+            }
         }
     }
 

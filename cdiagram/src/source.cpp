@@ -78,6 +78,11 @@ const Grammar& grammar_of(DiagramType type) {
 /// lines. Beyond it the opening character was a character, not a delimiter.
 constexpr std::size_t kLongestSpan = 8000;
 
+/// How deep brackets may lie in each other in a text that ends on a later
+/// line. More are not a text but brackets nobody closes, and following them
+/// from every line again would take the square of their number.
+constexpr std::size_t kDeepestSpan = 64;
+
 bool blank(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
 bool word_byte(char c) {
@@ -233,6 +238,66 @@ bool sequence_statement(std::string_view piece) {
     return false;
 }
 
+/// Where a text stands next in another one. The last answer is kept, so that
+/// asking at every position of a long line reads the line once.
+class Next {
+public:
+    explicit Next(std::string_view what) : what_(what) {}
+
+    /// The first place at or after `i`; the size of `text` when there is none.
+    std::size_t in(std::string_view text, std::size_t i) {
+        if (known_ && i < from_) {
+            // Nothing stands between from_ and at_: only what is new is read.
+            const std::size_t end = std::min(text.size(), from_ + what_.size() - 1);
+            const std::size_t found = text.substr(0, end).find(what_, i);
+            if (found != std::string_view::npos) at_ = found;
+        } else if (!known_ || i > at_) {
+            at_ = std::min(text.find(what_, i), text.size());
+        } else {
+            return at_;
+        }
+        known_ = true;
+        from_ = i;
+        return at_;
+    }
+
+private:
+    std::string_view what_;
+    std::size_t from_ = 0;
+    std::size_t at_ = 0;
+    bool known_ = false;
+};
+
+/// The brackets that are open at a place in the text.
+class OpenBrackets {
+public:
+    bool empty() const { return closing_.empty(); }
+    std::size_t depth() const { return closing_.size(); }
+
+    void open(char c) {
+        closing_.push_back(c == '[' ? ']' : c == '(' ? ')' : '}');
+        ++count(closing_.back());
+    }
+
+    /// `[one (two]`: the bracket around it closes what it holds. One that
+    /// closes nothing is a character.
+    void close(char c) {
+        if (count(c) == 0) return;
+        for (bool found = false; !found; closing_.pop_back()) {
+            found = closing_.back() == c;
+            --count(closing_.back());
+        }
+    }
+
+private:
+    std::size_t& count(char closing) {
+        return counts_[closing == ']' ? 0 : closing == ')' ? 1 : 2];
+    }
+
+    std::string closing_{};
+    std::size_t counts_[3] = {};
+};
+
 class Splitter {
 public:
     Splitter(std::string_view body, const Grammar& grammar, const RenderOptions& options)
@@ -287,8 +352,8 @@ private:
 
     /// The end of the statement that begins at `i`: a line feed, a `;` or the
     /// end of the text.
-    std::size_t statement_end(std::size_t i) const {
-        std::string open; // the closing brackets still to come
+    std::size_t statement_end(std::size_t i) {
+        OpenBrackets open;
         const std::size_t begin = i;
         while (i < text_.size()) {
             const char c = text_[i];
@@ -296,7 +361,7 @@ private:
                 if (open.empty()) return i;
                 const std::size_t close = closing_ahead(i, open);
                 if (close == std::string_view::npos) return i;
-                open.clear();
+                open = {};
                 i = close + 1;
                 continue;
             }
@@ -308,7 +373,7 @@ private:
 
     /// Step over what stands at `i` — a quoted text, an entity, a bracket or
     /// one character — and note in `open` the brackets that open and close.
-    std::size_t step(std::size_t i, std::size_t begin, std::string& open) const {
+    std::size_t step(std::size_t i, std::size_t begin, OpenBrackets& open) {
         const char c = text_[i];
         if (c == '#' || c == '&') {
             const std::size_t length = entity_length(text_, i);
@@ -319,37 +384,35 @@ private:
             return close == std::string_view::npos ? i + 1 : close;
         }
         if (c == '|' && grammar_.pipes) {
-            const std::size_t close = text_.find('|', i + 1);
-            if (close < line_end(text_, i)) return close + 1;
-            return i + 1;
+            const std::size_t close = pipe_.in(text_, i + 1);
+            return close < line_feed_.in(text_, i) ? close + 1 : i + 1;
         }
         if (std::string_view(grammar_.brackets).find(c) != std::string_view::npos) {
-            open.push_back(c == '[' ? ']' : c == '(' ? ')' : '}');
+            open.open(c);
         } else if (c == ']' || c == ')' || c == '}') {
-            // `[one (two]`: the bracket around it closes what it holds.
-            if (const std::size_t at = open.rfind(c); at != std::string::npos) open.resize(at);
+            open.close(c);
         }
         return i + 1;
     }
 
     /// Past the quote that closes the one at `i`, or npos when it opens
     /// nothing. "`…`" is a Markdown string, which may hold plain quotes.
-    std::size_t quote_end(std::size_t i) const {
+    std::size_t quote_end(std::size_t i) {
         const bool markdown = i + 1 < text_.size() && text_[i + 1] == '`';
-        const std::string_view end = markdown ? std::string_view("`\"") : std::string_view("\"");
-        const std::size_t close = text_.find(end, i + (markdown ? 2 : 1));
-        if (close == std::string_view::npos) return close;
-        if (close > line_end(text_, i) && (!grammar_.quotes_span || close - i > kLongestSpan))
+        const std::size_t close = markdown ? markdown_end_.in(text_, i + 2) : quote_.in(text_, i + 1);
+        if (close >= text_.size()) return std::string_view::npos;
+        if (close > line_feed_.in(text_, i) && (!grammar_.quotes_span || close - i > kLongestSpan))
             return std::string_view::npos;
-        return close + end.size();
+        return close + (markdown ? 2 : 1);
     }
 
     /// Where the outermost bracket of `open` closes on a later line, from the
     /// line end at `i`; npos when it does not.
-    std::size_t closing_ahead(std::size_t i, std::string open) const {
+    std::size_t closing_ahead(std::size_t i, OpenBrackets open) {
+        const std::size_t begin = i;
         const std::size_t limit = std::min(text_.size(), i + kLongestSpan);
-        while (i < limit) {
-            const std::size_t next = step(i, i, open);
+        while (i < limit && open.depth() <= kDeepestSpan) {
+            const std::size_t next = step(i, begin, open);
             if (open.empty()) return next - 1;
             i = next;
         }
@@ -359,8 +422,8 @@ private:
     /// Where a comment at the end of the statement [begin, end) starts, or
     /// `end`: `%%` after white space, outside quotes, brackets and the text
     /// behind a colon.
-    std::size_t comment_start(std::size_t begin, std::size_t end) const {
-        std::string open;
+    std::size_t comment_start(std::size_t begin, std::size_t end) {
+        OpenBrackets open;
         std::size_t i = begin;
         while (i < end) {
             if (text_[i] == ':') return end;
@@ -376,6 +439,10 @@ private:
     const Grammar& grammar_;
     const RenderOptions& options_;
     LineCounter lines_;
+    Next line_feed_{"\n"};
+    Next pipe_{"|"};
+    Next quote_{"\""};
+    Next markdown_end_{"`\""};
     bool after_semicolon_ = false;
 };
 
@@ -530,10 +597,12 @@ Document::Document(std::string_view source, DiagramType type, const RenderOption
             }
         }
     }
-    for (std::size_t i = 1; i < statements_.size();) {
+    std::size_t kept = 1;
+    for (std::size_t i = 1; i < statements_.size(); ++i) {
         const std::optional<std::string> value = title_value(statements_[i].text);
         if (!value) {
-            ++i;
+            if (kept != i) statements_[kept] = std::move(statements_[i]);
+            ++kept;
             continue;
         }
         if (value->empty())
@@ -546,8 +615,8 @@ Document::Document(std::string_view source, DiagramType type, const RenderOption
                      at_line(name_, statements_[i].number,
                              "Mermaid has no 'title' statement for this diagram type: write the "
                              "title in the front matter for other renderers"));
-        statements_.erase(statements_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    statements_.erase(statements_.begin() + static_cast<std::ptrdiff_t>(kept), statements_.end());
 }
 
 void Document::read_front_matter(const std::string& block, const RenderOptions& options) {
@@ -610,7 +679,8 @@ void Document::report_unused_config(const RenderOptions& options) const {
         for (const auto& entry : node.map) {
             if (about_the_browser(entry.first) || used_.count(&entry.second) != 0) continue;
             const std::string here = path.empty() ? entry.first : path + "." + entry.first;
-            if (entry.second.is_map() && any_used(any_used, entry.second)) {
+            if (entry.second.is_map() &&
+                (sections_.count(&entry.second) != 0 || any_used(any_used, entry.second))) {
                 self(self, entry.second, here);
                 continue;
             }

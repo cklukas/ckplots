@@ -25,6 +25,7 @@ FrontMatter::FrontMatter(const Document& document, const RenderOptions& options,
 const cworks::YamlNode* FrontMatter::entry(std::string_view key) const {
     const cworks::YamlNode* config = document_->front_matter().find("config");
     const cworks::YamlNode* node = config ? config->find(section_) : nullptr;
+    if (node != nullptr) document_->mark_section(node);
     // A dotted key walks nested blocks: `xAxis.scale` is the `scale` entry
     // of the `xAxis:` block. Mermaid's own keys never contain a dot.
     while (node != nullptr) {

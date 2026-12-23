@@ -83,6 +83,9 @@ public:
     /// Note that `node`, a part of front_matter(), was read. What nobody read
     /// has no effect, and report_unused_config says so.
     void mark_used(const cworks::YamlNode* node) const { used_.insert(node); }
+    /// `node` is the section this diagram reads its own keys from: what is
+    /// unknown in it is one of its keys, not the section.
+    void mark_section(const cworks::YamlNode* node) const { sections_.insert(node); }
     void report_unused_config(const RenderOptions& options) const;
 
 private:
@@ -100,6 +103,7 @@ private:
     std::string acc_description_;
     cworks::YamlNode front_matter_;
     mutable std::set<const cworks::YamlNode*> used_;
+    mutable std::set<const cworks::YamlNode*> sections_;
 };
 
 /// The statements of `document` (its header first).
