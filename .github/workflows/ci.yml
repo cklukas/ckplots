@@ -1,0 +1,135 @@
+# ckplots — build and test on Linux and Windows, with memory checks and fuzzing
+# SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
+# SPDX-License-Identifier: MIT
+#
+# The library promises the same bytes on every platform. Each job here checks
+# that by comparing what it draws with the SVG files in tests/golden and
+# docs/images, byte for byte; the test suite does it, so there is no separate
+# step for it.
+#
+# macOS is tested by macos.yml, a workflow of its own: GitHub can be out of
+# these machines for hours, and nothing here should wait for one.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push replaces the run of the one before it, except on main, where every
+# state should have a finished run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }} ${{ matrix.compiler }}
+    # A pull request from a branch of this repository was tested by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest GCC the library supports, and a new one.
+          - { runner: ubuntu-24.04, arch: x64, compiler: g++-12, package: g++-12 }
+          - { runner: ubuntu-24.04, arch: x64, compiler: g++-14, package: g++-14 }
+          - { runner: ubuntu-24.04, arch: x64, compiler: clang++-18, package: clang-18 }
+          - { runner: ubuntu-24.04-arm, arch: arm64, compiler: g++-14, package: g++-14 }
+          - { runner: ubuntu-24.04-arm, arch: arm64, compiler: clang++-18, package: clang-18 }
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Install the compiler and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build ${{ matrix.package }}
+      - name: Configure
+        run: cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build "$RUNNER_TEMP/build" --parallel 4
+      # Also draws the gallery, and builds a project against the installed library.
+      - name: Test
+        run: ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --parallel 4
+
+  subdirectory:
+    name: Used with add_subdirectory
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Build and run a project that adds the library as a folder
+        run: |
+          cmake -DMODE=add_subdirectory -DCKPLOTS_SOURCE="$GITHUB_WORKSPACE" \
+            -DWORK="$RUNNER_TEMP/consumer" -P tests/consumer/run.cmake
+
+  windows:
+    name: Windows x64 MSVC
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B "$env:RUNNER_TEMP/build" -A x64
+      - name: Build
+        run: cmake --build "$env:RUNNER_TEMP/build" --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir "$env:RUNNER_TEMP/build" --build-config Release --output-on-failure --parallel 4
+
+  sanitizers:
+    name: Memory checks and fuzzing
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CXX: clang++-18
+      ASAN_OPTIONS: detect_stack_use_after_return=1
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Install the compiler and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build clang-18 llvm-18 libclang-rt-18-dev
+      - name: Configure
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCKPLOTS_BUILD_FUZZERS=ON -DCKPLOTS_INSTALL=OFF \
+            -DCMAKE_CXX_FLAGS="-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all"
+      - name: Build
+        run: cmake --build "$RUNNER_TEMP/build" --parallel 4
+      # Without the timing tests: checked code is several times slower.
+      - name: Test
+        run: ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --parallel 4 --exclude-regex bounds
+      - name: Look for failing inputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/found" "$RUNNER_TEMP/corpus-diagram" "$RUNNER_TEMP/corpus-chart"
+          for target in diagram chart; do
+            "$RUNNER_TEMP/build/tests/fuzz/ckplots_fuzz_$target" -max_total_time=120 -timeout=20 \
+              -max_len=4096 -artifact_prefix="$RUNNER_TEMP/found/$target-" \
+              "$RUNNER_TEMP/corpus-$target" tests/fuzz/seeds
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failing-inputs
+          path: ${{ runner.temp }}/found
+          if-no-files-found: ignore
+          retention-days: 14

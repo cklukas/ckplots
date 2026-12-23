@@ -1,0 +1,37 @@
+# ckplots — build and test on macOS
+# SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
+# SPDX-License-Identifier: MIT
+#
+# A workflow of its own, and not one to require: GitHub can be out of macOS
+# machines for hours and then cancels the job. The CI run neither waits for
+# this one nor fails with it. A newer push takes the place of one that waits.
+name: macOS
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build "$RUNNER_TEMP/build" --parallel 3
+      - name: Test
+        run: ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --parallel 3
