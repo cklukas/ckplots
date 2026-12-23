@@ -249,6 +249,32 @@ TEST_CASE("a self-loop has room beside its node, and so has its label") {
     }
 }
 
+TEST_CASE("a self-loop has room for the labels of its ends, each at its own end") {
+    const DagNodeSize tall{60.0, 160.0};
+    for (const FlowDir dir : kDirections)
+        for (const DagNodeSize node : {kBox, tall, DagNodeSize{160.0, 160.0}}) {
+            DagGraph graph;
+            graph.nodes = {node, kBox, node};
+            graph.edges = {{0, 1}, {0, 2}, {0, 0}, {0, 0}, {2, 2}, {2, 2}, {2, 2}};
+            for (std::size_t k = 2; k < graph.edges.size(); ++k) {
+                if (k != 3) graph.edges[k].from_label = {24.0, 14.0};
+                if (k != 5) graph.edges[k].to_label = {40.0, 14.0};
+                if (k != 4) graph.edges[k].label = kLabel;
+            }
+            const DagResult result = laid_out(graph, dir);
+            for (std::size_t k = 2; k < graph.edges.size(); ++k) {
+                const auto apart = [](const RectF& r, Point p) {
+                    return std::max({r.x - p.x, p.x - r.x - r.w, 0.0}) + std::max({r.y - p.y, p.y - r.y - r.h, 0.0});
+                };
+                const Point first = result.routes[k].front(), last = result.routes[k].back();
+                if (graph.edges[k].from_label.w > 0.0)
+                    CHECK(apart(result.from_label_rects[k], first) < apart(result.from_label_rects[k], last));
+                if (graph.edges[k].to_label.w > 0.0)
+                    CHECK(apart(result.to_label_rects[k], last) < apart(result.to_label_rects[k], first));
+            }
+        }
+}
+
 TEST_CASE("an edge spans as many ranks as it asks for") {
     DagGraph graph;
     graph.nodes = {kBox, kBox, kBox};

@@ -85,63 +85,87 @@ struct Gap {
     double sep = 0.0;
 };
 
-/// One self-loop: where its line runs and where its label begins, measured
+/// One self-loop: where its line runs and where its labels begin, measured
 /// from the side of the node, and half its opening there.
 struct Loop {
     int edge = -1;
     double reach = 0.0;
     double half = 0.0;
     double label_lo = 0.0;
+    double ends_lo = 0.0;    ///< where the labels of its two ends begin…
+    double ends_half = 0.0;  ///< …and how far from the middle
 };
 
 /// The loops of one node, each around the one before it.
 struct LoopSet {
     std::vector<Loop> loops{};
     double extent = 0.0;  ///< all of them together, labels included
-    double depth = 0.0;   ///< of the tallest label
+    double depth = 0.0;   ///< the same along the side
 };
 
 /// `half_depth` is half the length of the side they leave from.
 LoopSet nest_loops(const std::vector<int>& edges, const std::vector<Edge>& all, double half_depth) {
     LoopSet set;
+    const auto edge_of = [&](const Loop& loop) -> const Edge& { return all[static_cast<std::size_t>(loop.edge)]; };
+    // The labels of the two ends stand outside the loop, one on either side.
+    const auto ends_of = [](const Edge& e) {
+        Extent ends;
+        for (const Extent& label : {e.from_label, e.to_label})
+            if (!label.empty()) ends = {std::max(ends.b, label.b), std::max(ends.d, label.d)};
+        return ends;
+    };
     const double step =
         std::min(kLoopHalf, std::max(1.0, (half_depth - 2.0) / static_cast<double>(edges.size())));
-    // A label stands right beside its own loop if the next loop can pass
-    // around it, and beyond all loops, in their order, if one cannot.
+    // The labels stand right beside their own loop if the next loop can pass
+    // around them, and beyond all loops, in their order, if one cannot.
     bool around = true;
     double half = 0.0;
     for (const int edge : edges) {
-        Loop loop;
-        loop.edge = edge;
         half += step;
         if (!set.loops.empty()) {
-            const Extent inner = all[static_cast<std::size_t>(set.loops.back().edge)].label;
-            if (!inner.empty()) half = std::max(half, inner.d / 2.0 + kClearance);
+            const Edge& inner = edge_of(set.loops.back());
+            const Extent ends = ends_of(inner);
+            if (!inner.label.empty()) half = std::max(half, inner.label.d / 2.0 + kClearance);
+            if (!ends.empty())
+                half = std::max(half, set.loops.back().half + kEndLabelGap + ends.d + kClearance);
         }
         around = around && half <= std::max(half_depth - 2.0, step);
+        Loop loop;
+        loop.edge = edge;
         loop.half = half;
         set.loops.push_back(loop);
     }
     double at = kLoopReach;
     for (std::size_t i = 0; i < set.loops.size(); ++i) {
         Loop& loop = set.loops[i];
-        const Extent label = all[static_cast<std::size_t>(loop.edge)].label;
+        const Extent label = edge_of(loop).label, ends = ends_of(edge_of(loop));
         if (!around) loop.half = step * static_cast<double>(i + 1);
         loop.reach = at;
         set.extent = loop.reach + 2.0;
-        if (around && !label.empty()) {
-            loop.label_lo = loop.reach + kLoopLabelGap;
-            set.extent = loop.label_lo + label.b;
-        }
         set.depth = std::max(set.depth, label.d);
+        if (around) {
+            if (!label.empty()) {
+                loop.label_lo = loop.reach + kLoopLabelGap;
+                set.extent = loop.label_lo + label.b;
+            }
+            if (!ends.empty()) {
+                loop.ends_lo = kLoopLabelGap;
+                loop.ends_half = loop.half + kEndLabelGap;
+                set.extent = std::max(set.extent, loop.ends_lo + ends.b);
+                set.depth = std::max(set.depth, 2.0 * (loop.ends_half + ends.d));
+            }
+        }
         at = set.extent + kLoopStep;
     }
     if (!around)
         for (Loop& loop : set.loops) {
-            const Extent label = all[static_cast<std::size_t>(loop.edge)].label;
-            if (label.empty()) continue;
-            loop.label_lo = set.extent + kLoopLabelGap;
-            set.extent = loop.label_lo + label.b;
+            // One above the other: that of the one end, of the line, of the other.
+            const Extent label = edge_of(loop).label, ends = ends_of(edge_of(loop));
+            if (label.empty() && ends.empty()) continue;
+            loop.label_lo = loop.ends_lo = set.extent + kLoopLabelGap;
+            loop.ends_half = label.d / 2.0 + kClearance;
+            set.extent = loop.label_lo + std::max(label.b, ends.b);
+            if (!ends.empty()) set.depth = std::max(set.depth, 2.0 * (loop.ends_half + ends.d));
         }
     return set;
 }
@@ -1530,6 +1554,14 @@ void Component::draw_loops(Layout& out) const {
             if (!label.empty())
                 out.labels[loop.edge].add(side + loop.label_lo, side + loop.label_lo + label.b,
                                           middle - label.d / 2.0, middle + label.d / 2.0);
+            const Extent first = g_.edges[loop.edge].from_label, last = g_.edges[loop.edge].to_label;
+            const double lo = side + loop.ends_lo;
+            if (!first.empty())
+                out.from_labels[loop.edge].add(lo, lo + first.b, middle - loop.ends_half - first.d,
+                                               middle - loop.ends_half);
+            if (!last.empty())
+                out.to_labels[loop.edge].add(lo, lo + last.b, middle + loop.ends_half,
+                                             middle + loop.ends_half + last.d);
         }
     };
     for (int i = 0; i < n_; ++i)
