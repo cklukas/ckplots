@@ -141,6 +141,16 @@ public:
         return *this;
     }
 
+    /// The colour of text written on an area filled with `fill`: the theme's
+    /// text or background colour when one of them is readable there, else
+    /// black or white (see readable_on). A translucent fill is judged as it
+    /// looks on the theme's background. Every label on a bar, slice, cell or
+    /// tile asks here, in the charts and in the diagrams.
+    Color text_on(Color fill) const {
+        const Color backdrop = composite(background, colors::white);
+        return readable_on(composite(fill, backdrop), text_color, backdrop);
+    }
+
     Font base_font() const { return make_font(base_font_size_); }
     Font title_font() const { return make_font(title_font_size_, FontWeight::Bold); }
     /// The subtitle sits below the title: Normal weight (the hierarchy is

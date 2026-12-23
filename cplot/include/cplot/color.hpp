@@ -90,4 +90,25 @@ inline Color lerp(Color a, Color b, double t) {
     return Color(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), a.a + (b.a - a.a) * t);
 }
 
+/// `over` painted on the opaque colour `under`: the colour a reader sees
+/// where a translucent area lies on a backdrop.
+Color composite(Color over, Color under);
+
+/// Relative luminance of an opaque colour as WCAG 2 defines it: 0 for black,
+/// 1 for white. Alpha is ignored; composite() a translucent colour first.
+double relative_luminance(Color color);
+
+/// The WCAG 2 contrast ratio of two opaque colours, 1 (the same) to 21
+/// (black on white). Text of normal size needs 4.5 to be readable.
+double contrast_ratio(Color a, Color b);
+
+/// The contrast text of normal size needs against what it is written on.
+inline constexpr double kReadableContrast = 4.5;
+
+/// The colour text takes on an area filled with the opaque colour `fill`:
+/// whichever of `first` and `second` contrasts better, as long as it reaches
+/// kReadableContrast, otherwise black or white. One of those two always
+/// reaches it, so text on a filled area is readable whatever the fill is.
+Color readable_on(Color fill, Color first, Color second);
+
 } // namespace cplot

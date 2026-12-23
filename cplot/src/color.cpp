@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: MIT
 #include "cplot/color.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/format.hpp>
 #include <cworks/text.hpp>
 
@@ -75,6 +77,37 @@ std::string beyond_figure_text(const std::optional<Color>& background) {
         text += std::string(" at opacity ") + opacity;
     }
     return text;
+}
+
+Color composite(Color over, Color under) {
+    if (over.a >= 1.0) return over.with_alpha(1.0);
+    Color out = lerp(under, over, over.a);
+    out.a = 1.0;
+    return out;
+}
+
+double relative_luminance(Color color) {
+    const auto channel = [](std::uint8_t value) {
+        const double s = value / 255.0;
+        return s <= 0.03928 ? s / 12.92 : ckplots::math::pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+}
+
+double contrast_ratio(Color a, Color b) {
+    const double la = relative_luminance(a);
+    const double lb = relative_luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+Color readable_on(Color fill, Color first, Color second) {
+    const double with_first = contrast_ratio(fill, first);
+    const double with_second = contrast_ratio(fill, second);
+    if (std::max(with_first, with_second) >= kReadableContrast)
+        return with_first >= with_second ? first : second;
+    return contrast_ratio(fill, colors::white) >= contrast_ratio(fill, colors::black)
+               ? colors::white
+               : colors::black;
 }
 
 std::optional<Color> parse_css_color(std::string_view raw) {

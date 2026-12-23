@@ -293,17 +293,8 @@ double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids
     return total;
 }
 
-/// Perceptual luma (ITU-R BT.601 weights, matching the funnel/pie label
-/// contrast switches elsewhere in series.cpp), scaled to [0, 1].
-double relative_luminance(Color color) {
-    return (0.299 * color.r + 0.587 * color.g + 0.114 * color.b) / 255.0;
-}
-
-/// Readable label color for text drawn over `fill`: light text on a dark
-/// tile, dark text on a light one.
-Color contrasting_text_color(Color fill, const Theme& theme) {
-    return relative_luminance(fill) < 0.5 ? theme.background : theme.text_color;
-}
+/// The colour of a label on a tile or a band of a gauge.
+Color contrasting_text_color(Color fill, const Theme& theme) { return theme.text_on(fill); }
 
 /// Resolved continuous color measure per node (leaves and branches), the
 /// finite [min, max] actually present anywhere in the chart, and whether
@@ -654,7 +645,7 @@ void validate_gauge(const GaugeChart& chart) {
         if (!std::isfinite(tick)) throw Error(cworks::validation_failed("gauge tick values must be finite"));
 }
 
-// relative_luminance / contrasting_text_color are defined earlier in this
+// contrasting_text_color is defined earlier in this
 // file (treemap's label-contrast switch); the gauge value label reuses
 // them directly rather than duplicating the formula.
 
