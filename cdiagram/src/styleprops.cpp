@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include <cworks/format.hpp>
 #include <cworks/text.hpp>
 
 #include "diagnostics.hpp"
@@ -45,6 +46,10 @@ std::vector<std::string> split_style_entries(std::string_view text) {
 }
 
 namespace {
+
+/// The numbers of a dash pattern, which every line that has the style writes
+/// out: nobody can follow a longer one.
+constexpr std::size_t kLongestDash = 16;
 
 /// A CSS length in pixels: `14px`, `10.5pt`, `1.2em` (of a 16 px font) or a
 /// bare number.
@@ -121,14 +126,23 @@ StyleProps parse_style_props(std::string_view text, const RenderOptions& options
             std::string num = val;
             if (num.size() >= 2 && num.substr(num.size() - 2) == "px") num.resize(num.size() - 2);
             double w = 0.0;
-            if (parse_number(cworks::trim(num), w)) p.stroke_width = w;
+            if (parse_number(cworks::trim(num), w) && w >= 0.0 && w <= kWidestStroke) p.stroke_width = w;
             else
                 diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line(what, line, "invalid stroke-width '" + val + "' (ignored)"));
+                         at_line(what, line, "invalid stroke-width '" + excerpt(val) +
+                                                 "': it lies between 0 and " +
+                                                 cworks::format_double_plain(kWidestStroke) + " px (ignored)"));
         } else if (key == "stroke-dasharray") {
             // SVG accepts commas, whitespace, or both as separators;
             // DashPattern::parse owns that grammar.
-            p.dash = cplot::DashPattern::parse(val);
+            cplot::DashPattern dash = cplot::DashPattern::parse(val);
+            if (dash.lengths.size() <= kLongestDash) p.dash = std::move(dash);
+            else
+                diagnose(options, cworks::Diagnostic::Severity::Warning,
+                         at_line(what, line, "a stroke-dasharray of " +
+                                                 std::to_string(dash.lengths.size()) +
+                                                 " numbers, where " + std::to_string(kLongestDash) +
+                                                 " are the most (ignored)"));
         } else if (bool valid = true; vocabulary == StyleVocabulary::WithFont &&
                                       parse_font_property(key, val, p, valid)) {
             if (!valid)
@@ -159,11 +173,24 @@ std::vector<std::string> split_commas(std::string_view text) {
 
 void StyleSheet::define(const std::string& name, const StyleProps& props) {
     defs_[name].merge(props);
+    merged_lists_.clear();
+    merged_.clear();
+}
+
+void StyleSheet::assign(const std::string& element, StyleClassesPtr classes) {
+    std::vector<StyleClassesPtr>& given = classes_[element];
+    // An element that a statement names twice has its classes once.
+    if (!given.empty() && given.back() == classes) return;
+    // The first element of a statement brings its classes along.
+    if (classes != last_)
+        for (const std::string& name : classes->names) class_lines_.emplace(name, classes->line);
+    last_ = classes;
+    merged_.clear();
+    given.push_back(std::move(classes));
 }
 
 void StyleSheet::assign(const std::string& element, std::string cls, std::size_t line) {
-    class_lines_.emplace(cls, line);
-    classes_[element].push_back(std::move(cls));
+    assign(element, std::make_shared<const StyleClasses>(StyleClasses{{std::move(cls)}, line}));
 }
 
 void StyleSheet::report_undefined(const RenderOptions& options, std::string_view what) const {
@@ -177,14 +204,28 @@ void StyleSheet::style(const std::string& element, const StyleProps& props) {
     direct_[element].merge(props);
 }
 
+const StyleProps& StyleSheet::of_classes(const std::string& element,
+                                         const std::vector<StyleClassesPtr>& given) const {
+    // The last one wins, property by property, so it makes no difference
+    // whether the classes are laid over each other one by one or by lists.
+    const auto [found, fresh] = merged_.try_emplace(element);
+    if (!fresh) return found->second;
+    for (const StyleClassesPtr& classes : given) {
+        const auto [list, unread] = merged_lists_.try_emplace(classes.get());
+        if (unread)
+            for (const std::string& name : classes->names)
+                if (const auto def = defs_.find(name); def != defs_.end()) list->second.merge(def->second);
+        found->second.merge(list->second);
+    }
+    return found->second;
+}
+
 StyleProps StyleSheet::resolve(const std::string& element, bool with_default) const {
     StyleProps resolved;
     if (const auto def = defs_.find("default"); with_default && def != defs_.end())
         resolved.merge(def->second);
     if (const auto assigned = classes_.find(element); assigned != classes_.end())
-        for (const std::string& cls : assigned->second)
-            if (const auto it = defs_.find(cls); it != defs_.end())
-                resolved.merge(it->second);
+        resolved.merge(of_classes(element, assigned->second));
     if (const auto direct = direct_.find(element); direct != direct_.end())
         resolved.merge(direct->second);
     return resolved;
@@ -245,10 +286,11 @@ bool parse_style_statement(const std::string& statement, StyleSheet& sheet,
                                  " needs element ids and a class name (ignored)"));
             return true;
         }
-        const std::vector<std::string> names = split_commas(rest.substr(sp + 1));
+        const auto classes = std::make_shared<const StyleClasses>(
+            StyleClasses{split_commas(rest.substr(sp + 1)), number});
         for (const std::string& id :
              split_commas(unquote(cworks::trim(rest.substr(0, sp)))))
-            for (const std::string& name : names) sheet.assign(id, name, number);
+            sheet.assign(id, classes);
         return true;
     }
     if (keyword == "style") {
@@ -267,35 +309,28 @@ bool parse_style_statement(const std::string& statement, StyleSheet& sheet,
     return false;
 }
 
-std::string take_class_annotations(std::string token, std::vector<std::string>& classes) {
-    std::size_t mark = token.find(":::");
-    while (mark != std::string::npos) {
-        std::size_t end = mark + 3;
-        while (end < token.size() &&
-               (std::isalnum(static_cast<unsigned char>(token[end])) || token[end] == '_' ||
-                token[end] == '-'))
-            ++end;
-        if (end > mark + 3) classes.push_back(token.substr(mark + 3, end - mark - 3));
-        token = cworks::trim(token.substr(0, mark)) + token.substr(end);
-        mark = token.find(":::");
-    }
-    return cworks::trim(token);
-}
+namespace {
 
-std::string take_class_annotations(std::string token, StyleSheet& sheet, std::size_t line) {
-    std::size_t mark = token.find(":::");
-    while (mark != std::string::npos) {
-        std::size_t end = mark + 3;
-        while (end < token.size() &&
-               (std::isalnum(static_cast<unsigned char>(token[end])) || token[end] == '_' ||
-                token[end] == '-'))
+bool is_blank(char c) { return c == ' ' || c == '\t'; }
+
+} // namespace
+
+void assign_annotations(std::string_view token, StyleSheet& sheet, std::size_t line) {
+    while (!token.empty() && is_blank(token.front())) token.remove_prefix(1);
+    std::string element;
+    std::size_t at = 0;
+    for (std::size_t mark; (mark = token.find(":::", at)) != std::string_view::npos;) {
+        // Text between two annotations is taken for a part of the name.
+        element += token.substr(at, mark - at);
+        while (!element.empty() && is_blank(element.back())) element.pop_back();
+        at = mark + 3;
+        std::size_t end = at;
+        while (end < token.size() && (std::isalnum(static_cast<unsigned char>(token[end])) ||
+                                      token[end] == '_' || token[end] == '-'))
             ++end;
-        const std::string element = cworks::trim(token.substr(0, mark));
-        if (end > mark + 3) sheet.assign(element, token.substr(mark + 3, end - mark - 3), line);
-        token = element + token.substr(end);
-        mark = token.find(":::");
+        if (end > at) sheet.assign(element, std::string(token.substr(at, end - at)), line);
+        at = end;
     }
-    return cworks::trim(token);
 }
 
 } // namespace cdiagram::detail

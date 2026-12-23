@@ -640,8 +640,9 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
             if (end.group) out.beside = end.service;
             return out;
         };
-        graph.edges.push_back({end_of(edge.from), end_of(edge.to), {labels.back().width(), labels.back().height()}});
+        graph.edges.push_back({end_of(edge.from), end_of(edge.to), {labels.back().width(), labels.back().height()}, edge.line});
     }
+    graph.type = type;
     const OrthoResult layout = layout_ortho(graph);
 
     // --- The drawing.
@@ -687,7 +688,7 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
         const RectF place = moved(layout.titles[g]);
         title_texts.push_back({place.x + kTitlePad, place.y + 7.0, place.w - 2.0 * kTitlePad, title_height(g) - 14.0});
     }
-    const std::vector<std::vector<RectF>> jumps = line_jumps(routes);
+    const std::vector<std::vector<RectF>> jumps = line_jumps(routes, options, type);
     for (std::size_t k = 0; k < model.edges.size(); ++k) {
         const Edge& edge = model.edges[k];
         const std::vector<Point>& route = routes[k];

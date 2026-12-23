@@ -8,15 +8,19 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
 #include <queue>
+#include <string>
 #include <utility>
 
 #include <cworks/app_error.hpp>
 
 #include "cdiagram/error.hpp"
+#include "diagnostics.hpp"
 #include "title_place.hpp"
 
 namespace cdiagram::detail {
@@ -44,11 +48,12 @@ constexpr std::size_t kMaxCells = 1000000;
 /// Pixels from one end to the other. Blocks inside blocks can grow with every
 /// level, and the search counts in whole numbers.
 constexpr double kMaxExtent = 1e7;
-constexpr long long kMaxSteps = 30000000;
+constexpr long long kMaxSteps = 12000000;
 /// After this much work the search heads for the goal and takes the first way
-/// it finds. That one keeps clear of every box like any other, but it may make
-/// a detour or cross more lines than it has to.
-constexpr long long kPatientSteps = 10000000;
+/// it finds, whatever that crosses. It keeps clear of every box like any other,
+/// but it may make a detour. Where so many lines cross, none can be followed
+/// anyway; and to avoid some of the crossings is what takes the time.
+constexpr long long kPatientSteps = 6000000;
 constexpr int kHaste = 3;
 /// Up to this much work the ways are looked for a second time, when all the
 /// others are known.
@@ -159,6 +164,24 @@ struct Item {
     double at = 0.0;                  ///< the result: its middle
 };
 
+/// What the search has to know of a cell. All of it is asked for at once, so
+/// it lies in one place.
+struct Cell {
+    int frame = -1;            ///< the innermost frame
+    int straight[2] = {0, 0};  ///< ways straight through, by axis
+    int corner = 0;            ///< ways that turn there
+    bool solid = false;        ///< a box
+    bool title = false;        ///< the title band of a frame
+};
+
+/// How the search came to a cell in one direction.
+struct Reached {
+    int cost = 0;
+    int from = -1;
+    int search = 0;  ///< the one that was here last; negative when it is done with the place
+    int goal = -1;   ///< the terminal that ends here, while the search runs
+};
+
 class Ortho {
 public:
     explicit Ortho(const OrthoGraph& graph) : g_(graph) {}
@@ -184,6 +207,10 @@ private:
     /// The place of a cell along a run on `axis`.
     int along(int c, int axis) const { return axis == 0 ? row_of(c) : col_of(c); }
     int cell_on(int axis, int strip, int k) const { return axis == 0 ? cell(strip, k) : cell(k, strip); }
+
+    [[noreturn]] void refuse(const std::string& why) const {
+        throw Error(cworks::validation_failed(g_.type + ": " + why));
+    }
 
     Span span_of(const RectF& r) const {
         Span s;
@@ -228,16 +255,13 @@ private:
     Axis axis_[2];
     std::vector<Span> box_span_;
     std::vector<Span> frame_span_;
-    std::vector<char> solid_;     ///< per cell: a box
-    std::vector<char> title_;     ///< per cell: the title band of a frame
-    std::vector<int> frame_at_;   ///< per cell: the innermost frame
+    std::vector<Cell> cells_;
     std::vector<char> fence_[2];  ///< per cell: a frame's border between it and the next, by axis
-    std::vector<int> straight_[2];  ///< per cell: ways straight through, by axis
-    std::vector<int> corner_;       ///< per cell: ways that turn there
-    std::vector<int> cover_[2];     ///< per cell: runs on either axis
-    std::vector<char> allowed_;     ///< per frame, for the edge looked at
+    std::vector<int> cover_[2];   ///< per cell: runs on either axis
+    std::vector<char> allowed_;   ///< per frame, for the edge looked at
 
-    std::vector<int> cost_, from_, seen_;  ///< per cell and direction
+    std::vector<Reached> reached_;  ///< per cell and direction, and the end of the search
+    std::vector<int> left_[2];      ///< per strip: how far it is at least to a goal
     int search_ = 0;
     long long steps_ = 0;
 
@@ -252,7 +276,7 @@ void Ortho::cut_into_cells() {
         // Also true for what is not a number any more.
         for (const double end : {r.x, r.y, r.x + r.w, r.y + r.h})
             if (!(std::abs(end) <= kMaxExtent))
-                throw Error(cworks::validation_failed("the diagram is too large to be drawn"));
+                refuse("the diagram is too large to be drawn: it is more than 10000000 px wide or high");
         if (r.w <= 0.0 || r.h <= 0.0) return;
         axis_[0].borders.insert(axis_[0].borders.end(), {r.x, r.x + r.w});
         axis_[1].borders.insert(axis_[1].borders.end(), {r.y, r.y + r.h});
@@ -268,14 +292,11 @@ void Ortho::cut_into_cells() {
     const std::size_t count =
         static_cast<std::size_t>(cols()) * static_cast<std::size_t>(rows());
     if (count > kMaxCells)
-        throw Error(cworks::validation_failed("the diagram is too large to be drawn"));
+        refuse("the diagram is too large to be drawn: the borders of its boxes cut it into " +
+               std::to_string(count) + " cells, where " + std::to_string(kMaxCells) + " are the most");
 
-    solid_.assign(count, 0);
-    title_.assign(count, 0);
-    frame_at_.assign(count, -1);
-    corner_.assign(count, 0);
+    cells_.assign(count, {});
     for (int a = 0; a < 2; ++a) {
-        straight_[a].assign(count, 0);
         cover_[a].assign(count, 0);
         fence_[a].assign(count, 0);
     }
@@ -288,8 +309,8 @@ void Ortho::cut_into_cells() {
         const Span span = span_of(frame.rect);
         frame_span_.push_back(span);
         each_cell(span, [&](int c) {
-            at(frame_at_, c) = static_cast<int>(f);
-            at(title_, c) = 0;
+            at(cells_, c).frame = static_cast<int>(f);
+            at(cells_, c).title = false;
         });
         for (int a = 0; a < 2 && !span.empty(); ++a)
             for (int k = span.lo[1 - a]; k <= span.hi[1 - a]; ++k) {
@@ -299,12 +320,12 @@ void Ortho::cut_into_cells() {
         if (frame.title_band <= 0.0 || span.empty()) continue;
         Span band = span;
         band.hi[1] = axis_[1].border(frame.rect.y + frame.title_band);
-        each_cell(band, [&](int c) { at(title_, c) = 1; });
+        each_cell(band, [&](int c) { at(cells_, c).title = true; });
     }
     for (const OrthoBox& box : g_.boxes) {
         const Span span = span_of(box.rect);
         box_span_.push_back(span);
-        each_cell(span, [&](int c) { at(solid_, c) = 1; });
+        each_cell(span, [&](int c) { at(cells_, c).solid = true; });
         for (int a = 0; a < 2; ++a)
             for (int s = span.lo[a]; s <= span.hi[a]; ++s) at(axis_[a].covered, s) = 1;
     }
@@ -357,7 +378,7 @@ std::vector<Terminal> Ortho::terminals(const OrthoEnd& end, const OrthoEnd& othe
         for (int s = span.lo[lengthwise]; s <= span.hi[lengthwise]; ++s) {
             if (!end.is_frame && at(g_.boxes, end.index).centered && s != central) continue;
             const int c = across == 0 ? cell(next, s) : cell(s, next);
-            if (at(solid_, c) || (at(title_, c) && sideways(out))) continue;
+            if (at(cells_, c).solid || (at(cells_, c).title && sideways(out))) continue;
             const double off = std::abs(axis.middle[static_cast<std::size_t>(s)] + origin - aim_at);
             const int cost = s == central ? 0 : 6 + static_cast<int>(aside * off);
             const int away = inside ? opposite(out) : out;
@@ -396,89 +417,98 @@ bool Ortho::find_way(int k) {
             hi[a] = std::max(hi[a], m[a]);
         }
     }
-    const auto left_to_go = [&](int c) {
-        const int m[2] = {at(axis_[0].middle, col_of(c)), at(axis_[1].middle, row_of(c))};
-        int sum = 0;
-        for (int a = 0; a < 2; ++a) sum += std::max({0, lo[a] - m[a], m[a] - hi[a]});
-        return sum;
-    };
+    // Where the search heads for the goal, this distance counts more than the
+    // way so far.
+    const int haste = steps_ < kPatientSteps ? 1 : kHaste;
+    for (int a = 0; a < 2; ++a) {
+        left_[a].clear();
+        for (const int m : axis_[a].middle) left_[a].push_back(haste * std::max({0, lo[a] - m, m - hi[a]}));
+    }
 
-    struct Open {
-        int estimate;
-        int state;
-        bool operator<(const Open& o) const {
-            return estimate != o.estimate ? estimate > o.estimate : state > o.state;
-        }
-    };
-    std::priority_queue<Open> open;
-    const int finish = static_cast<int>(solid_.size()) * 4;
-    const std::size_t states = static_cast<std::size_t>(finish) + 1;
-    if (cost_.size() != states) {
-        cost_.assign(states, 0);
-        from_.assign(states, -1);
-        seen_.assign(states, 0);
+    const int finish = static_cast<int>(cells_.size()) * 4;
+    reached_.resize(static_cast<std::size_t>(finish) + 1);
+    for (std::size_t g = 0; g < goals.size(); ++g) {
+        int& goal = at(reached_, goals[g].cell * 4 + goals[g].dir).goal;
+        if (goal < 0 || goals[g].cost < goals[static_cast<std::size_t>(goal)].cost) goal = static_cast<int>(g);
     }
     ++search_;
-    const int haste = steps_ < kPatientSteps ? 1 : kHaste;
-    const auto estimate = [&](int c, int cost) { return cost + haste * left_to_go(c); };
-    const auto reach = [&](int state, int cost, int from) {
-        if (at(seen_, state) == -search_) return;  // done with, in haste
-        if (at(seen_, state) == search_ && at(cost_, state) <= cost) return;
-        at(seen_, state) = search_;
-        at(cost_, state) = cost;
-        at(from_, state) = from;
-        open.push({state == finish ? cost : estimate(state / 4, cost), state});
+    // The places to go on from: the lowest estimate first, and of those the
+    // lowest place. Both in one number, which is quicker to compare.
+    using Open = std::uint64_t;
+    std::priority_queue<Open, std::vector<Open>, std::greater<>> open;
+    const auto reach = [&](int state, int cost, int estimate, int from) {
+        Reached& place = at(reached_, state);
+        if (place.search == -search_) return;  // done with, in haste
+        if (place.search == search_ && place.cost <= cost) return;
+        place.search = search_;
+        place.cost = cost;
+        place.from = from;
+        open.push(static_cast<Open>(static_cast<std::uint32_t>(estimate)) << 32 | static_cast<std::uint32_t>(state));
     };
     // What a cell costs that is entered in direction `dir`.
-    const auto toll = [&](int c, int dir) {
+    const auto toll = [&](const Cell& c, int col, int row, int dir) {
         const int axis = sideways(dir) ? 1 : 0;
-        int cost = at(straight_[1 - axis], c) * kCrossing + at(corner_, c) * kCornerCrossing +
-                   at(straight_[axis], c) * kCompany;
-        const int strip = axis == 0 ? col_of(c) : row_of(c);
-        if (at(axis_[axis].nominal, strip) < 2.0 * kMargin) cost += kNarrowStrip;
-        if (at(title_, c)) cost += kTitleCell;
+        int cost = haste > 1 ? 0
+                             : c.straight[1 - axis] * kCrossing + c.corner * kCornerCrossing +
+                                   c.straight[axis] * kCompany;
+        if (at(axis_[axis].nominal, axis == 0 ? col : row) < 2.0 * kMargin) cost += kNarrowStrip;
+        if (c.title) cost += kTitleCell;
         return cost;
     };
-    for (const Terminal& start : starts)
-        reach(start.cell * 4 + start.dir, start.cost + toll(start.cell, start.dir), -1);
+    const int across = cols(), down = rows();
+    for (const Terminal& start : starts) {
+        const int col = col_of(start.cell), row = row_of(start.cell);
+        const int cost = start.cost + toll(at(cells_, start.cell), col, row, start.dir);
+        reach(start.cell * 4 + start.dir, cost, cost + at(left_[0], col) + at(left_[1], row), -1);
+    }
     int last = -1;
     while (!open.empty()) {
         const Open top = open.top();
         open.pop();
-        const int state = top.state;
-        const int cost = at(cost_, state);
+        const int state = static_cast<int>(top & 0xFFFFFFFFU), estimate = static_cast<int>(top >> 32);
         if (state == finish) {
-            last = at(from_, state);
+            last = at(reached_, state).from;
             break;
         }
-        const int c = state / 4, dir = state % 4;
-        if (at(seen_, state) == -search_ || top.estimate != estimate(c, cost)) continue;  // found a better way since
-        if (haste > 1) at(seen_, state) = -search_;
+        Reached& place = at(reached_, state);
+        const int cost = place.cost, c = state / 4, dir = state % 4;
+        const int row = c / across, col = c - row * across;
+        const int left = at(left_[0], col) + at(left_[1], row);
+        if (place.search == -search_ || estimate != cost + left) continue;  // found a better way since
+        if (haste > 1) place.search = -search_;
         if (++steps_ > kMaxSteps)
-            throw Error(cworks::validation_failed("the diagram has too many connections to be drawn"));
-        for (const Terminal& goal : goals)
-            if (goal.cell == c && goal.dir == dir) reach(finish, cost + goal.cost, state);
-        if (!at(title_, c))
-            for (const int turned : {(dir + 1) % 4, (dir + 3) % 4})
-                reach(c * 4 + turned,
-                      cost + kBend + at(straight_[sideways(dir) ? 1 : 0], c) * kCrossing / 2, state);
-        const int col = col_of(c) + (dir == kRight ? 1 : dir == kLeft ? -1 : 0);
-        const int row = row_of(c) + (dir == kDown ? 1 : dir == kUp ? -1 : 0);
-        if (col < 0 || row < 0 || col >= cols() || row >= rows()) continue;
-        const int next = cell(col, row);
-        if (at(solid_, next) || (at(title_, next) && sideways(dir))) continue;
-        const int along_axis = sideways(dir) ? 0 : 1;
-        int step = std::abs(at(axis_[along_axis].middle, along_axis == 0 ? col : row) -
-                            at(axis_[along_axis].middle, along_axis == 0 ? col_of(c) : row_of(c)));
-        const int frame = at(frame_at_, next);
-        if (frame >= 0 && !at(allowed_, frame))
-            step = 2 * step + (frame != at(frame_at_, c) ? kForeignFrame : 0);
-        reach(next * 4 + dir, cost + step + 1 + toll(next, dir), state);
+            throw Error(cworks::validation_failed(
+                at_line(g_.type, edge.line,
+                        "the diagram has too many connections to be drawn: with this one the search for "
+                        "their ways takes more than " + std::to_string(kMaxSteps) + " steps")));
+        if (place.goal >= 0) {
+            const int whole = cost + goals[static_cast<std::size_t>(place.goal)].cost;
+            reach(finish, whole, whole, state);
+        }
+        const Cell& here = at(cells_, c);
+        if (!here.title) {
+            const int turned = cost + kBend + (haste > 1 ? 0 : here.straight[sideways(dir) ? 1 : 0] * kCrossing / 2);
+            reach(c * 4 + (dir + 1) % 4, turned, turned + left, state);
+            reach(c * 4 + (dir + 3) % 4, turned, turned + left, state);
+        }
+        const int next_col = col + (dir == kRight ? 1 : dir == kLeft ? -1 : 0);
+        const int next_row = row + (dir == kDown ? 1 : dir == kUp ? -1 : 0);
+        if (next_col < 0 || next_row < 0 || next_col >= across || next_row >= down) continue;
+        const int next = next_row * across + next_col;
+        const Cell& there = at(cells_, next);
+        if (there.solid || (there.title && sideways(dir))) continue;
+        int step = sideways(dir) ? std::abs(at(axis_[0].middle, next_col) - at(axis_[0].middle, col))
+                                 : std::abs(at(axis_[1].middle, next_row) - at(axis_[1].middle, row));
+        if (there.frame >= 0 && !at(allowed_, there.frame))
+            step = 2 * step + (there.frame != here.frame ? kForeignFrame : 0);
+        const int on = cost + step + 1 + toll(there, next_col, next_row, dir);
+        reach(next * 4 + dir, on, on + at(left_[0], next_col) + at(left_[1], next_row), state);
     }
+    for (const Terminal& goal : goals) at(reached_, goal.cell * 4 + goal.dir).goal = -1;
     if (last < 0) return false;
 
     std::vector<int> states_taken;
-    for (int state = last; state >= 0; state = at(from_, state)) states_taken.push_back(state);
+    for (int state = last; state >= 0; state = at(reached_, state).from) states_taken.push_back(state);
     std::reverse(states_taken.begin(), states_taken.end());
     way.start_dir = states_taken.front() % 4;
     way.end_dir = states_taken.back() % 4;
@@ -517,8 +547,8 @@ void Ortho::record(int k, int sign) {
         }
     for (std::size_t i = 0; i < way.cells.size(); ++i) {
         const int c = way.cells[i];
-        if (runs_in[i] == 1) at(straight_[axis_in[i]], c) += sign;
-        else at(corner_, c) += sign;
+        if (runs_in[i] == 1) at(cells_, c).straight[axis_in[i]] += sign;
+        else at(cells_, c).corner += sign;
     }
 }
 
@@ -621,7 +651,7 @@ LabelSpot Ortho::best_spot(int k) const {
             double room = 0.0, beside_title = 0.0;
             bool open = false;
             for (int i = p; i <= q; ++i) {
-                if (at(title_, cell_on(run.axis, run.strip, i))) beside_title = 40.0;
+                if (at(cells_, cell_on(run.axis, run.strip, i)).title) beside_title = 40.0;
                 if (corners(i) == 0) {
                     room += at(lengthwise.nominal, i);
                     open = true;
@@ -1199,6 +1229,11 @@ struct Approach {
         double far = std::min({from, stop, std::max(box, std::min(box + kInFront, far_of(aimed) + kSlant))});
         for (const RectF& label : labels) {
             const Point bend = in_line(far);
+            const auto [x0, x1] = std::minmax(bend.x, aimed.x);
+            const auto [y0, y1] = std::minmax(bend.y, aimed.y);
+            if (x1 < label.x - kGap || x0 > label.x + label.w + kGap || y1 < label.y - kGap ||
+                y0 > label.y + label.h + kGap)
+                continue;
             const std::vector<std::vector<Point>> left = split_route({bend, aimed}, {label}, kGap);
             if (left.size() == 1 && left[0].front().x == bend.x && left[0].front().y == bend.y &&
                 left[0].back().x == aimed.x && left[0].back().y == aimed.y)
@@ -1314,7 +1349,7 @@ bool runs_through(const std::vector<Point>& route, const RectF& rect, double cle
     return false;
 }
 
-std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes) {
+std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes, bool* too_many) {
     constexpr double kClear = 1.0;
     // From an interruption to the end of the line: half of what it takes away,
     // the arrowhead and 12 px of line.
@@ -1355,6 +1390,7 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
         return std::pair(a.x, a.route) < std::pair(b.x, b.route);
     });
     std::vector<std::vector<RectF>> jumps(routes.size());
+    std::size_t crossings = 0;
     for (std::size_t r = 0; r < routes.size(); ++r)
         for (std::size_t i = 0; i + 1 < routes[r].size(); ++i) {
             const Point p = routes[r][i], q = routes[r][i + 1];
@@ -1364,6 +1400,10 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
                                        [](const Upright& u, double x) { return u.x < x; });
             for (; it != uprights.end() && it->x <= hi; ++it) {
                 if (it->lo + kClear >= p.y || it->hi - kClear <= p.y) continue;
+                if (++crossings > kMostCrossings) {
+                    if (too_many != nullptr) *too_many = true;
+                    return std::vector<std::vector<RectF>>(routes.size());
+                }
                 const RectF at{it->x - 1.0, p.y - 1.0, 2.0, 2.0};
                 if (may_give_way(r, i, std::abs(it->x - p.x)))
                     jumps[r].push_back(at);
@@ -1371,6 +1411,18 @@ std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>
                     jumps[it->route].push_back(at);
             }
         }
+    return jumps;
+}
+
+std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes,
+                                           const RenderOptions& options, std::string_view type) {
+    bool too_many = false;
+    std::vector<std::vector<RectF>> jumps = line_jumps(routes, &too_many);
+    if (too_many)
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 std::string(type) + ": the connections cross each other more than " +
+                     std::to_string(kMostCrossings) +
+                     " times, so they are drawn without the gaps that show which one passes over another");
     return jumps;
 }
 

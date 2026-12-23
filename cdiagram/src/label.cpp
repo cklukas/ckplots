@@ -365,9 +365,11 @@ private:
 
     /// Read the tag at `i`; `i` itself when it is a character after all.
     std::size_t tag(std::size_t i) {
-        if (text_.compare(i, 4, "<!--") == 0) {
+        if (!open_comment_ && text_.compare(i, 4, "<!--") == 0) {
             const std::size_t end = text_.find("-->", i + 4);
             if (end != std::string_view::npos) return end + 3;
+            // Nor does a later one end.
+            open_comment_ = true;
         }
         Tag tag;
         if (!read_tag(text_, i, tag) || tag.capitalized) return i;
@@ -408,11 +410,13 @@ private:
         if (!element || (tag.attributes.empty() && !void_element(tag.name) &&
                          end_tags_.count(tag.name) == 0))
             return i;
-        report(site_, "the HTML element <" + tag.name + "> is not drawn (its text is kept)");
+        const bool code = tag.name == "script" || tag.name == "style";
+        report(site_, "the HTML element <" + tag.name +
+                          (code ? "> and its content are left out" : "> is not drawn (its text is kept)"));
         if (block_element(tag.name)) fresh_line();
         if (tag.name == "li") put("\xE2\x80\xA2 "); // a bullet
         if (tag.name == "img") put(attribute(tag.attributes, "alt"));
-        if (tag.name == "script" || tag.name == "style") {
+        if (code) {
             // Not text: skip to the end tag.
             const std::size_t close = text_.find("</" + tag.name, end);
             return close == std::string_view::npos ? text_.size() : close;
@@ -445,6 +449,7 @@ private:
     std::set<std::string, std::less<>> end_tags_;
     std::string icon_;
     bool shown_ = false;
+    bool open_comment_ = false; ///< a comment was met that never ends
 };
 
 // -- Markdown emphasis --------------------------------------------------------
@@ -889,6 +894,12 @@ std::vector<std::string> Label::line_texts() const {
 }
 
 std::string Label::text() const { return cworks::joined(line_texts(), " "); }
+
+std::size_t Label::run_count() const {
+    std::size_t runs = 0;
+    for (const Line& line : lines_) runs += line.runs.size();
+    return runs;
+}
 
 double Label::top_of(Point anchor, VAlign valign) const {
     switch (valign) {

@@ -368,6 +368,109 @@ TEST_CASE("ortho: a crossing does not hide where a line turns to a shape") {
     CHECK_EQ(jumps[1].size(), 1U);
 }
 
+namespace {
+
+/// What split_route promises, said in the simplest way: the gaps are taken out
+/// one after the other, each from everything the ones before it have left.
+std::vector<std::vector<Point>> split_one_by_one(const std::vector<Point>& route, const std::vector<RectF>& gaps,
+                                                 double pad) {
+    std::vector<std::vector<Point>> pieces{route};
+    for (const RectF& gap : gaps) {
+        std::vector<std::vector<Point>> left;
+        for (const std::vector<Point>& way : pieces) {
+            // One piece at a time, with a single gap.
+            for (std::vector<Point>& piece : cdiagram::detail::split_route(way, {gap}, pad))
+                if (piece.size() > 1) left.push_back(std::move(piece));
+        }
+        pieces = std::move(left);
+    }
+    return pieces;
+}
+
+} // namespace
+
+TEST_CASE("ortho: a line is cut at many places as if it were cut at one after the other") {
+    for (std::uint32_t seed = 1; seed <= 400; ++seed) {
+        Dice dice{seed};
+        std::vector<Point> route{{dice.roll(400) / 4.0, dice.roll(400) / 4.0}};
+        for (int i = dice.roll(6) + 1; i > 0; --i) {
+            Point next = route.back();
+            const int way = dice.roll(4);  // level, upright, slanted, or nowhere
+            if (way == 0 || way == 2) next.x = dice.roll(400) / 4.0;
+            if (way == 1 || way == 2) next.y = dice.roll(400) / 4.0;
+            route.push_back(next);
+        }
+        std::vector<RectF> gaps;
+        for (int i = dice.roll(30); i > 0; --i)
+            gaps.push_back({dice.roll(400) / 4.0, dice.roll(400) / 4.0, dice.roll(12) / 2.0, dice.roll(12) / 2.0});
+        const double pad = dice.roll(3);
+        const std::vector<std::vector<Point>> all = cdiagram::detail::split_route(route, gaps, pad),
+                                              each = split_one_by_one(route, gaps, pad);
+        REQUIRE(all.size() == each.size());
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            REQUIRE(all[i].size() == each[i].size());
+            for (std::size_t k = 0; k < all[i].size(); ++k)
+                CHECK(all[i][k].x == each[i][k].x && all[i][k].y == each[i][k].y);
+        }
+    }
+}
+
+TEST_CASE("ortho: one gap takes out of a line what lies in it") {
+    const std::vector<Point> route = {{0.0, 0.0}, {100.0, 0.0}, {100.0, 50.0}};
+    const auto split = [&](const RectF& gap) { return cdiagram::detail::split_route(route, {gap}, 0.0); };
+    CHECK_EQ(split({40.0, -5.0, 10.0, 10.0}).size(), 2U);
+    CHECK_EQ(split({40.0, 5.0, 10.0, 10.0}).size(), 1U);   // beside it
+    CHECK_EQ(split({40.0, 0.0, 10.0, 10.0}).size(), 1U);   // along its border
+    const std::vector<std::vector<Point>> corner = split({90.0, -5.0, 20.0, 20.0});
+    REQUIRE(corner.size() == 2U);
+    CHECK_APPROX(corner[0].back().x, 90.0);
+    CHECK_APPROX(corner[1].front().y, 15.0);
+    CHECK_EQ(split({-5.0, -5.0, 200.0, 10.0}).size(), 1U);  // the first stretch is gone
+    CHECK(split({-5.0, -5.0, 200.0, 100.0}).empty());
+    CHECK_EQ(cdiagram::detail::split_route(route, {{40.0, -5.0, 0.0, 10.0}}, 3.0).size(), 1U);  // no gap at all
+}
+
+TEST_CASE("ortho: lines that cross ten thousand times are not interrupted") {
+    const auto grid = [](int lines) {
+        std::vector<std::vector<Point>> routes;
+        for (int i = 0; i < lines; ++i) {
+            const double at = 40.0 + 10.0 * i, end = 80.0 + 10.0 * lines;
+            routes.push_back({{0.0, at}, {end, at}});
+            routes.push_back({{at, 0.0}, {at, end}});
+        }
+        return routes;
+    };
+    bool too_many = false;
+    std::size_t gaps = 0;
+    for (const std::vector<RectF>& one : line_jumps(grid(100), &too_many)) gaps += one.size();
+    CHECK(!too_many);
+    CHECK_EQ(gaps, cdiagram::detail::kMostCrossings);
+    const std::vector<std::vector<RectF>> none = line_jumps(grid(101), &too_many);
+    CHECK(too_many);
+    CHECK_EQ(none.size(), 202U);
+    for (const std::vector<RectF>& one : none) CHECK(one.empty());
+}
+
+TEST_CASE("ortho: a refusal names the type, the connection and the limit") {
+    const auto refusal = [](const OrthoGraph& graph) {
+        try {
+            (void)layout_ortho(graph);
+        } catch (const cworks::Error& error) {
+            return std::string(error.what());
+        }
+        return std::string();
+    };
+    OrthoGraph far;
+    far.type = "block";
+    far.boxes = {{{0.0, 0.0, 2e7, 10.0}}};
+    CHECK_EQ(refusal(far), "block: the diagram is too large to be drawn: it is more than 10000000 px wide or high");
+    OrthoGraph fine;
+    fine.type = "C4Context";
+    for (int i = 0; i < 600; ++i) fine.boxes.push_back({{30.0 * i, 30.0 * i, 20.0, 20.0}});
+    CHECK_EQ(refusal(fine), "C4Context: the diagram is too large to be drawn: the borders of its boxes cut it into "
+                            "1442401 cells, where 1000000 are the most");
+}
+
 TEST_CASE("ortho: whether a route comes near a text") {
     const std::vector<Point> route = {{50.0, 0.0}, {50.0, 100.0}};
     CHECK(cdiagram::detail::runs_through(route, {20.0, 30.0, 60.0, 14.0}));

@@ -52,6 +52,7 @@ struct Relation {
     std::size_t from = 0;
     std::size_t to = 0;
     std::string type;
+    std::size_t line = 0;
 };
 
 struct Model {
@@ -188,8 +189,7 @@ private:
         const std::size_t mark = find_unquoted(text, ":::");
         const std::size_t index = node(text.substr(0, mark), line);
         if (mark != std::string::npos)
-            (void)take_class_annotations(model_.nodes[index].name + text.substr(mark),
-                                         model_.styles, line);
+            assign_annotations(model_.nodes[index].name + text.substr(mark), model_.styles, line);
         return index;
     }
 
@@ -266,7 +266,7 @@ private:
             return false;
         const std::size_t a = node(from, line.number);
         const std::size_t b = node(to, line.number);
-        model_.relations.push_back({a, b, type});
+        model_.relations.push_back({a, b, type, line.number});
         return true;
     }
 
@@ -323,13 +323,16 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
     std::vector<DagEdge> edges;
     for (const Relation& r : model.relations) {
         DagEdge edge{static_cast<int>(r.from), static_cast<int>(r.to)};
+        edge.line = r.line;
         edge.label = {text_width(relation_label(r), small), small.size * 1.35};
         edges.push_back(edge);
     }
 
     DagParams params;
     params.dir = model.direction;
+    params.type = kType;
     DagGraph graph{sizes, edges, {}, {}};
+    for (const Node& node : model.nodes) graph.node_lines.push_back(node.line);
     DagResult layout = layout_dag(graph, params);
     // A box at which many relations end is as long as they need.
     if (const std::vector<DagNodeSize> missing = missing_room(graph, params, layout); !missing.empty()) {

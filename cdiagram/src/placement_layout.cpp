@@ -8,7 +8,10 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <ckplots/math.hpp>
 
@@ -96,56 +99,57 @@ void apply_placement(const Placement& placement, const std::vector<std::string>&
         moved[it->second] = 1;
     }
 
-    // --- 2. Alignments, in dependency order. An alignment may point at
-    // something that is itself aligned, so this resolves iteratively and stops
-    // when a pass changes nothing — which is also how a cycle is caught.
-    std::vector<const Placement::Entry*> pending;
-    for (const auto& entry : placement.entries())
-        if (entry.second.align) pending.push_back(&entry);
-
-    std::vector<char> resolved(pending.size(), 0);
-    for (std::size_t pass = 0; pass <= pending.size(); ++pass) {
-        bool progressed = false;
-        for (std::size_t i = 0; i < pending.size(); ++i) {
-            if (resolved[i]) continue;
-            const std::string& key = pending[i]->first;
-            const PlacementAlign& align = *pending[i]->second.align;
-
-            const auto self = index_of.find(key);
-            if (self == index_of.end()) {
-                report(diagnostics, "'" + key + "' is not in this diagram, ignored");
-                resolved[i] = 1;
-                progressed = true;
-                continue;
-            }
-            const auto target = index_of.find(align.to);
-            if (target == index_of.end()) {
-                report(diagnostics, "'" + key + "' is aligned to '" + align.to +
-                                        "', which is not in this diagram, ignored");
-                resolved[i] = 1;
-                progressed = true;
-                continue;
-            }
-            // Wait for the target when it is itself waiting on something.
-            bool target_pending = false;
-            for (std::size_t j = 0; j < pending.size(); ++j)
-                if (!resolved[j] && pending[j]->first == align.to) target_pending = true;
-            if (target_pending) continue;
-
-            if (align.axis == PlacementAxis::X)
-                result.centers[self->second].x = result.centers[target->second].x;
-            else
-                result.centers[self->second].y = result.centers[target->second].y;
-            moved[self->second] = 1;
-            resolved[i] = 1;
-            progressed = true;
+    // --- 2. Alignments, in dependency order: what is aligned to something
+    // that is itself aligned waits for it. Every object has one alignment at
+    // most, so those that wait for one another form a chain, which is followed
+    // to its end once; a chain that comes back to itself has none.
+    struct Waiting {
+        const std::string* key = nullptr;
+        std::size_t self = 0, target = 0;
+        PlacementAxis axis = PlacementAxis::X;
+        enum class State { New, OnChain, Done, Circular } state = State::New;
+    };
+    std::vector<Waiting> waiting;
+    std::map<std::size_t, std::size_t> waiting_of;  ///< by object
+    for (const auto& [key, entry] : placement.entries()) {
+        if (!entry.align) continue;
+        const auto self = index_of.find(key);
+        if (self == index_of.end()) {
+            report(diagnostics, "'" + key + "' is not in this diagram, ignored");
+            continue;
         }
-        if (!progressed) break;
+        const auto target = index_of.find(entry.align->to);
+        if (target == index_of.end()) {
+            report(diagnostics, "'" + key + "' is aligned to '" + entry.align->to +
+                                    "', which is not in this diagram, ignored");
+            continue;
+        }
+        waiting_of.emplace(self->second, waiting.size());
+        waiting.push_back({&key, self->second, target->second, entry.align->axis, Waiting::State::New});
     }
-    for (std::size_t i = 0; i < pending.size(); ++i) {
-        if (resolved[i]) continue;
-        report(diagnostics, "'" + pending[i]->first + "' is part of a circular alignment, ignored");
+    for (std::size_t first = 0; first < waiting.size(); ++first) {
+        std::vector<std::size_t> chain;
+        std::optional<std::size_t> next = first;
+        while (next && waiting[*next].state == Waiting::State::New) {
+            waiting[*next].state = Waiting::State::OnChain;
+            chain.push_back(*next);
+            const auto after = waiting_of.find(waiting[*next].target);
+            next = after == waiting_of.end() ? std::nullopt : std::optional(after->second);
+        }
+        const bool ends = !next || waiting[*next].state == Waiting::State::Done;
+        for (std::size_t i = chain.size(); i-- > 0;) {
+            Waiting& one = waiting[chain[i]];
+            one.state = ends ? Waiting::State::Done : Waiting::State::Circular;
+            if (!ends) continue;
+            const Point& to = result.centers[one.target];
+            Point& at = result.centers[one.self];
+            (one.axis == PlacementAxis::X ? at.x : at.y) = one.axis == PlacementAxis::X ? to.x : to.y;
+            moved[one.self] = 1;
+        }
     }
+    for (const Waiting& one : waiting)
+        if (one.state == Waiting::State::Circular)
+            report(diagnostics, "'" + *one.key + "' is part of a circular alignment, ignored");
 
     const std::vector<RectF> frames = result.cluster_rects;
     // --- 3. Cluster frames grow to keep their moved members inside. A frame

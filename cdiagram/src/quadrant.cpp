@@ -11,6 +11,7 @@
 
 #include <cplot/structured_charts.hpp>
 #include <cworks/app_error.hpp>
+#include <cworks/format.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
@@ -35,6 +36,9 @@ void parse_endpoints(const std::string& text, cplot::AxisEndpoints& endpoints,
                           ? std::string{}
                           : plain_text(cworks::trim(text.substr(arrow + 3)), site);
 }
+
+/// The largest radius of a point: half of the plot.
+constexpr double kLargestRadius = 250.0;
 
 struct PointProps {
     std::optional<double> radius;
@@ -64,10 +68,12 @@ PointProps parse_point_props(std::string_view text, const RenderOptions& options
         const std::string val = cworks::trim(entry.substr(colon + 1));
         if (key == "radius") {
             double r = 0.0;
-            if (parse_number(val, r) && r > 0.0) p.radius = r;
+            if (parse_number(val, r) && r > 0.0 && r <= kLargestRadius) p.radius = r;
             else
                 diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("quadrantChart", line, "invalid radius '" + val + "' (ignored)"));
+                         at_line("quadrantChart", line,
+                                 "invalid radius '" + excerpt(val) + "': it lies between 0 and " +
+                                     cworks::format_double_plain(kLargestRadius) + " px (ignored)"));
         } else if (key == "color" || key == "stroke-color") {
             const std::optional<cplot::Color> c = cplot::parse_css_color(val);
             if (!c) {
@@ -82,11 +88,13 @@ PointProps parse_point_props(std::string_view text, const RenderOptions& options
             std::string num = val;
             if (num.size() >= 2 && num.substr(num.size() - 2) == "px") num.resize(num.size() - 2);
             double w = 0.0;
-            if (parse_number(cworks::trim(num), w)) p.stroke_width = w;
+            if (parse_number(cworks::trim(num), w) && w >= 0.0 && w <= kWidestStroke) p.stroke_width = w;
             else
                 diagnose(options, cworks::Diagnostic::Severity::Warning,
                          at_line("quadrantChart", line,
-                                 "invalid stroke-width '" + val + "' (ignored)"));
+                                 "invalid stroke-width '" + excerpt(val) +
+                                     "': it lies between 0 and " +
+                                     cworks::format_double_plain(kWidestStroke) + " px (ignored)"));
         } else {
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line("quadrantChart", line,

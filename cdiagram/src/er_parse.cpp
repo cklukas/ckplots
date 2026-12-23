@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <utility>
 
@@ -159,7 +160,7 @@ private:
         std::size_t line = 0;
         const char* what = "";
         std::optional<StyleProps> props{};
-        std::string style_class{};
+        StyleClassesPtr style_classes{};
         std::optional<LinkDirective> link{};
     };
     struct Mention {
@@ -195,14 +196,20 @@ private:
             else
                 entity.alias = mention.alias;
         }
-        for (const std::string& style_class : mention.style_classes)
-            refer(entity.name, "").style_class = style_class;
+        give(entity.name, mention.style_classes);
         return it->second;
     }
 
     Reference& refer(const std::string& name, const char* what) {
         references_.push_back({name, line_, what});
         return references_.back();
+    }
+
+    /// `:::a:::b` behind a name.
+    void give(const std::string& name, const std::vector<std::string>& style_classes) {
+        if (style_classes.empty()) return;
+        refer(name, "").style_classes =
+            std::make_shared<const StyleClasses>(StyleClasses{style_classes, line_});
     }
 
     std::optional<Mention> take_mention(StatementCursor& cursor) const {
@@ -310,8 +317,7 @@ private:
                 entity_of(*mention);
                 continue;
             }
-            for (const std::string& style_class : mention->style_classes)
-                refer(mention->name, "").style_class = style_class;
+            give(mention->name, mention->style_classes);
         }
         return true;
     }
@@ -516,9 +522,9 @@ private:
             const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
             for (const std::string& name : names) refer(name, "style").props = props;
         } else {
-            for (const std::string& name : names)
-                for (const std::string& style_class : split_commas(rest))
-                    refer(name, "class").style_class = style_class;
+            const auto given =
+                std::make_shared<const StyleClasses>(StyleClasses{split_commas(rest), line_});
+            for (const std::string& name : names) refer(name, "class").style_classes = given;
         }
         return true;
     }
@@ -603,7 +609,7 @@ private:
         }
         StyleSheet& sheet = is_entity ? model_.styles : model_.group_styles;
         if (reference.props) sheet.style(reference.name, *reference.props);
-        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
+        if (reference.style_classes) sheet.assign(reference.name, reference.style_classes);
         if (reference.link && !model_.links.insert_or_assign(reference.name, *reference.link).second)
             warn(reference.line, "entity '" + reference.name + "' has another link already; this one counts");
     }

@@ -67,7 +67,8 @@ struct Read {
             if (!all.empty()) all += "; ";
             all += end(e.from) + " " + marker(e.start, '<') + std::string(static_cast<std::size_t>(e.length), stroke) +
                    marker(e.end, '>') + " " + end(e.to);
-            if (!e.text.empty()) all += " '" + e.text + "'";
+            const std::string& text = model.link_words[e.words].text;
+            if (!text.empty()) all += " '" + text + "'";
         }
         return all;
     }
@@ -534,7 +535,7 @@ TEST_CASE("flowchart grammar: ids and properties of links") {
     linkStyle 0 stroke-width: 5px)");
     CHECK_EQ(r.drawn(), std::string("A -> B; B -> C 'text'; B -> D 'text'"));
     CHECK_EQ(r.ids(), std::string("A B C D"));
-    CHECK_EQ(r.model.edges.at(0).id, std::string("e1"));
+    CHECK_EQ(r.model.link_words.at(r.model.edges.at(0).words).id, std::string("e1"));
     CHECK(r.model.edges.at(0).curve == DagCurve::Linear);
     CHECK(r.model.edges.at(0).style.stroke == cplot::parse_css_color("#ff0000"));
     CHECK_EQ(r.model.edges.at(0).style.stroke_width.value_or(0.0), 5.0);
@@ -559,10 +560,10 @@ TEST_CASE("flowchart grammar: click with links, tooltips and callbacks") {
     click B href "https://example.com/b"
     click C call show() "Tooltip"
     click D show)");
-    CHECK_EQ(r.model.links.at("A").href, std::string("https://example.com/a"));
-    CHECK_EQ(r.model.links.at("A").title, std::string("Open A"));
-    CHECK_EQ(r.model.links.at("A").target, std::string("_blank"));
-    CHECK_EQ(r.model.links.at("B").href, std::string("https://example.com/b"));
+    CHECK_EQ(r.model.links.at("A")->href, std::string("https://example.com/a"));
+    CHECK_EQ(r.model.links.at("A")->title, std::string("Open A"));
+    CHECK_EQ(r.model.links.at("A")->target, std::string("_blank"));
+    CHECK_EQ(r.model.links.at("B")->href, std::string("https://example.com/b"));
     CHECK_EQ(r.model.links.count("C"), std::size_t{0});
     CHECK_EQ(r.said.size(), std::size_t{2});
     CHECK(r.says("(line 5): 'click' is not supported"));

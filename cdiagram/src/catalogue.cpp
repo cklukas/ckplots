@@ -145,12 +145,12 @@ const std::vector<CatalogEntry>& entries() {
              "Brainstorming and outlines.",
              R"mmd(mindmap
     root((Project))
-    Goals
-        Ship v1
-        Write docs
-    Team
-        Design
-        Engineering)mmd",
+        Goals
+            Ship v1
+            Write docs
+        Team
+            Design
+            Engineering)mmd",
              R"mmd(mindmap
     root((Idea))
         Branch A

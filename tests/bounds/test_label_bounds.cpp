@@ -5,15 +5,11 @@
 // A place for every name is searched for among many. A few hundred bytes can
 // ask for a long search: names on one spot, a value far outside its axis, or a
 // distance no plot has. The search counts its comparisons and stops at a fixed
-// number; the memory it takes is measured here by counting what is allocated.
+// number.
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstddef>
-#include <cstdlib>
-#include <functional>
-#include <new>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include <cplot/error.hpp>
@@ -24,63 +20,16 @@
 
 #include "cdiagram/render.hpp"
 #include "label_layout.hpp"
+#include "work_meter.hpp"
 
 using namespace cplot;
-
-// Every allocation of this program carries its size in front of it.
-namespace {
-
-std::atomic<std::size_t> in_use{0};
-std::atomic<std::size_t> most_in_use{0};
-constexpr std::size_t kHeader = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
-static_assert(kHeader >= sizeof(std::size_t));
-
-void* counted(std::size_t size) noexcept {
-    auto* block = static_cast<std::byte*>(std::malloc(size + kHeader));
-    if (block == nullptr) return nullptr;
-    ::new (static_cast<void*>(block)) std::size_t(size);
-    const std::size_t now = in_use += size;
-    std::size_t most = most_in_use;
-    while (now > most && !most_in_use.compare_exchange_weak(most, now)) {}
-    return block + kHeader;
-}
-
-void release(void* at) noexcept {
-    if (at == nullptr) return;
-    std::byte* block = static_cast<std::byte*>(at) - kHeader;
-    in_use -= *reinterpret_cast<std::size_t*>(block);
-    std::free(block);
-}
-
-} // namespace
-
-void* operator new(std::size_t size) {
-    if (void* at = counted(size)) return at;
-    throw std::bad_alloc();
-}
-void* operator new(std::size_t size, const std::nothrow_t&) noexcept { return counted(size); }
-void operator delete(void* at) noexcept { release(at); }
-void operator delete(void* at, std::size_t) noexcept { release(at); }
-void operator delete(void* at, const std::nothrow_t&) noexcept { release(at); }
+using ckplots_bounds::Work;
+using ckplots_bounds::work_of;
 
 namespace {
 
-constexpr double kFastSeconds = 5.0; ///< with a margin for a busy machine
-constexpr std::size_t kMostMemory = 150'000'000;
-
-struct Use {
-    double seconds = 0.0;
-    std::size_t bytes = 0; ///< at the same time, above what was there before
-};
-
-Use use_of(const std::function<void()>& work) {
-    const std::size_t before = in_use;
-    most_in_use = before;
-    const auto started = std::chrono::steady_clock::now();
-    work();
-    return {std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(),
-            most_in_use - before};
-}
+constexpr double kSeconds = 5.0;     ///< with a margin for a busy machine
+constexpr double kMegabytes = 150.0; ///< at the same time
 
 struct Picture {
     Scene scene;
@@ -91,14 +40,14 @@ struct Picture {
 /// Draw a diagram, and check that this takes no long time and no large memory.
 Picture drawn(const std::string& source) {
     Picture out;
-    const Use use = use_of([&] {
+    const Work work = work_of([&] {
         cdiagram::RenderOptions options;
         options.diagnostics = &out.notes;
         out.scene = cdiagram::render(source, options);
         out.svg = SvgRenderer().render(out.scene);
     });
-    CHECK(use.seconds < kFastSeconds);
-    CHECK(use.bytes < kMostMemory);
+    CHECK(work.seconds < kSeconds);
+    CHECK(work.megabytes < kMegabytes);
     return out;
 }
 
@@ -123,9 +72,9 @@ TEST_CASE("bounds: a point label is looked for within the plot, whatever the dis
             .point_labels({"one", "two", "three", "four"});
         figure.axes().point_label_options(layout);
         std::string svg;
-        const Use use = use_of([&] { svg = figure.to_svg(); });
-        CHECK(use.seconds < kFastSeconds);
-        CHECK(use.bytes < kMostMemory);
+        const Work work = work_of([&] { svg = figure.to_svg(); });
+        CHECK(work.seconds < kSeconds);
+        CHECK(work.megabytes < kMegabytes);
         return svg;
     };
     // The plot is smaller than the first of these distances.
@@ -190,10 +139,10 @@ TEST_CASE("bounds: the search for places ends after a fixed amount of work") {
     for (const bool required : {false, true})
         for (const int count : {5, 27, 200, 3000}) {
             detail::PlacedPointLabels found;
-            const Use use = use_of([&] { found = placed(count, required); });
+            const Work work = work_of([&] { found = placed(count, required); });
             CHECK(found.work <= detail::kMostLabelWork);
-            CHECK(use.seconds < kFastSeconds);
-            CHECK(use.bytes < kMostMemory);
+            CHECK(work.seconds < kSeconds);
+            CHECK(work.megabytes < kMegabytes);
             CHECK(found.labels.size() + found.on_marks.size() + found.unplaced.size() ==
                   static_cast<std::size_t>(count));
         }

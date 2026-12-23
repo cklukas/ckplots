@@ -157,7 +157,7 @@ cplot::Scene build_treemap(const Document& source, const RenderOptions& options)
         std::optional<Statement> statement = read_node(line);
         if (!statement) return false;
         const int index = static_cast<int>(parsed.size());
-        (void)take_class_annotations(std::to_string(index) + statement->classes, styles, line.number);
+        assign_annotations(std::to_string(index) + statement->classes, styles, line.number);
         ParsedNode node;
         node.label = plain_text(statement->label, {&options, kType, line.number}, {false, false});
         node.value = statement->value;

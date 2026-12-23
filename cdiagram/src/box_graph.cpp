@@ -129,6 +129,7 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
     DagGraph dag;
     for (const BoxGraph::Relation& relation : graph_.relations) {
         DagEdge edge{relation.from, relation.to};
+        edge.line = relation.line;
         edge.label = {relation.label.width(), relation.label.height()};
         edge.from_label = {relation.from_label.width(), relation.from_label.height()};
         edge.to_label = {relation.to_label.width(), relation.to_label.height()};
@@ -139,10 +140,12 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
     for (const BoxGraph::Box& box : graph_.boxes) {
         dag.nodes.push_back(box.size);
         dag.node_cluster.push_back(box.frame);
+        dag.node_lines.push_back(box.line);
     }
     for (const BoxGraph::Frame& frame : graph_.frames) {
         DagCluster cluster;
         cluster.parent = frame.parent;
+        cluster.line = frame.line;
         cluster.dir = frame.dir;
         dag.clusters.push_back(cluster);
     }
@@ -152,6 +155,7 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
     params.dir = style.dir;
     params.node_sep = style.node_sep;
     params.rank_sep = style.rank_sep;
+    params.type = type_;
     lay_out(dag, params);
 
     canvas.background = colors_.page;

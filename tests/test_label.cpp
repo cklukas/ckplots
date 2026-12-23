@@ -124,7 +124,8 @@ TEST_CASE("an element that is not drawn keeps its text and is reported") {
 
     diagnostics.clear();
     CHECK_EQ(spelled("x<script>alert(1)</script>y", &diagnostics), std::string("xy"));
-    CHECK(!diagnostics.empty());
+    REQUIRE(diagnostics.size() == 1u);
+    CHECK(diagnostics[0].message.find("<script> and its content are left out") != std::string::npos);
 }
 
 TEST_CASE("icons and formulas are reported, never dropped in silence") {
@@ -233,7 +234,7 @@ TEST_CASE("a label reads any input in time that grows with its length") {
     // quadratic without its bound; the test process has a time limit.
     const std::size_t n = 100000;
     for (const char* unit : {"<", "<b", "</b>", "<b>", "*", "_a", "**a ", "&", "#", "$$", "fa:fa-",
-                             "a ", "x", "<i>*"}) {
+                             "a ", "x", "<i>*", "<!--"}) {
         std::string text = "\"`";
         while (text.size() < n) text += unit;
         text += "`\"";

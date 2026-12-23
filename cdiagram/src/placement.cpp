@@ -13,6 +13,8 @@
 #include "cdiagram/placement.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <string>
 
 #include <cworks/format.hpp>
@@ -115,8 +117,15 @@ Placement Placement::parse(std::string_view source, cworks::Diagnostics* diagnos
         return placement;
     }
 
-    if (const auto version = number_of(block->find("version"))) {
-        placement.version_ = static_cast<int>(*version);
+    if (const cworks::YamlNode* written = block->find("version")) {
+        const auto version = number_of(written);
+        // Compared as the number that is written: not every one is an int.
+        constexpr double kLargest = 1000000.0;
+        if (!version || !(*version >= 1.0) || !(*version <= kLargest) || std::floor(*version) != *version)
+            report(diagnostics, cworks::Diagnostic::Severity::Warning,
+                   "'version' has to be a whole number from 1 to 1000000 (ignored)");
+        else
+            placement.version_ = static_cast<int>(*version);
         if (placement.version_ > kPlacementVersion)
             report(diagnostics, cworks::Diagnostic::Severity::Warning,
                    "was written by a newer version of the format; entries this build does not "
@@ -142,7 +151,13 @@ Placement Placement::parse(std::string_view source, cworks::Diagnostics* diagnos
         if (const cworks::YamlNode* pin = entry.find("pin")) {
             const auto x = number_of(pin->find("x"));
             const auto y = number_of(pin->find("y"));
-            if (x && y) value.pin = PlacementPin{*x, *y};
+            // A place in the picture; NaN is none either.
+            constexpr double kFarthest = 100000.0;
+            const auto inside = [](double at) { return at >= -kFarthest && at <= kFarthest; };
+            if (x && y && !(inside(*x) && inside(*y)))
+                report(diagnostics, cworks::Diagnostic::Severity::Warning,
+                       "'" + key + "' has a pin more than 100000 px away, ignored");
+            else if (x && y) value.pin = PlacementPin{*x, *y};
             else
                 report(diagnostics, cworks::Diagnostic::Severity::Warning,
                        "'" + key + "' has a pin without numeric x and y, ignored");

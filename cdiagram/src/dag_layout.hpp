@@ -41,6 +41,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include <cplot/scene.hpp>
@@ -95,6 +96,7 @@ struct DagTitle {
 /// is treated as top level rather than followed into a loop.
 struct DagCluster {
     int parent = -1;      ///< enclosing cluster, -1 at top level
+    std::size_t line = 0; ///< as DagEdge::line
     DagInsets margin;     ///< frame space reserved around the members; with a title, that sets the top
     double min_width = 0.0;   ///< smallest frame the caller can draw…
     double min_height = 0.0;  ///< …e.g. one that fits a title band
@@ -134,6 +136,7 @@ enum class DagCurve {
 struct DagEdge {
     DagEnd from{};
     DagEnd to{};
+    std::size_t line = 0;  ///< where the source has it, 0 = nowhere: for messages
     /// The measured label, on the line at its middle. No size = no label.
     DagNodeSize label{};
     /// Small labels beside the line, next to its two ends.
@@ -164,7 +167,16 @@ struct DagGraph {
     /// Nodes from which the caller draws a line on, against the flow, to the
     /// frame of the titled cluster around them: the title keeps clear of it.
     std::vector<int> gates{};
+    /// Where the source has each node, for messages: parallel to `nodes`, or empty.
+    std::vector<std::size_t> node_lines{};
 };
+
+/// A larger graph is refused, and so is one whose edges pass so many ranks that
+/// they would have more bends than this, all together.
+inline constexpr std::size_t kMaxDagNodes = 1024;
+inline constexpr std::size_t kMaxDagEdges = 4096;
+inline constexpr std::size_t kMaxDagClusters = 128;
+inline constexpr std::size_t kMaxDagBends = 65536;
 
 struct DagParams {
     FlowDir dir = FlowDir::Down;
@@ -175,6 +187,8 @@ struct DagParams {
     /// for the marker at its end and a piece of line. More where the edges
     /// state longer marks.
     double label_sep = 24.0;
+    /// The diagram type, with which the message of a refusal begins.
+    std::string_view type = "graph";
 };
 
 struct DagResult {

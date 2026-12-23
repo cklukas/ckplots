@@ -32,9 +32,12 @@
 #pragma once
 
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "canvas.hpp"
+#include "cdiagram/render.hpp"
 #include "dag_layout.hpp"  // DagNodeSize
 
 namespace cdiagram::detail {
@@ -73,9 +76,11 @@ struct OrthoEdge {
     OrthoEnd from{};
     OrthoEnd to{};
     DagNodeSize label{};  ///< the measured label; no size = none
+    std::size_t line = 0; ///< of the source, for an error
 };
 
 struct OrthoGraph {
+    std::string type = "diagram";  ///< as the source writes it, for an error
     std::vector<OrthoBox> boxes;
     std::vector<OrthoFrame> frames;
     std::vector<OrthoEdge> edges;
@@ -96,7 +101,8 @@ struct OrthoResult {
 /// Lay out the connections of `graph`, whose rectangles must not overlap
 /// except where one is inside a frame. Everything in the result lies between
 /// (0, 0) and (width, height). Throws Error for a drawing beyond any size a
-/// reader could use.
+/// reader could use, and for more connections than ways are found for within a
+/// fixed number of steps: the same on every machine, and about half a second.
 OrthoResult layout_ortho(const OrthoGraph& graph);
 
 /// An end of a route at a shape that is drawn inside its box.
@@ -126,6 +132,18 @@ bool runs_through(const std::vector<Point>& route, const RectF& rect, double cle
 /// horizontal line that gives way, or the vertical one where the horizontal one
 /// is about to end: a piece of line has to be left there for its arrowhead to
 /// stand on. Where both are, they simply cross.
-std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes);
+///
+/// None at all where the lines cross more than kMostCrossings times, which
+/// `too_many` tells: nobody can follow one of them there, with or without
+/// interruptions, and the number of crossings grows with the square of the
+/// number of lines.
+std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes,
+                                           bool* too_many = nullptr);
+inline constexpr std::size_t kMostCrossings = 10000;
+
+/// The same for the connections of a diagram of `type`: no interruptions, and
+/// a note to the author, where the lines cross too often.
+std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes,
+                                           const RenderOptions& options, std::string_view type);
 
 } // namespace cdiagram::detail
