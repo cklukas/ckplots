@@ -144,7 +144,9 @@ bool read_click_statement(const SourceLine& line, const RenderOptions& options,
     if (!is_click_statement(line.text)) return false;
     std::string ref;
     LinkDirective link;
-    if (!parse_click_statement(line.text, ref, link)) {
+    const bool complete = parse_click_statement(line.text, ref, link);
+    link.line = line.number;
+    if (!complete) {
         diagnose(options, cworks::Diagnostic::Severity::Warning,
                  at_line(type, line.number, "'" + excerpt(line.text) +
                                                 "' names no address: write click <element> \"<address>\""));

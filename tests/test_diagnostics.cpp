@@ -32,7 +32,7 @@ const std::vector<Case>& cases() {
         {"architecture",
          "architecture-beta\nservice db(database)[DB]\ngrop api\n", "grop"},
         {"block",
-         "block-beta\n  columns 2\n  A[\"S\"]\n  A --> B\n", "edges"},
+         "block-beta\n  columns 2\n  A[\"S\"]\n  A - B\n", "- B"},
         {"c4",
          "C4Context\nPerson(user, \"User\")\nPrson(bad, \"Typo\")\n", "Prson"},
         {"class",
@@ -62,7 +62,7 @@ const std::vector<Case>& cases() {
         {"sankey",
          "sankey-beta\nA,B,5\nbad,row\n", "bad"},
         {"state",
-         "stateDiagram-v2\n  [*] --> A\n  note left of A : x\n", "note"},
+         "stateDiagram-v2\n  [*] --> A\n  scale 350 width\n", "scale"},
         {"timeline",
          "timeline\n  title X\n  section S\n  classDef bad fill:#f00\n", "classDef"},
         {"treemap",
@@ -92,7 +92,7 @@ const std::vector<Case>& cases() {
         {"quadrant point style tail",
          "quadrantChart\n  A: [0.2, 0.4] glow: 5\n", "glow"},
         {"architecture icon",
-         "architecture-beta\n  service db(database)[DB]\n", "database"},
+         "architecture-beta\n  service db(logos:postgresql)[DB]\n", "logos:postgresql"},
     };
     return all;
 }

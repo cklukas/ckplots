@@ -122,15 +122,19 @@ const std::vector<CatalogEntry>& entries() {
     e - satisfies -> req)mmd"),
         make(DiagramType::C4, DiagramFamily::Graph, "c4",
              "C4Context", "C4 diagram",
-             "C4-model architecture: people, systems and containers with "
-             "relationships.",
+             "C4-model architecture: people, systems, containers and components "
+             "in nested boundaries, with their relations.",
              "Software architecture context diagrams.",
              R"mmd(C4Context
-    Person(user, "Customer", "A user of the site")
-    System(web, "Web App", "Serves pages")
-    System(pay, "Payments", "Stripe")
-    Rel(user, web, "uses")
-    Rel(web, pay, "charges via"))mmd",
+    Person(user, "Customer", "Buys on the site")
+    Enterprise_Boundary(shop, "Shop") {
+        System(web, "Web shop", "Shows the goods and takes orders")
+        SystemDb(stock, "Stock", "What can be delivered")
+    }
+    System_Ext(pay, "Payments", "A bank")
+    Rel(user, web, "Orders from")
+    Rel(web, stock, "Looks up", "SQL")
+    Rel(web, pay, "Charges through", "HTTPS"))mmd",
              R"mmd(C4Context
     Person(u, "User")
     System(s, "System")
@@ -381,13 +385,18 @@ B,C,5)mmd",
         // -- Layout -------------------------------------------------------
         make(DiagramType::Block, DiagramFamily::Layout, "block",
              "block-beta", "Block diagram",
-             "Blocks flowed into a fixed-column grid, with optional column "
-             "spans.",
+             "Blocks in a grid of columns, with blocks inside of blocks, block "
+             "arrows and connections.",
              "Simple layouts and system sketches.",
              R"mmd(block-beta
     columns 3
-    a["Frontend"] b["API"] c["Cache"]
-    d["Auth"]:2 e["DB"])mmd",
+    a["Frontend"] go<["calls"]>(right) b["API"]
+    space:2 c[("Database")]
+    block:jobs["Jobs"]:3
+        d["Mail"] e["Reports"]
+    end
+    b --> c
+    c -- "nightly" --> e)mmd",
              R"mmd(block-beta
     columns 2
     a["A"] b["B"])mmd"),
@@ -396,16 +405,15 @@ B,C,5)mmd",
              "Cloud/service architecture: services grouped into boxes and "
              "connected by edges.",
              "Deployment and system topology.",
-             // The examples stay icon-free: icon names in `service db(database)`
-             // are valid Mermaid but not rendered (they are diagnosed), and the
-             // showcase examples demonstrate the supported dialect.
              R"mmd(architecture-beta
-    group api[API]
-    service db[Database] in api
-    service server[Server] in api
-    service gateway[Gateway]
-    db:R -- L:server
-    gateway:B --> T:server)mmd",
+    group api(cloud)[API]
+    service db(database)[Database] in api
+    service server(server)[Server] in api
+    service files(disk)[Files] in api
+    service gateway(internet)[Gateway]
+    db:L -- R:server
+    files:T -- B:server
+    gateway:R -[HTTPS]-> L:server)mmd",
              R"mmd(architecture-beta
     service a[Service A]
     service b[Service B]

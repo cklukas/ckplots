@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="414.1" height="407.4" viewBox="0 0 414.1 407.4" role="img" aria-roledescription="State diagram" aria-label="State diagram">
+  <metadata>cdiagram</metadata>
+  <path d="M 30 188.4 L 219.37 188.4 C 223.79 188.4 227.37 191.98 227.37 196.4 L 227.37 377.4 C 227.37 381.82 223.79 385.4 219.37 385.4 L 30 385.4 C 25.58 385.4 22 381.82 22 377.4 L 22 196.4 C 22 191.98 25.58 188.4 30 188.4 Z" fill="#33334A"/>
+  <path d="M 22 214.6 L 227.37 214.6 L 227.37 377.4 C 227.37 381.82 223.79 385.4 219.37 385.4 L 30 385.4 C 25.58 385.4 22 381.82 22 377.4 Z" fill="#24242E"/>
+  <line x1="22" y1="214.6" x2="227.37" y2="214.6" fill="none" stroke="#B39DDB" stroke-width="1"/>
+  <path d="M 30 188.4 L 219.37 188.4 C 223.79 188.4 227.37 191.98 227.37 196.4 L 227.37 377.4 C 227.37 381.82 223.79 385.4 219.37 385.4 L 30 385.4 C 25.58 385.4 22 381.82 22 377.4 L 22 196.4 C 22 191.98 25.58 188.4 30 188.4 Z" fill="none" stroke="#B39DDB" stroke-width="1"/>
+  <text x="44" y="204.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">On</text>
+  <polyline points="186.03,36 186.03,82" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="186.03,90 182.03,81 190.03,81" fill="#C8C8D6"/>
+  <polyline points="208.03,99.1 222.03,99.1 224.38,99.22 226.41,99.6 228.13,100.22 229.53,101.1 230.63,102.22 231.41,103.6 231.88,105.22 232.03,107.1 231.88,108.97 231.41,110.6 230.63,111.97 229.53,113.1 228.13,113.97 226.41,114.6 224.38,114.97 222.03,115.1 216.03,115.1" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="208.03,115.1 217.03,111.1 217.03,119.1" fill="#C8C8D6"/>
+  <text x="249.7" y="109.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">hum</text>
+  <polyline points="186.03,124.2 186.03,145.2" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="186.03,167.4 186.03,180.4" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="186.03,188.4 182.03,179.4 190.03,179.4" fill="#C8C8D6"/>
+  <text x="186.03" y="159.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">switch</text>
+  <polyline points="186.03,260.8 186.03,281.8" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="186.03,304 186.03,324.1" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="186.03,332.1 182.03,323.1 190.03,323.1" fill="#C8C8D6"/>
+  <text x="186.03" y="295.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">job</text>
+  <polyline points="208.03,96 287.37,96" fill="none" stroke="#AFAFC0" stroke-width="1" stroke-dasharray="3,3"/>
+  <rect x="287.37" y="92" width="96.7" height="30.2" fill="#4A4626" stroke="#9A9A54" stroke-width="1"/>
+  <text x="335.73" y="109.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">beside its loop</text>
+  <polyline points="227.37,286.9 253.37,286.9" fill="none" stroke="#AFAFC0" stroke-width="1" stroke-dasharray="3,3"/>
+  <rect x="253.37" y="271.8" width="138.73" height="30.2" fill="#4A4626" stroke="#9A9A54" stroke-width="1"/>
+  <text x="322.73" y="289.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">about the whole frame</text>
+  <polyline points="158.69,348.2 132.69,348.2" fill="none" stroke="#AFAFC0" stroke-width="1" stroke-dasharray="3,3"/>
+  <rect x="36" y="325" width="96.69" height="46.4" fill="#4A4626" stroke="#9A9A54" stroke-width="1"/>
+  <text x="84.35" y="342.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Takes a while.</text>
+  <text x="84.35" y="359.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Be patient.</text>
+  <circle cx="186.03" cy="29" r="7" fill="#C8C8D6"/>
+  <path d="M 172.03 90 L 200.03 90 C 204.45 90 208.03 93.58 208.03 98 L 208.03 116.2 C 208.03 120.62 204.45 124.2 200.03 124.2 L 172.03 124.2 C 167.61 124.2 164.03 120.62 164.03 116.2 L 164.03 98 C 164.03 93.58 167.61 90 172.03 90 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="186.03" y="109.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Off</text>
+  <path d="M 170.36 228.6 L 201.7 228.6 C 206.12 228.6 209.7 232.18 209.7 236.6 L 209.7 252.8 C 209.7 257.22 206.12 260.8 201.7 260.8 L 170.36 260.8 C 165.94 260.8 162.36 257.22 162.36 252.8 L 162.36 236.6 C 162.36 232.18 165.94 228.6 170.36 228.6 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="186.03" y="247.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Idle</text>
+  <path d="M 166.69 332.1 L 205.37 332.1 C 209.79 332.1 213.37 335.68 213.37 340.1 L 213.37 356.3 C 213.37 360.72 209.79 364.3 205.37 364.3 L 166.69 364.3 C 162.27 364.3 158.69 360.72 158.69 356.3 L 158.69 340.1 C 158.69 335.68 162.27 332.1 166.69 332.1 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="186.03" y="351.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Busy</text>
+</svg>

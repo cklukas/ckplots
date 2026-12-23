@@ -491,6 +491,30 @@ std::optional<AccessibleHead> accessible_head(std::string_view line, std::string
     return AccessibleHead{i, 0};
 }
 
+/// The end of the note that statement `i` of a state diagram begins, as the
+/// index behind its `end note`, or `i` when it begins none. `note left of A`
+/// without a colon takes the lines up to there as its text; one that is never
+/// closed ends nowhere, so it takes none.
+std::size_t behind_note(const std::vector<SourceLine>& statements, std::size_t i) {
+    const auto begins_note = [](std::string_view text) {
+        if (!starts_word_ci(text, "note")) return false;
+        text = trimmed(text.substr(4));
+        return starts_word_ci(text, "left") || starts_word_ci(text, "right");
+    };
+    const auto ends_note = [](std::string_view text) {
+        while (!text.empty() && (blank(text.back()) || text.back() == ';')) text.remove_suffix(1);
+        if (text.size() < 8 || !starts_word_ci(text.substr(text.size() - 4), "note")) return false;
+        const std::string_view before = trimmed(text.substr(0, text.size() - 4));
+        if (before.size() < 3 || before.size() + 4 == text.size()) return false;
+        return starts_word_ci(before.substr(before.size() - 3), "end") &&
+               (before.size() == 3 || blank(before[before.size() - 4]) || before[before.size() - 4] == '\n');
+    };
+    if (!begins_note(statements[i].text) || statements[i].text.find(':') != std::string::npos) return i;
+    for (std::size_t j = i + 1; j < statements.size() && !begins_note(statements[j].text); ++j)
+        if (ends_note(statements[j].text)) return j + 1;
+    return i;
+}
+
 } // namespace
 
 // -- Document ---------------------------------------------------------------------
@@ -602,7 +626,14 @@ Document::Document(std::string_view source, DiagramType type, const RenderOption
         }
     }
     std::size_t kept = 1;
+    std::size_t behind = 1; // the last note
     for (std::size_t i = 1; i < statements_.size(); ++i) {
+        if (type == DiagramType::State && i >= behind) behind = behind_note(statements_, i);
+        if (i < behind) {
+            if (kept != i) statements_[kept] = std::move(statements_[i]);
+            ++kept;
+            continue;
+        }
         const std::optional<std::string> value = title_value(statements_[i].text);
         if (!value) {
             if (kept != i) statements_[kept] = std::move(statements_[i]);
