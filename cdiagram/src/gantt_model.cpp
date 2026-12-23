@@ -235,6 +235,11 @@ private:
             "title",        "dateFormat", "inclusiveEndDates", "axisFormat", "tickInterval",
             "topAxis",      "excludes",   "includes",          "weekend",    "weekday",
             "todayMarker",  "section",    "click"};
+        const SourceLine& header = document_.statements().front();
+        const std::string behind = cworks::trim(header.text.substr(kType.size()));
+        if (!behind.empty() && behind != ";")
+            warn(header.number, quoted(excerpt(behind)) + " behind 'gantt' was ignored; every "
+                                "statement needs a line of its own");
         int section = -1;
         for_each_statement(document_, options_, kKnown, [&](const SourceLine& statement) {
             const std::string& text = statement.text;
@@ -248,10 +253,8 @@ private:
             if (colon == std::string::npos) return false;
             if (raw_tasks_.size() == kMaxTasks)
                 refuse(statement, "the chart has more than " + std::to_string(kMaxTasks) + " tasks");
-            // `#` begins a comment behind the metadata.
-            const std::string data = text.substr(colon + 1);
             raw_tasks_.push_back({cworks::trim(text.substr(0, colon)),
-                                  data.substr(0, data.find('#')), &statement, section});
+                                  value_of(statement, colon + 1), &statement, section});
             return true;
         });
         std::vector<bool> used(model_.sections.size());
@@ -261,6 +264,20 @@ private:
             if (!used[i])
                 warn(model_.sections[i].line, "section " + quoted(model_.sections[i].name) +
                                                   " has no tasks and is not drawn");
+    }
+
+    /// The value of a statement that begins at `from`: up to the `#` of a
+    /// comment or a `;`, which this grammar has at the end of a line only.
+    std::string value_of(const SourceLine& statement, std::size_t from) const {
+        const std::string& text = statement.text;
+        const std::size_t end = text.find_first_of("#;", from);
+        if (end != std::string::npos && text[end] == ';') {
+            const std::string behind = cworks::trim(text.substr(end + 1));
+            if (!behind.empty() && behind.front() != '#')
+                warn(statement.number, quoted(excerpt(behind)) + " behind the ';' was ignored; every "
+                                       "statement needs a line of its own");
+        }
+        return cworks::trim(text.substr(from, end == std::string::npos ? end : end - from));
     }
 
     /// The statements that begin with a keyword. Keywords are recognised in
@@ -286,8 +303,9 @@ private:
             malformed("a Gantt keyword is followed by a space, not a colon");
             return true;
         }
-        std::string value = cworks::trim(text.substr(keyword.size()));
         if (keyword == "section") {
+            // A name runs to the end of the line, whatever is in it.
+            std::string value = cworks::trim(text.substr(keyword.size()));
             if (value.empty()) {
                 malformed("a section needs a name");
                 return true;
@@ -302,12 +320,12 @@ private:
         }
         if (keyword == "todayMarker") {
             // A picture that shows the day it was made changes every day.
-            if (cworks::trim(value) != "off")
+            const std::string style = cworks::trim(text.substr(keyword.size()));
+            if (style.substr(0, style.find(';')) != "off")
                 malformed("the output does not depend on the day it is made, so today is not marked");
             return true;
         }
-        // `#` begins a comment behind every other setting.
-        value = cworks::trim(value.substr(0, value.find('#')));
+        const std::string value = value_of(statement, keyword.size());
         if (keyword == "inclusiveEndDates" || keyword == "topAxis") {
             if (!value.empty()) warn(line, quoted(keyword) + " takes no value; " + quoted(value) + " was ignored");
             (keyword == "topAxis" ? model_.top_axis : inclusive_end_dates_) = true;

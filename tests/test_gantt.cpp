@@ -697,6 +697,13 @@ TEST_CASE("gantt: what is ignored is said, with its line") {
     CHECK_WARNS(chart(task + "click zz href \"https://example.org\"\n"), "no task has the id 'zz'");
 }
 
+TEST_CASE("gantt: a statement needs a line of its own") {
+    CHECK(warnings(chart("A :2026-01-02, 2d;\nexcludes weekends;\ntodayMarker off;\n")).empty());
+    CHECK_WARNS(chart("A :2026-01-02, 2d; B :3d\n"), "'B :3d' behind the ';' was ignored");
+    CHECK_WARNS("gantt dateFormat DD.MM.YYYY\nA :2026-01-02, 2d\n", "'dateFormat DD.MM.YYYY' behind 'gantt'");
+    CHECK(warnings("gantt;\nA :2026-01-02, 2d\n").empty());
+}
+
 TEST_CASE("gantt: comments and keywords in any case") {
     CHECK(warnings(chart("# a comment\nTODAYMARKER off\nExcludes weekends # and holidays\n"
                          "Section One\nA :2026-01-02, 2d # until Tuesday\n")).empty());
