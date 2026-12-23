@@ -1114,18 +1114,26 @@ void meet_outline(std::vector<Point>& route, bool at_front, Point center,
     const std::optional<Point> hit = first_meeting(end, point(far_of(end) - 1.0, aside), outline);
     // The lines of each side of a shape keep to the sector between its middle
     // and its corners, so that those of two sides cannot meet. `corner` is how
-    // far aside the outline leaves the sector. A line goes on straight in the
-    // inner half of that, or where the shape begins at once.
-    double corner = 0.0;
+    // far aside the outline leaves the sector; up to `inner` a line goes on
+    // straight. That is half of it, or more where the shape begins at once and
+    // the lines of the next side, which keep their distance from the corner,
+    // do not come.
+    const auto aside_of = [&](Point p) { return hand * (upright ? p.x - center.x : p.y - center.y); };
+    double corner = 0.0, broad = 0.0;
     if (const std::optional<Point> diagonal = first_meeting(point(reach, breadth), center, outline))
-        corner = std::abs(upright ? diagonal->x - center.x : diagonal->y - center.y);
-    const double inner = corner / 2.0;
-    if (hit && (aside <= inner || far_of(*hit) >= reach - kMargin + 2.0)) {
+        corner = std::abs(aside_of(*diagonal));
+    constexpr double kDeep = kMargin - 2.0;
+    if (const std::optional<Point> level =
+            first_meeting(point(reach - kDeep, breadth + 1.0), point(reach - kDeep, breadth), outline))
+        broad = aside_of(*level);
+    const double inner = std::min(std::max(corner / 2.0, std::min(broad, breadth - kDeep)), 0.9 * corner);
+    if (hit && aside <= inner) {
         route.back() = *hit;
     } else if (breadth > 0.0 && aside > 0.0) {
         // The others turn towards the shape just before it, in their order:
-        // the farther out a line comes in, the farther out it arrives.
-        constexpr double kBefore = 8.0;
+        // the farther out a line comes in, the farther out it arrives. Early
+        // enough that the bend stays clear of the line beside it.
+        constexpr double kBefore = 24.0;
         const double stop = std::max(reach, aside * reach / breadth) + kBefore;
         const Point turn = point(std::min(far_of(end), stop), aside);
         const double arrives = aside > inner ? corner - (corner - inner) * inner / aside : aside;

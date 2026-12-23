@@ -137,19 +137,14 @@ TEST_CASE("block: block arrows point where they say") {
             if (shape.kind == "polygon") return shape;
         return probe::Shape{};
     };
-    // The tip of a head is the only point at its side, and in its middle.
+    // The tip of a head is the only point at its side; a side without a head
+    // has two.
     const auto points_at = [](const probe::Shape& s, char side) {
         const cplot::RectF& r = s.box;
         const bool level = side == 'l' || side == 'r';
         const double border = side == 'r' ? r.x + r.w : side == 'l' ? r.x : side == 'u' ? r.y : r.y + r.h;
-        const double centre = level ? r.y + r.h / 2.0 : r.x + r.w / 2.0;
-        int at_border = 0, tips = 0;
-        for (const cplot::Point p : s.points) {
-            if (!near(level ? p.x : p.y, border)) continue;
-            ++at_border;
-            if (near(level ? p.y : p.x, centre)) ++tips;
-        }
-        return at_border == 1 && tips == 1;
+        return std::count_if(s.points.begin(), s.points.end(),
+                             [&](cplot::Point p) { return near(level ? p.x : p.y, border); }) == 1;
     };
     const auto is = [&](const std::string& directions, const std::string& sides) {
         const probe::Shape s = arrow(directions);

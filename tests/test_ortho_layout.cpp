@@ -49,6 +49,9 @@ std::string name_of(const OrthoEnd& end) {
 
 /// Whether two segments have a point in common.
 bool cross(Point a, Point b, Point c, Point d) {
+    if (std::max(a.x, b.x) < std::min(c.x, d.x) || std::max(c.x, d.x) < std::min(a.x, b.x) ||
+        std::max(a.y, b.y) < std::min(c.y, d.y) || std::max(c.y, d.y) < std::min(a.y, b.y))
+        return false;
     const auto side = [](Point p, Point q, Point r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
     return side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0;
 }
@@ -266,8 +269,8 @@ TEST_CASE("ortho: a label stays on one side of the border its line crosses") {
 }
 
 TEST_CASE("ortho: lines from all sides reach a round shape without meeting") {
-    for (const double radius : {4.5, 20.0, 60.0})
-        for (int count = 1; count <= 6; ++count) {
+    for (const double radius : {4.5, 20.0, 34.0, 48.0, 60.0, 100.0})
+        for (int count = 1; count <= 8; ++count) {
             const double half = std::max(radius, 7.0 * (count - 1) + 16.0);
             std::vector<Point> circle;
             for (int i = 0; i < 72; ++i) {
