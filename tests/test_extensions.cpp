@@ -111,6 +111,7 @@ TEST_CASE("whatever a renderer throws, the caller gets an error of the library")
                     "Fails.", "Testing errors.", "faulty", "faulty", {}};
     faulty.render = [](std::string_view source, const cdiagram::RenderOptions&) -> cplot::Scene {
         if (source.find("memory") != std::string_view::npos) throw std::bad_alloc();
+        if (source.find("number") != std::string_view::npos) throw 5;
         if (source.find("chart") != std::string_view::npos)
             throw cplot::Error(cworks::unsupported("a chart of this kind"));
         throw std::out_of_range("no such key");
@@ -118,6 +119,7 @@ TEST_CASE("whatever a renderer throws, the caller gets an error of the library")
     cdiagram::register_diagram_type(std::move(faulty));
     for (const auto& [source, reason] : {std::pair{"faulty\n", "no such key"},
                                          std::pair{"faulty chart\n", "a chart of this kind"},
+                                         std::pair{"faulty number\n", "fault in the program"},
                                          std::pair{"faulty memory\n", "not enough memory"}}) {
         std::string said;
         try {
