@@ -4,6 +4,7 @@
 
 #include "canvas.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -41,47 +42,41 @@ Point box_border(Point center, double w, double h, Point toward) {
     return {center.x + dx * t, center.y + dy * t};
 }
 
-Point diamond_border(Point center, double w, double h, Point toward) {
-    const double dx = toward.x - center.x, dy = toward.y - center.y;
+std::vector<Point> box_outline(Point center, double w, double h) {
     const double hw = w / 2.0, hh = h / 2.0;
-    const double denom = (hw > 1e-9 ? std::abs(dx) / hw : 0.0) +
-                         (hh > 1e-9 ? std::abs(dy) / hh : 0.0);
-    if (denom < 1e-9) return center;
-    const double t = 1.0 / denom;
-    return {center.x + dx * t, center.y + dy * t};
+    return {{center.x - hw, center.y - hh},
+            {center.x + hw, center.y - hh},
+            {center.x + hw, center.y + hh},
+            {center.x - hw, center.y + hh}};
 }
 
-Point circle_border(Point center, double radius, Point toward) {
-    const double dx = toward.x - center.x, dy = toward.y - center.y;
-    const double len = ckplots::math::hypot(dx, dy);
-    if (len < 1e-9) return center;
-    return {center.x + dx / len * radius, center.y + dy / len * radius};
+std::vector<Point> diamond_outline(Point center, double w, double h) {
+    return {{center.x, center.y - h / 2.0},
+            {center.x + w / 2.0, center.y},
+            {center.x, center.y + h / 2.0},
+            {center.x - w / 2.0, center.y}};
 }
 
-Point stadium_border(Point center, double w, double h, Point toward) {
-    if (w <= h) return box_border(center, w, h, toward);  // not a horizontal pill
-    const double r = h / 2.0, a = w / 2.0 - r;
-    double dx = toward.x - center.x, dy = toward.y - center.y;
-    const double len = ckplots::math::hypot(dx, dy);
-    if (len < 1e-9) return center;
-    dx /= len;
-    dy /= len;
-    // Exit through the flat top/bottom when the crossing x stays over the
-    // straight section.
-    if (std::abs(dy) > 1e-9) {
-        const double t = r / std::abs(dy);
-        const double x = center.x + dx * t;
-        if (std::abs(x - center.x) <= a) return {x, center.y + dy * t};
+std::vector<Point> circle_outline(Point center, double radius) {
+    return pill_outline(center, 2.0 * radius, 2.0 * radius);
+}
+
+std::vector<Point> pill_outline(Point center, double w, double h) {
+    const double r = std::min(w, h) / 2.0;
+    const double ax = w / 2.0 - r, ay = h / 2.0 - r;
+    constexpr int kSteps = 24;  // per quarter: off by less than r/1800
+    std::vector<Point> outline;
+    outline.reserve(4 * (kSteps + 1));
+    for (int quarter = 0; quarter < 4; ++quarter) {
+        const double cx = center.x + (quarter == 0 || quarter == 3 ? ax : -ax);
+        const double cy = center.y + (quarter < 2 ? ay : -ay);
+        for (int i = 0; i <= kSteps; ++i) {
+            const double angle = 90.0 * quarter + 90.0 * i / kSteps;
+            outline.push_back({cx + r * ckplots::math::cos_deg(angle),
+                               cy + r * ckplots::math::sin_deg(angle)});
+        }
     }
-    // Otherwise exit through a semicircular cap, centred at (cx ± a, cy).
-    const double cap_x = center.x + (dx >= 0.0 ? a : -a);
-    const double ox = center.x - cap_x;  // oy == 0
-    const double b = ox * dx;
-    const double c = ox * ox - r * r;
-    const double disc = b * b - c;
-    if (disc < 0.0) return box_border(center, w, h, toward);
-    const double t = -b + std::sqrt(disc);
-    return {center.x + dx * t, center.y + dy * t};
+    return outline;
 }
 
 std::vector<Point> retract_end(std::vector<Point> route, double dist) {
@@ -122,138 +117,151 @@ Point polyline_midpoint(const std::vector<Point>& points) {
     return points.empty() ? Point{} : points.back();
 }
 
-std::vector<Point> clip_route(std::vector<Point> route, Point a, double aw, double ah,
-                              Point b, double bw, double bh) {
-    if (route.size() < 2) return route;
-    // Drop route points that lie INSIDE the end boxes before snapping the
-    // endpoints. A bowed or smoothed route runs centre to centre, so the
-    // samples next to each end sit inside the node. Snapping only the
-    // endpoint and then aiming the arrowhead from that inner sample builds
-    // the triangle on the wrong side of the border, where the node (drawn
-    // over the edges) covers it — and a bounding box over the route reaches
-    // the node centres instead of spanning just the visible curve.
-    const auto inside = [](Point p, Point c, double w, double h) {
-        return std::abs(p.x - c.x) < w / 2.0 && std::abs(p.y - c.y) < h / 2.0;
-    };
-    while (route.size() > 2 && inside(route[route.size() - 2], b, bw, bh)) route.pop_back();
-    while (route.size() > 2 && inside(route[1], a, aw, ah)) route.erase(route.begin());
-    route.front() = box_border(a, aw, ah, route[1]);
-    route.back() = box_border(b, bw, bh, route[route.size() - 2]);
+namespace {
+
+bool inside(const std::vector<Point>& outline, Point p) {
+    bool in = false;
+    for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
+        const Point a = outline[i], b = outline[j];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)
+            in = !in;
+    }
+    return in;
+}
+
+/// Where on the way from `p` to `q` (0 to 1) the outline is crossed last;
+/// negative when it is not crossed.
+double last_crossing(const std::vector<Point>& outline, Point p, Point q) {
+    constexpr double kSlack = 1e-9;
+    double best = -1.0;
+    const double dx = q.x - p.x, dy = q.y - p.y;
+    for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
+        const Point a = outline[j], b = outline[i];
+        const double ex = b.x - a.x, ey = b.y - a.y;
+        const double cross = dx * ey - dy * ex;
+        if (std::abs(cross) < 1e-12) continue;
+        const double t = ((a.x - p.x) * ey - (a.y - p.y) * ex) / cross;
+        const double u = ((a.x - p.x) * dy - (a.y - p.y) * dx) / cross;
+        if (t < -kSlack || t > 1.0 + kSlack || u < -kSlack || u > 1.0 + kSlack) continue;
+        best = std::max(best, std::clamp(t, 0.0, 1.0));
+    }
+    return best;
+}
+
+/// Drop the part of `route` before it leaves `outline`.
+void leave_outline(std::vector<Point>& route, const std::vector<Point>& outline) {
+    if (route.size() < 2 || outline.size() < 3 || !inside(outline, route.front())) return;
+    for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+        if (inside(outline, route[i + 1])) continue;
+        const double t = last_crossing(outline, route[i], route[i + 1]);
+        const Point p = route[i], q = route[i + 1];
+        const Point at = t < 0.0 ? q : Point{p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t};
+        route.erase(route.begin(), route.begin() + static_cast<std::ptrdiff_t>(i));
+        route.front() = at;
+        // A marker takes its direction from the first segment, which must
+        // therefore be one.
+        while (route.size() > 2 &&
+               ckplots::math::hypot(route[1].x - at.x, route[1].y - at.y) < 0.5)
+            route.erase(route.begin() + 1);
+        return;
+    }
+}
+
+} // namespace
+
+std::vector<Point> clip_route(std::vector<Point> route, const std::vector<Point>& from_outline,
+                              const std::vector<Point>& to_outline) {
+    leave_outline(route, from_outline);
+    std::reverse(route.begin(), route.end());
+    leave_outline(route, to_outline);
+    std::reverse(route.begin(), route.end());
     return route;
 }
 
-void LabelLayout::add(const std::vector<Point>& route, std::string text, const Font& font,
-                      std::optional<Color> color) {
-    if (text.empty() || route.size() < 2) return;
-    // Arc-length midpoint and the direction of the segment it lies on
-    // (the local tangent — for bowed or smoothed routes the start→end
-    // chord direction no longer describes the line near its middle).
-    double total = 0.0;
-    for (std::size_t i = 1; i < route.size(); ++i)
-        total += ckplots::math::hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y);
-    const double half = total / 2.0;
-    Point mid = route.back();
-    double dx = route.back().x - route.front().x;
-    double dy = route.back().y - route.front().y;
-    double acc = 0.0;
-    for (std::size_t i = 1; i < route.size(); ++i) {
-        const double sx = route[i].x - route[i - 1].x;
-        const double sy = route[i].y - route[i - 1].y;
-        const double seg = ckplots::math::hypot(sx, sy);
-        if (acc + seg >= half) {
-            const double t = seg > 1e-9 ? (half - acc) / seg : 0.0;
-            mid = {route[i - 1].x + sx * t, route[i - 1].y + sy * t};
-            if (seg > 1e-9) {
-                dx = sx;
-                dy = sy;
-            }
-            break;
-        }
-        acc += seg;
-    }
-    const double len = ckplots::math::hypot(dx, dy);
-    if (len < 1e-9) {
-        dx = 1.0;
-        dy = 0.0;
-    } else {
-        dx /= len;
-        dy /= len;
-    }
-    const double px = -dy, py = dx;  // unit perpendicular (left of travel)
-    // Offset the label clear of the line: beside vertical edges,
-    // above/below horizontal ones (so it never sits on the line). Put it
-    // on the side the route bows toward — parallel-pair bows and
-    // smoothed multi-rank routes displace the midpoint off the chord,
-    // and the outside of the bow is the side that clears both curves.
-    const Point chord_mid{(route.front().x + route.back().x) / 2.0,
-                          (route.front().y + route.back().y) / 2.0};
-    const double bow = (mid.x - chord_mid.x) * px + (mid.y - chord_mid.y) * py;
-    const double side = bow < -0.5 ? -1.0 : 1.0;
-    const double lw = text_width(text, font);
-    const double lh = font.size * 1.35;
-    const bool vertical = std::abs(dy) >= std::abs(dx);
-    const double dist = vertical ? lw / 2.0 + 6.0 : lh / 2.0 + 3.0;
-    entries_.push_back({{mid.x + px * side * dist, mid.y + py * side * dist},
-                        lw,
-                        lh,
-                        std::move(text),
-                        font,
-                        color});
+std::vector<Point> clip_route(std::vector<Point> route, Point a, double aw, double ah,
+                              Point b, double bw, double bh) {
+    return clip_route(std::move(route), box_outline(a, aw, ah),
+                      box_outline(b, bw, bh));
 }
 
-void LabelLayout::draw(Canvas& canvas, Color text_color, Color background) {
-    // Declutter: nudge overlapping labels apart along the axis of least
-    // overlap. Fixed iteration count and ordered passes keep it
-    // deterministic.
-    constexpr double kPad = 3.0;
-    for (int iter = 0; iter < 30; ++iter) {
-        bool moved = false;
-        for (std::size_t i = 0; i < entries_.size(); ++i)
-            for (std::size_t j = i + 1; j < entries_.size(); ++j) {
-                Entry& a = entries_[i];
-                Entry& b = entries_[j];
-                const double ox =
-                    (a.w + b.w) / 2.0 + kPad - std::abs(a.pos.x - b.pos.x);
-                const double oy =
-                    (a.h + b.h) / 2.0 + kPad - std::abs(a.pos.y - b.pos.y);
-                if (ox <= 0.0 || oy <= 0.0) continue;  // no overlap
-                if (oy <= ox) {  // separate vertically (smaller shift)
-                    const double s = oy / 2.0 + 0.25;
-                    if (a.pos.y <= b.pos.y) {
-                        a.pos.y -= s;
-                        b.pos.y += s;
-                    } else {
-                        a.pos.y += s;
-                        b.pos.y -= s;
-                    }
-                } else {  // separate horizontally
-                    const double s = ox / 2.0 + 0.25;
-                    if (a.pos.x <= b.pos.x) {
-                        a.pos.x -= s;
-                        b.pos.x += s;
-                    } else {
-                        a.pos.x += s;
-                        b.pos.x -= s;
-                    }
+namespace {
+
+/// Which part of the way from `p` to `q` (0 to 1) runs inside the box.
+bool stretch_inside(Point p, Point q, const RectF& box, double& t0, double& t1) {
+    t0 = 0.0;
+    t1 = 1.0;
+    const auto clip = [&](double from, double delta, double lo, double hi) {
+        if (delta == 0.0) return from > lo && from < hi;
+        double a = (lo - from) / delta, b = (hi - from) / delta;
+        if (a > b) std::swap(a, b);
+        t0 = std::max(t0, a);
+        t1 = std::min(t1, b);
+        return t0 < t1;
+    };
+    return clip(p.x, q.x - p.x, box.x, box.x + box.w) && clip(p.y, q.y - p.y, box.y, box.y + box.h);
+}
+
+} // namespace
+
+std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
+                                            const std::vector<RectF>& gaps, double pad) {
+    std::vector<std::vector<Point>> pieces{route};
+    for (const RectF& gap : gaps) {
+        if (gap.w <= 0.0 || gap.h <= 0.0) continue;
+        const RectF box{gap.x - pad, gap.y - pad, gap.w + 2.0 * pad, gap.h + 2.0 * pad};
+        std::vector<std::vector<Point>> left;
+        for (const std::vector<Point>& way : pieces) {
+            if (way.empty()) continue;
+            std::vector<Point> piece{way.front()};
+            const auto finish = [&] {
+                if (piece.size() > 1) left.push_back(piece);
+                piece.clear();
+            };
+            for (std::size_t i = 0; i + 1 < way.size(); ++i) {
+                const Point p = way[i], q = way[i + 1];
+                double t0 = 0.0, t1 = 1.0;
+                if (!stretch_inside(p, q, box, t0, t1)) {
+                    if (piece.empty()) piece.push_back(p);
+                    piece.push_back(q);
+                    continue;
                 }
-                moved = true;
+                const auto at = [&](double t) {
+                    return Point{p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t};
+                };
+                if (t0 > 0.0) {
+                    if (piece.empty()) piece.push_back(p);
+                    piece.push_back(at(t0));
+                }
+                finish();
+                if (t1 < 1.0) piece = {at(t1), q};
             }
-        if (!moved) break;
-    }
-    for (Entry& e : entries_) {
-        // Keep every label inside the canvas: declutter nudges and bowed
-        // routes near the border can otherwise push a label off the edge.
-        if (canvas.width > 0.0) {
-            const double half = e.w / 2.0 + 2.0;
-            e.pos.x = std::min(std::max(e.pos.x, half), canvas.width - half);
+            finish();
         }
-        if (canvas.height > 0.0) {
-            const double half = e.h / 2.0 + 2.0;
-            e.pos.y = std::min(std::max(e.pos.y, half), canvas.height - half);
-        }
-        canvas.masked_text(e.pos, std::move(e.text), e.font, e.color.value_or(text_color),
-                           HAlign::Center, VAlign::Middle, background);
+        pieces = std::move(left);
     }
+    return pieces;
+}
+
+RectF title_place(const RectF& band, double width, const std::vector<std::vector<Point>>& routes) {
+    constexpr double kGap = 6.0;  // between the title and a line beside it
+    // The stretches of the band the lines take, from left to right.
+    std::vector<std::pair<double, double>> taken;
+    for (const std::vector<Point>& route : routes)
+        for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+            double t0 = 0.0, t1 = 1.0;
+            const Point p = route[i], q = route[i + 1];
+            if (!stretch_inside(p, q, band, t0, t1)) continue;
+            const double a = p.x + (q.x - p.x) * t0, b = p.x + (q.x - p.x) * t1;
+            taken.push_back({std::min(a, b) - kGap, std::max(a, b) + kGap});
+        }
+    std::sort(taken.begin(), taken.end());
+    double x = band.x;
+    for (const auto& [lo, hi] : taken) {
+        if (x + width <= lo) break;
+        x = std::max(x, hi);
+    }
+    if (x + width > band.x + band.w) x = band.x;
+    return {x, band.y, width, band.h};
 }
 
 void Canvas::line(Point a, Point b, ShapeStyle style) {
@@ -262,6 +270,17 @@ void Canvas::line(Point a, Point b, ShapeStyle style) {
 
 void Canvas::polyline(std::vector<Point> points, ShapeStyle style) {
     items_.emplace_back(std::in_place_type<cplot::PolylineItem>, cplot::PolylineItem{std::move(points), std::move(style)});
+}
+
+void Canvas::polyline_around(const std::vector<Point>& points, const std::vector<RectF>& gaps,
+                             const ShapeStyle& style) {
+    for (std::vector<Point>& piece : split_route(points, gaps)) polyline(std::move(piece), style);
+}
+
+void Canvas::text_in(const RectF& rect, std::string str, const Font& font, Color color) {
+    if (str.empty()) return;
+    text({rect.x + rect.w / 2.0, rect.y + rect.h / 2.0}, std::move(str), font, color, HAlign::Center,
+         VAlign::Middle);
 }
 
 void Canvas::polygon(std::vector<Point> points, ShapeStyle style) {

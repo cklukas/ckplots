@@ -2,27 +2,41 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Internal: a deterministic layered ("Sugiyama") graph layout — the
-// engine mermaid draws flowcharts with (dagre). Nodes are assigned to
-// ranks (longest-path), ordered within ranks to reduce edge crossings
-// (barycenter sweeps), then given coordinates; long edges route through
-// virtual nodes. Shared by flowchart, class, ER, state, requirement,
-// C4 and mindmap.
+// Internal: a deterministic layered ("Sugiyama") graph layout, the kind of
+// layout Mermaid draws flowcharts with (dagre, ELK). Nodes are assigned to
+// ranks, ordered within them so that few edges cross, and given coordinates.
+// Shared by flowchart, class, ER, state, requirement, C4 and mindmap.
 //
-// Clusters (mermaid's `subgraph`) are a layout constraint, not a frame
-// painted afterwards: members stay contiguous in every rank's ordering,
-// the coordinate pass reserves the frame's margin between a member and
-// its neighbours, and the result carries the frame rectangle the layout
-// actually made room for. An edge may name a cluster instead of a node;
-// it is then ranked and ordered against the cluster's whole membership
-// and its route stops on the cluster frame.
+// What a builder gets is a drawing in which nothing covers anything else,
+// because everything that takes room takes part in the layout:
+//
+//   * Edge labels. An edge states the measured size of its label and of the
+//     two small labels beside its ends (a cardinality, a role); the result
+//     says where each stands. No label lies on a node, on another label or on
+//     an arrowhead, and no other edge runs through it. Do not move labels
+//     afterwards; state their size.
+//   * Self-loops. An edge from a node to itself is routed beside the node, its
+//     label beside the loop, with the room for both kept free.
+//   * Clusters (Mermaid's `subgraph`) are a constraint of the layout, not a
+//     frame painted afterwards: members stay together in every rank, the frame
+//     has its margin reserved, and the result carries the rectangle the layout
+//     made room for. An edge may name a cluster instead of a node; it is then
+//     ranked against the cluster's whole membership and ends on its frame.
+//   * A cluster may have a reading direction of its own (DagCluster::dir). It
+//     is honoured, at any depth of nesting, unless something inside the
+//     cluster is joined to something outside it: then the cluster follows the
+//     direction around it. This is Mermaid's documented rule.
 //
 // Determinism is a hard requirement: every tie-break is by input index,
-// iteration counts are fixed, and no map is iterated in hash order — so
-// the same graph always lays out to the same coordinates.
+// iteration counts are fixed, no map is iterated in hash order, and nothing is
+// computed with operations whose rounding is left to the platform — so the
+// same graph always lays out to the same coordinates.
+//
+// The layout of one direction is in dag_level.hpp.
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include <cplot/scene.hpp>
@@ -58,6 +72,7 @@ struct DagCluster {
     DagInsets margin;     ///< frame space reserved around the members
     double min_width = 0.0;   ///< smallest frame the caller can draw…
     double min_height = 0.0;  ///< …e.g. one that fits a title band
+    std::optional<FlowDir> dir{};  ///< its own direction (see above); none = that around it
 };
 
 /// One end of an edge. Implicitly a node index, so plain graphs read as
@@ -78,9 +93,28 @@ struct DagEnd {
     }
 };
 
+/// How the corners of an edge are drawn. The layout decides where an edge
+/// runs; this only changes the line, and with every one of them it stays
+/// clear of nodes and labels.
+enum class DagCurve {
+    Smooth,      ///< rounded
+    Linear,      ///< straight from corner to corner
+    Step,        ///< at right angles, turning in the middle between two ranks
+    StepBefore,  ///< at right angles, vertical first (as d3 has it)
+    StepAfter,   ///< at right angles, horizontal first
+};
+
 struct DagEdge {
-    DagEnd from;
-    DagEnd to;
+    DagEnd from{};
+    DagEnd to{};
+    /// The measured label, on the line at its middle. No size = no label.
+    DagNodeSize label{};
+    /// Small labels beside the line, next to its two ends.
+    DagNodeSize from_label{};
+    DagNodeSize to_label{};
+    /// How many ranks the edge spans at least (Mermaid's extra dashes).
+    int min_length = 1;
+    DagCurve curve = DagCurve::Smooth;
 };
 
 /// The graph to lay out. `node_cluster` is parallel to `nodes` and names
@@ -97,11 +131,20 @@ struct DagParams {
     FlowDir dir = FlowDir::Down;
     double node_sep = 36.0;  ///< gap between nodes within a rank
     double rank_sep = 54.0;  ///< gap between ranks
+    double edge_sep = 20.0;  ///< gap between edges side by side
+    /// Gap between a label on an edge and the node the edge comes from: room
+    /// for the marker at its end and a piece of line.
+    double label_sep = 24.0;
 };
 
 struct DagResult {
     std::vector<Point> centers;              ///< one per input node
     std::vector<std::vector<Point>> routes;  ///< one polyline per input edge
+    /// Where the labels of each edge stand; a zero rectangle where the edge
+    /// states no size or is not routed.
+    std::vector<RectF> label_rects;
+    std::vector<RectF> from_label_rects;
+    std::vector<RectF> to_label_rects;
     /// One frame per cluster, in the same coordinates as `centers`. A
     /// cluster with no members gets a zero rectangle and is not drawn.
     std::vector<RectF> cluster_rects;
@@ -109,16 +152,15 @@ struct DagResult {
     double height = 0.0;
 };
 
-/// Lay out `graph`. Returns node centres, an edge spine per edge, the
-/// cluster frames, and the overall size.
+/// Lay out `graph`. Everything in the result lies between (0, 0) and
+/// (width, height), loops and labels included.
 ///
-/// An edge spine runs from the source centre through its routing points
-/// to the target centre; the caller clips those ends to the node
-/// outlines it drew. An end that names a cluster is already clipped —
-/// the spine stops exactly on that cluster's frame — so the caller must
-/// not clip it again. Degenerate edges (both ends the same node or the
-/// same cluster, or an end naming a cluster with no members) get an
-/// empty route and are the caller's to draw or drop.
+/// A route begins and ends INSIDE the nodes it joins, straight behind the
+/// place where it should meet them; the caller cuts it at the outlines it
+/// drew (clip_route in canvas.hpp). An end that names a cluster is already
+/// cut: it lies exactly on that cluster's frame. A route is empty when there
+/// is nothing to draw it between: an end names a cluster without members, or
+/// one end is a cluster and the other is inside it.
 DagResult layout_dag(const DagGraph& graph, const DagParams& params);
 
 } // namespace cdiagram::detail

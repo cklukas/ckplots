@@ -13,6 +13,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "scene_overlap.hpp"
 #include "scene_probe.hpp"
 
 namespace {
@@ -171,6 +172,17 @@ TEST_CASE("gitGraph: no line of a branch or a merge runs through an id") {
     }
 }
 
+TEST_CASE("gitGraph: nothing lies on anything else, in every direction") {
+    const std::string body =
+        "\n  commit id: \"root\" tag: \"v1.0\"\n  branch side\n  commit id: \"left\"\n"
+        "  branch deep\n  commit id: \"far\" type: REVERSE\n  checkout side\n"
+        "  merge deep id: \"back\" tag: \"v1.1\"\n  checkout main\n  cherry-pick id: \"left\"\n"
+        "  merge side id: \"home\" tag: \"v2.0\" tag: \"stable\"\n";
+    for (const char* head : {"gitGraph", "gitGraph TB:", "gitGraph BT:",
+                             "%%{init: {'gitGraph': {'parallelCommits': true}}}%%\ngitGraph"})
+        CHECK_NO_OVERLAPS(head + body);
+}
+
 TEST_CASE("gitGraph: branch names read well on their colour") {
     std::string source = "gitGraph\n  commit\n";
     for (int i = 0; i < 9; ++i) source += "  branch b" + std::to_string(i) + "\n  commit\n";
@@ -264,7 +276,7 @@ TEST_CASE("zenuml: what cannot be read is told with its line") {
 // -- requirementDiagram --------------------------------------------------------------
 
 TEST_CASE("requirement: every kind, every field and both directions of a relation") {
-    const Drawing picture = drawn(
+    const std::string source =
         "requirementDiagram\n"
         "  requirement \"Top level\" {\n    id: R1\n    text: \"It shall **hold** &amp; last.\"\n"
         "    risk: High\n    verifymethod: Test\n  }\n"
@@ -274,8 +286,10 @@ TEST_CASE("requirement: every kind, every field and both directions of a relatio
         "  element bench {\n    type: simulation\n    docRef: docs/bench\n  }\n"
         "  \"Top level\" - contains -> f1\n  f1 <- satisfies - bench\n  i1 - derives -> p1\n"
         "  h1 - refines -> d1\n  p1 - traces -> \"Top level\"\n  d1 - copies -> i1\n"
-        "  bench - verifies -> h1\n");
+        "  bench - verifies -> h1\n";
+    const Drawing picture = drawn(source);
     CHECK_EQ(picture.report(), "");
+    CHECK_NO_OVERLAPS(source);
     for (const char* text : {"\xC2\xABRequirement\xC2\xBB", "\xC2\xAB" "Functional Requirement\xC2\xBB",
                              "\xC2\xABInterface Requirement\xC2\xBB",
                              "\xC2\xABPerformance Requirement\xC2\xBB",
@@ -284,7 +298,8 @@ TEST_CASE("requirement: every kind, every field and both directions of a relatio
                              "Verification: Test", "Type: simulation", "Doc Ref: docs/bench",
                              "ID: 1.1", "\xC2\xAB" "contains\xC2\xBB", "\xC2\xAB" "satisfies\xC2\xBB"})
         CHECK(picture.shows(text));
-    CHECK_EQ(picture.regions.size(), 7u);
+    // Seven boxes, and a line for each of the seven relations.
+    CHECK_EQ(picture.regions.size(), 14u);
     // `f1 <- satisfies - bench` runs from the bench to f1.
     CHECK(at(picture, "bench").y < at(picture, "f1").y);
 }
@@ -306,6 +321,10 @@ TEST_CASE("requirement: direction and styles") {
     CHECK(middle_x(at(right, "a")) < middle_x(at(right, "b")));
     const Drawing up = drawn("requirementDiagram\ndirection BT\n" + body);
     CHECK(at(up, "a").y > at(up, "b").y);
+    for (const char* way : {"TB", "BT", "LR", "RL"})
+        CHECK_NO_OVERLAPS("requirementDiagram\ndirection " + std::string(way) + "\n" + body +
+                          "a - contains -> c\na - contains -> d\nd - satisfies -> b\n"
+                          "b - refines -> b\n");
 }
 
 TEST_CASE("requirement: unknown fields, values and names are told") {

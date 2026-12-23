@@ -45,22 +45,17 @@ double text_width(std::string_view text, const Font& font);
 Color palette_color(const cplot::Theme& theme, std::size_t index);
 
 /// The point where the ray from a box's `center` toward `toward` leaves
-/// the box (width `w`, height `h`). Used to land edges on node borders.
+/// the box (width `w`, height `h`).
 Point box_border(Point center, double w, double h, Point toward);
 
-/// Border point for a rhombus (decision diamond) inscribed in the w×h
-/// box — where the ray from `center` toward `toward` crosses the rhombus
-/// edge |x|/hw + |y|/hh = 1. Edges land on the slanted face, not the
-/// bounding box (which would leave a visible gap).
-Point diamond_border(Point center, double w, double h, Point toward);
-
-/// Border point for a circle of `radius` about `center` toward `toward`.
-Point circle_border(Point center, double radius, Point toward);
-
-/// Border point for a horizontal stadium/pill (width `w` ≥ height `h`,
-/// semicircular caps of radius h/2). Falls back to box_border when the
-/// shape is not a horizontal pill.
-Point stadium_border(Point center, double w, double h, Point toward);
+/// Outlines of the common node shapes as closed polygons, for clip_route:
+/// a box, the rhombus inscribed in it, a circle, and a pill with round ends
+/// (its longer side decides which ends those are). Curves are polygons fine
+/// enough that a line cut at one still meets the drawn curve.
+std::vector<Point> box_outline(Point center, double w, double h);
+std::vector<Point> diamond_outline(Point center, double w, double h);
+std::vector<Point> circle_outline(Point center, double radius);
+std::vector<Point> pill_outline(Point center, double w, double h);
 
 /// Shorten `route` from its end by arc-length `dist`, trimming whole
 /// segments as needed. Used to stop a stroked edge at an arrowhead's base
@@ -72,42 +67,32 @@ std::vector<Point> retract_end(std::vector<Point> route, double dist);
 /// label sits).
 Point polyline_midpoint(const std::vector<Point>& points);
 
-/// Clip a (already-positioned) edge route so its first point lands on
-/// box A's border and its last on box B's border. Route points inside the
-/// end boxes are dropped first, so the trailing segment always approaches
-/// from outside — an arrowhead aimed along it points at the border rather
-/// than being buried under the node, and the route's bounding box spans
-/// only the visible curve. Routes with fewer than two points are returned
-/// unchanged.
+/// Cut an edge route from the layout at the outlines of the two nodes it
+/// joins, each a closed polygon in the route's coordinates (its last point
+/// need not repeat the first). A route begins inside its first node and ends
+/// inside its last, wherever in them the layout wants it to meet them; what
+/// remains is the part in between, so a marker aimed along its last segment
+/// points at the outline from outside. Works for a route that leaves a node
+/// and returns to it. An end that already lies outside is left as it is,
+/// which is how an end on a cluster's frame passes: give it no outline.
+std::vector<Point> clip_route(std::vector<Point> route, const std::vector<Point>& from_outline,
+                              const std::vector<Point>& to_outline);
+
+/// The same for two nodes that are plain boxes, given by centre and size.
 std::vector<Point> clip_route(std::vector<Point> route, Point a, double aw, double ah,
                               Point b, double bw, double bh);
 
-/// Collects edge labels and, once all are added, resolves overlaps —
-/// shifting colliding labels apart in opposite directions — before
-/// drawing them, so crowded diagrams stay readable. Each label is placed
-/// beside its edge (perpendicular offset), which also puts a
-/// bidirectional pair's two labels on opposite sides.
-class LabelLayout {
-public:
-    /// Queue a label beside `route`. No-op for empty text. `color`
-    /// overrides the draw() text colour for this one label (a linkStyle
-    /// `color:` directive).
-    void add(const std::vector<Point>& route, std::string text, const Font& font,
-             std::optional<Color> color = std::nullopt);
-    /// Resolve overlaps, then draw every queued label.
-    void draw(class Canvas& canvas, Color text_color, Color background);
+/// The pieces of `route` that lie outside all of `gaps` (each grown by
+/// `pad`), in order. An edge is drawn with these around its label: the line
+/// stops at the text instead of running through it, on any background.
+std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
+                                            const std::vector<RectF>& gaps, double pad = 3.0);
 
-private:
-    struct Entry {
-        Point pos;
-        double w = 0.0;
-        double h = 0.0;
-        std::string text;
-        Font font;
-        std::optional<Color> color;
-    };
-    std::vector<Entry> entries_;
-};
+/// Where the title of a frame stands in `band`, the strip along the top of
+/// the frame that is kept for it: at the left, or, where one of the `routes`
+/// passes there, further right beside it. When every place is taken it is the
+/// left one, and the caller interrupts the lines there (split_route).
+RectF title_place(const RectF& band, double width, const std::vector<std::vector<Point>>& routes);
 
 class Canvas {
 public:
@@ -119,6 +104,12 @@ public:
 
     void line(Point a, Point b, ShapeStyle style);
     void polyline(std::vector<Point> points, ShapeStyle style);
+    /// The polyline without the parts that lie under `gaps` (split_route).
+    void polyline_around(const std::vector<Point>& points, const std::vector<RectF>& gaps,
+                         const ShapeStyle& style);
+    /// A line of text in the middle of `rect`, which the layout measured for
+    /// it. Nothing for empty text.
+    void text_in(const RectF& rect, std::string text, const Font& font, Color color);
     void polygon(std::vector<Point> points, ShapeStyle style);
     void rect(RectF box, ShapeStyle style);
     /// A rounded rectangle: straight edges joined by four cubic-Bézier

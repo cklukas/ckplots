@@ -1,0 +1,185 @@
+// ckplots tests — nothing covers anything in the drawings of the graph types
+// SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
+// SPDX-License-Identifier: MIT
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include <cworks/microtest.hpp>
+
+#include "scene_overlap.hpp"
+
+using cdiagram::DrawnRegion;
+using cdiagram_test::overlap_problems;
+using cplot::RectF;
+using cplot::Scene;
+
+namespace {
+
+/// Does the checker report `what` for these items?
+bool reports(const Scene& scene, const std::vector<DrawnRegion>& regions, std::string_view what) {
+    const std::vector<std::string> problems = overlap_problems(scene, regions);
+    return std::any_of(problems.begin(), problems.end(), [&](const std::string& p) {
+        return p.find(what) != std::string::npos;
+    });
+}
+
+Scene canvas(std::vector<cplot::SceneItem> items) {
+    Scene scene;
+    scene.width = 200.0;
+    scene.height = 200.0;
+    for (cplot::SceneItem& item : items) scene.root.children.push_back(std::move(item));
+    return scene;
+}
+
+cplot::TextItem text_at(double x, double y) {
+    cplot::TextItem text;
+    text.text = "a label";
+    text.pos = {x, y};
+    text.halign = cplot::HAlign::Center;
+    text.valign = cplot::VAlign::Middle;
+    text.font.size = 12.0;
+    return text;
+}
+
+cplot::PolylineItem stroke(std::vector<cplot::Point> points) {
+    cplot::PolylineItem line;
+    line.points = std::move(points);
+    line.style.stroke = cplot::colors::black;
+    return line;
+}
+
+cplot::PolygonItem head_at(double x, double y) {
+    cplot::PolygonItem head;
+    head.points = {{x - 4, y - 8}, {x + 4, y - 8}, {x, y}};
+    head.style.fill = cplot::colors::black;
+    return head;
+}
+
+} // namespace
+
+TEST_CASE("the overlap checker finds what it is for") {
+    const DrawnRegion a{"a", 0, RectF{20, 20, 60, 30}, {}};
+    const DrawnRegion b{"b", 0, RectF{60, 40, 60, 30}, {}};
+    const DrawnRegion far{"far", 0, RectF{120, 150, 60, 30}, {}};
+    CHECK(overlap_problems(canvas({}), {a, far}).empty());
+    CHECK(reports(canvas({}), {a, b}, "node 'a' [20 20 60x30] lies on node 'b'"));
+    CHECK(reports(canvas({}), {DrawnRegion{"x", 0, RectF{180, 20, 60, 30}, {}}}, "sticks out"));
+
+    CHECK(overlap_problems(canvas({text_at(50, 35)}), {a}).empty());
+    CHECK(reports(canvas({text_at(80, 35)}), {a}, "lies on the edge of node 'a'"));
+    CHECK(reports(canvas({text_at(100, 100), text_at(110, 104)}), {}, "lies on text"));
+    CHECK(reports(canvas({text_at(5, 100)}), {}, "sticks out"));
+    CHECK(reports(canvas({text_at(100, 100), head_at(100, 104)}), {}, "arrowhead"));
+    CHECK(reports(canvas({head_at(50, 39)}), {a}, "hidden under node 'a'"));
+    CHECK(overlap_problems(canvas({head_at(50, 20)}), {a}).empty());
+
+    // A line under a text, one that stops beside it, one under a backdrop.
+    const cplot::PolylineItem through = stroke({{100, 60}, {100, 140}});
+    CHECK(reports(canvas({through, text_at(100, 100)}), {}, "a line runs through text"));
+    CHECK(overlap_problems(canvas({stroke({{100, 60}, {100, 90}}), stroke({{100, 110}, {100, 140}}),
+                                   text_at(100, 100)}),
+                           {})
+              .empty());
+    cplot::RectItem backdrop;
+    backdrop.rect = {70, 88, 60, 24};
+    backdrop.style.fill = cplot::colors::white;
+    CHECK(overlap_problems(canvas({through, backdrop, text_at(100, 100)}), {}).empty());
+    CHECK(reports(canvas({backdrop, through, text_at(100, 100)}), {}, "a line runs through text"));
+
+    DrawnRegion path{"#0", 1, RectF{40, 40, 20, 120}, {}};
+    path.path = {{50, 5}, {50, 160}};
+    CHECK(reports(canvas({}), {a, path}, "connection #0 runs through node 'a'"));
+    path.path = {{50, 50}, {50, 160}};
+    CHECK(overlap_problems(canvas({}), {a, path}).empty());
+
+    const DrawnRegion frame{"f", 2, RectF{10, 10, 100, 100}, {}};
+    CHECK(overlap_problems(canvas({}), {frame, a}).empty());
+    CHECK(reports(canvas({}), {frame, DrawnRegion{"c", 0, RectF{90, 40, 60, 30}, {}}}, "crosses frame"));
+    CHECK(reports(canvas({}), {frame, DrawnRegion{"g", 2, RectF{90, 40, 60, 100}, {}}}, "crosses frame"));
+}
+
+TEST_CASE("no label of a graph covers anything, in all four directions") {
+    for (const char* dir : {"TD", "BT", "LR", "RL"}) {
+        const std::string head = std::string("flowchart ") + dir + "\n";
+        CHECK_NO_OVERLAPS(head +
+                          "  Client -->|sends the request| Server\n"
+                          "  Server -->|answers with a document| Client\n"
+                          "  Server -->|looks the user up| Database[(Database)]\n"
+                          "  Database -->|returns rows| Server\n");
+        CHECK_NO_OVERLAPS(head +
+                          "  A{Decision} -->|yes, please do| B[Accept]\n"
+                          "  A -->|no, thank you| C[Reject]\n"
+                          "  A -->|maybe later| D[Postpone]\n"
+                          "  A -->|one label far longer than the node it leads to| E[X]\n");
+        CHECK_NO_OVERLAPS(head +
+                          "  A -->|first| B\n  A -->|second| B\n  A -->|third| B\n  B -->|back| A\n"
+                          "  A -->|again and again| A\n  B -->|once more| B\n  B --> C\n");
+        CHECK_NO_OVERLAPS(head +
+                          "  subgraph outer [The outer group with a long title]\n"
+                          "    A -->|inside| B\n"
+                          "    subgraph inner [Inner group]\n      C -->|deeper| D\n    end\n"
+                          "    B -->|into the inner one| C\n"
+                          "  end\n"
+                          "  X -->|to the group| outer\n  outer -->|and out| Y\n  X -->|past it| Y\n"
+                          "  D -->|out of both| Z\n");
+    }
+}
+
+TEST_CASE("no label covers anything in the other graph types") {
+    CHECK_NO_OVERLAPS("classDiagram\n"
+                      "  Animal <|-- Duck : is a kind of\n  Animal <|-- Fish\n  Animal --> Animal : parent of\n"
+                      "  Duck *-- Beak : has one\n  Duck ..> Water : swims in\n  Fish ..> Water : lives in\n");
+    CHECK_NO_OVERLAPS("erDiagram\n"
+                      "  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE_ITEM : contains\n"
+                      "  CUSTOMER }|..|{ ADDRESS : \"is reached at\"\n  EMPLOYEE |o--o{ EMPLOYEE : manages\n"
+                      "  CUSTOMER ||--o{ ADDRESS : \"pays from\"\n");
+    CHECK_NO_OVERLAPS("stateDiagram-v2\n"
+                      "  [*] --> Idle\n  Idle --> Running : start button pressed\n"
+                      "  Running --> Idle : stopped by hand\n  Running --> Running : tick\n"
+                      "  Running --> Failed : an error occurred\n  Failed --> Idle : reset\n  Idle --> [*]\n");
+    CHECK_NO_OVERLAPS("requirementDiagram\n"
+                      "  requirement speed {\n    id: 1\n    text: it is fast\n  }\n"
+                      "  requirement size {\n    id: 2\n    text: it is small\n  }\n"
+                      "  element engine {\n    type: simulation\n  }\n"
+                      "  engine - satisfies -> speed\n  engine - verifies -> size\n  speed - derives -> size\n");
+    CHECK_NO_OVERLAPS("C4Context\n"
+                      "  Person(user, \"A user\", \"Somebody at a desk\")\n"
+                      "  System(core, \"The core\", \"Does the work\")\n"
+                      "  System_Ext(mail, \"Mail\", \"Sends messages\")\n"
+                      "  Rel(user, core, \"Asks for something\", \"HTTPS\")\n"
+                      "  Rel(core, mail, \"Sends a message with\", \"SMTP\")\n"
+                      "  Rel(mail, user, \"Delivers it to\")\n");
+    CHECK_NO_OVERLAPS("mindmap\n  root((The middle))\n    One\n      One and a half\n    Two [Squared]\n"
+                      "    Three\n      ((Round))\n      (Rounded)\n");
+}
+
+TEST_CASE("a frame's title gives way to the lines that enter there") {
+    // Both lines come from the left, where the title would stand.
+    const std::string source = "flowchart TD\n"
+                               "  A --> B\n  A --> C\n"
+                               "  subgraph group [Title]\n    B\n    C\n    D[A wide node beside the others]\n  end\n";
+    CHECK_NO_OVERLAPS(source);
+    // Where the title fills its frame, the line stops at it instead.
+    CHECK_NO_OVERLAPS("flowchart TD\n  A --> B\n  subgraph group [A title much wider than the node]\n    B\n  end\n");
+}
+
+TEST_CASE("nodes placed by hand take their edges and labels along") {
+    const std::string source = "---\nplacement:\n  version: 1\n  objects:\n    A: {pin: {x: 40, y: 40}}\n"
+                               "    C: {pin: {x: 420, y: 300}}\n---\n"
+                               "flowchart TD\n  A -->|to the middle| B\n  B -->|onwards| C\n"
+                               "  C -->|round and round| C\n  B -->|and back| A\n";
+    std::vector<DrawnRegion> regions;
+    cdiagram::RenderOptions options;
+    options.regions = &regions;
+    (void)cdiagram::render(source, options);
+    const auto middle = [&](std::string_view key) {
+        for (const DrawnRegion& r : regions)
+            if (r.role == 0 && r.key == key)
+                return cplot::Point{r.bounds.x + r.bounds.w / 2.0, r.bounds.y + r.bounds.h / 2.0};
+        return cplot::Point{};
+    };
+    CHECK_APPROX_EPS(middle("C").x - middle("A").x, 380.0, 1e-9);
+    CHECK_APPROX_EPS(middle("C").y - middle("A").y, 260.0, 1e-9);
+    CHECK_NO_OVERLAPS(source);
+}

@@ -317,9 +317,13 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
         sizes.push_back(box.size);
         boxes.push_back(std::move(box));
     }
+    const auto relation_label = [](const Relation& r) { return "\xC2\xAB" + r.type + "\xC2\xBB"; };
     std::vector<DagEdge> edges;
-    for (const Relation& r : model.relations)
-        edges.push_back({static_cast<int>(r.from), static_cast<int>(r.to)});
+    for (const Relation& r : model.relations) {
+        DagEdge edge{static_cast<int>(r.from), static_cast<int>(r.to)};
+        edge.label = {text_width(relation_label(r), small), small.size * 1.35};
+        edges.push_back(edge);
+    }
 
     DagParams params;
     params.dir = model.direction;
@@ -331,16 +335,33 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
     canvas.width = layout.width + 2.0 * margin;
     canvas.height = layout.height + 2.0 * margin;
     const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    const auto shift_rect = [&](RectF r) { return RectF{r.x + margin, r.y + margin, r.w, r.h}; };
     const Color line_color = sty.entity_stroke;
-    LabelLayout labels;
 
     for (std::size_t k = 0; k < model.relations.size(); ++k) {
         const Relation& r = model.relations[k];
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
-        route = clip_route(route, shift(layout.centers[r.from]), sizes[r.from].w, sizes[r.from].h,
-                           shift(layout.centers[r.to]), sizes[r.to].w, sizes[r.to].h);
+        route = clip_route(std::move(route), shift(layout.centers[r.from]), sizes[r.from].w,
+                           sizes[r.from].h, shift(layout.centers[r.to]), sizes[r.to].w,
+                           sizes[r.to].h);
+        const RectF label_rect = shift_rect(layout.label_rects[k]);
+        if (options.regions != nullptr) {
+            double x0 = route.front().x, x1 = x0, y0 = route.front().y, y1 = y0;
+            for (const Point& p : route) {
+                x0 = std::min(x0, p.x);
+                x1 = std::max(x1, p.x);
+                y0 = std::min(y0, p.y);
+                y1 = std::max(y1, p.y);
+            }
+            constexpr double kGrip = 5.0; // a thin line is hard to point at
+            DrawnRegion region{"#" + std::to_string(k), 1 /* HitRole::Edge */,
+                               RectF{x0 - kGrip, y0 - kGrip, x1 - x0 + 2.0 * kGrip,
+                                     y1 - y0 + 2.0 * kGrip}};
+            region.path = route;
+            options.regions->push_back(std::move(region));
+        }
         ShapeStyle line;
         line.stroke = line_color;
         line.stroke_width = 1.3;
@@ -352,7 +373,7 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
             constexpr double kRadius = 6.0;
             std::vector<Point> reversed(route.rbegin(), route.rend());
             const Point at = retract_end(reversed, kRadius).back();
-            canvas.polyline(retract_end(route, 8.0), line);
+            canvas.polyline_around(retract_end(route, 8.0), {label_rect}, line);
             ShapeStyle circle = line;
             circle.fill = sty.label_mask;
             canvas.circle(at, kRadius, circle);
@@ -360,13 +381,11 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
             canvas.line({at.x, at.y - kRadius}, {at.x, at.y + kRadius}, line);
         } else {
             line.dash = cplot::DashPattern{{5.0, 3.0}};
-            canvas.polyline(retract_end(route, 8.0), line);
+            canvas.polyline_around(retract_end(route, 8.0), {label_rect}, line);
         }
         canvas.arrow_head(tip, before, 9.0, 8.0, line_color);
-        labels.add(route, "\xC2\xAB" + r.type + "\xC2\xBB", small);
+        canvas.text_in(label_rect, relation_label(r), small, sty.muted);
     }
-    // Before the boxes: the ground of a label must not wipe out a frame.
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
         const Node& node = model.nodes[i];

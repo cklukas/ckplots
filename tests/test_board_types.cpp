@@ -16,6 +16,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "scene_overlap.hpp"
 #include "scene_probe.hpp"
 
 namespace {
@@ -283,4 +284,29 @@ TEST_CASE("mindmap: no two nodes meet, however uneven the tree") {
         for (std::size_t j = i + 1; j < picture.regions.size(); ++j)
             CHECK(!Drawing::overlap(picture.regions[i].bounds, picture.regions[j].bounds));
     CHECK_EQ(picture.words_outside(), "");
+}
+
+// -- all of them -------------------------------------------------------------------
+
+TEST_CASE("timeline, journey, kanban and mindmap: nothing lies on anything else") {
+    const std::string periods =
+        "\n  title Ships\n  section Muscle and wind\n  before 1800 : Oars : Sails\n"
+        "              : Long voyages depend on the season and on the weather\n"
+        "  1807 : Paddle steamers\n  section Engines\n  1838 : Screws : Turbines\n";
+    CHECK_NO_OVERLAPS("timeline" + periods);
+    CHECK_NO_OVERLAPS("timeline TD" + periods);
+    CHECK_NO_OVERLAPS(
+        "journey\n  title A day out\n  section Going there\n"
+        "    Pack the bags the evening before: 2: Ann, Bo\n    Drive: 5: Bo\n"
+        "    Find a place to park: 1: Bo, Cleo, Dan and the dog\n  section There\n"
+        "    Swim: 5\n");
+    CHECK_NO_OVERLAPS(
+        "kanban\n  todo[To do]\n    a[Write the documentation for the new parser]\n"
+        "    b[Fix it]@{ ticket: AB-12, assigned: Ann, priority: High }\n"
+        "  done[Done, and seen by somebody other than the author]\n"
+        "    c[Ship]@{ ticket: PROJECT-2041, assigned: Somebody with a long name }\n");
+    CHECK_NO_OVERLAPS(
+        "mindmap\n  root((A garden))\n    Soil\n      )Test it first(\n      Compost\n"
+        "        Kitchen scraps\n        Leaves\n    [Water]\n      {{Drip hose}}\n"
+        "    ))Slugs!((\n    \"`**Plan** the beds so that _tall_ plants do not shade the small`\"\n");
 }
