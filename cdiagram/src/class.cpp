@@ -83,7 +83,8 @@ public:
             frame.key = space.path;
             frame.parent = space.parent;
             frame.style = model_.space_styles.resolve(space.path, false);
-            frame.title = make_label(space.label, site(space.line), {styled_font(frame.style, font_)});
+            frame.title =
+                make_label(space.label.value_or(space.name), site(space.line), {styled_font(frame.style, font_)});
             frame.line = space.line;
             graph.frames.push_back(std::move(frame));
         }

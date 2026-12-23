@@ -113,6 +113,10 @@ disappears silently: `check` reports each with its line.
 
 `A --oB` is a line to a class `oB`; write `A --o B` for an aggregation.
 
+A class declared in two namespaces stays in the first. Of two labels or two
+links of a class the last one counts, of two type parameters the first. Each is
+reported with its line.
+
 ## Entity-relationship diagram
 
 | Syntax | Support |
@@ -125,13 +129,17 @@ disappears silently: `check` reports each with its line.
 | `one or zero`, `zero or one`, `one or more`, `one or many`, `many(1)`, `1+`, `zero or more`, `zero or many`, `many(0)`, `0+`, `only one`, `1`, `one`, `many` | The same in words. |
 | `--`, `to` | An identifying relation, a solid line. |
 | `..`, `.-`, `-.`, `optionally to` | A non-identifying one, a dashed line. |
-| `A \|\|--\|\| B`, `A \|\|--\|\| B : label`, `: "label"` | The label is optional here; Mermaid asks for one. |
+| `A \|\|--\|\| B`, `A \|\|--\|\| B : label`, `: "label"` | The label is optional here; Mermaid asks for one, which `check` notes. |
 | `A \|\|--o{ A : label` | A loop at the side of the entity. |
 | `subgraph id [title] … end`, nested, with its own `direction`; relations to and from it | Yes. |
 | `direction TB\|BT\|LR\|RL` | Yes. |
 | `style`, `classDef`, `class`, `:::name`, `classDef default` | Yes; `fill` colours the title's band of an entity with attributes, and the whole box of one without. |
 | `click NAME "https://…"` | See [Links](#links). |
 | `config.er` | `diagramPadding entityPadding fontSize layoutDirection minEntityHeight minEntityWidth nodeSpacing rankSpacing` |
+
+An entity declared in two subgraphs stays in the first, and the first of two
+aliases is the one shown; of two links the last one counts. Each is reported
+with its line.
 
 ## Sequence diagram
 

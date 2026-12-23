@@ -297,6 +297,10 @@ private:
         if (cursor.take(":")) {
             relation.label = cworks::trim(std::string(cursor.rest()));
             cursor.advance(cursor.rest().size());
+        } else {
+            diagnose(options_, cworks::Diagnostic::Severity::Note,
+                     at_line(document_.type_name(), line_,
+                             "Mermaid wants a label behind a relation, ': \"\"' for none (drawn without one)"));
         }
         model_.relations.push_back(std::move(relation));
         // Which of the names are subgraphs is known at the end (bind_ends).
@@ -326,7 +330,11 @@ private:
             return false;
         }
         const std::size_t index = entity_of(*mention);
-        model_.entities[index].line = line_;
+        Entity& one = model_.entities[index];
+        one.line = line_;
+        if (group() >= 0 && one.group != group())
+            warn(line_, "entity '" + excerpt(one.name) + "' already stands in the subgraph '" +
+                            excerpt(model_.groups[static_cast<std::size_t>(one.group)].id) + "' and stays there");
         declared_.insert(mention->name);
         if (block) {
             block_ = index;
@@ -436,8 +444,10 @@ private:
         cursor.advance(cursor.rest().size());
         const std::optional<FlowDir> dir = parse_direction(word);
         if (!dir) warn(line_, "'" + excerpt(word) + "' is no direction: TB, BT, LR or RL (ignored)");
-        else if (group() >= 0) model_.groups[static_cast<std::size_t>(group())].dir = dir;
-        else model_.dir = dir;
+        else {
+            once_[group()](options_, document_.type_name(), line_, "direction");
+            (group() >= 0 ? model_.groups[static_cast<std::size_t>(group())].dir : model_.dir) = dir;
+        }
         return true;
     }
 
@@ -594,8 +604,8 @@ private:
         StyleSheet& sheet = is_entity ? model_.styles : model_.group_styles;
         if (reference.props) sheet.style(reference.name, *reference.props);
         if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
-        if (reference.link && !model_.links.emplace(reference.name, *reference.link).second)
-            warn(reference.line, "entity '" + reference.name + "' already has a link (kept the first)");
+        if (reference.link && !model_.links.insert_or_assign(reference.name, *reference.link).second)
+            warn(reference.line, "entity '" + reference.name + "' has another link already; this one counts");
     }
 
     const Document& document_;
@@ -607,6 +617,7 @@ private:
     std::vector<int> open_groups_;          ///< the innermost last
     std::vector<std::size_t> group_lines_;  ///< where each of them was opened
     std::vector<Reference> references_;
+    std::map<int, OncePerDiagram> once_;  ///< by subgraph, -1 = the diagram
     std::vector<std::pair<std::string, std::string>> ends_;  ///< the names each relation joins
     std::optional<std::size_t> block_;  ///< the entity whose attributes follow
     std::size_t block_line_ = 0;

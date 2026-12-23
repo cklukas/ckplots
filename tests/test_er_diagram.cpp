@@ -388,6 +388,34 @@ TEST_CASE("ER: what has no effect is reported with its line") {
     CHECK_THROWS_AS(cdiagram::render("erDiagram\n"), cdiagram::Error);
 }
 
+TEST_CASE("ER: what is said twice, in two ways, is reported with its line") {
+    const struct {
+        const char* source;
+        const char* says;
+        const char* shows;
+    } cases[] = {
+        {"direction LR\n  direction TB\n  A", "(line 3): 'direction' stands in line 2 already", "A"},
+        {"direction LR\n  subgraph s\n    direction TB\n    direction LR\n    A\n  end",
+         "(line 5): 'direction' stands in line 4 already", "A"},
+        {"A[One]\n  A[Two]", "(line 3): entity 'A' is already shown as 'One'", "One"},
+        {"subgraph s\n    A\n  end\n  subgraph t\n    A\n    B\n  end",
+         "(line 6): entity 'A' already stands in the subgraph 's'", "B"},
+        {"subgraph s\n    A\n  end\n  subgraph s\n    B\n  end", "(line 5): a subgraph 's' exists already", "B"},
+        {"A\n  click A \"https://a.example\"\n  click A \"https://b.example\"",
+         "(line 4): entity 'A' has another link already", "A"},
+        {"A ||--|| B", "(line 2): Mermaid wants a label behind a relation", "B"},
+    };
+    for (const auto& c : cases) {
+        const Drawing d = drawn(std::string("erDiagram\n  ") + c.source + "\n");
+        CHECK(d.reports(c.says));
+        CHECK(d.shows(c.shows));
+        CHECK_EQ(d.diagnostics.size(), 1u);
+    }
+    const Drawing d = drawn("erDiagram\n  A[One] {\n    int x\n  }\n  A[One] {\n    int y\n  }\n  A ||--|| B : \"\"\n");
+    CHECK_EQ(d.report(), std::string());
+    CHECK(d.shows("x") && d.shows("y"));
+}
+
 TEST_CASE("ER: the accessibility texts are no entities") {
     const Drawing d = drawn("erDiagram\n  accTitle: The orders\n  accDescr {\n    Who orders\n    what\n  }\n"
                             "  A ||--o{ B : has\n");
