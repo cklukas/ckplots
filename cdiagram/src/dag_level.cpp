@@ -363,6 +363,9 @@ private:
     bool may_align(int upper, int lower) const;
     std::vector<int> align(bool from_top, bool from_left) const;
     bool compact(const std::vector<int>& root, bool mirrored, std::vector<double>& x) const;
+    bool beside_labels(int item, Sub sub) const {
+        return item >= n_ && sub_of_[items_[item].layer] % kSubs == sub;
+    }
     void settle_end_labels();
     double port_range(int node) const;
     void assign_ports();
@@ -1210,10 +1213,9 @@ void Component::order_layers() {
     reindex();
 }
 
-/// Where a line crosses others right beside its node, the label of its end
-/// stands on the node's side of them: the crossing moves behind the label.
+/// Where labels of ends stand, lines cross behind them and not between them and
+/// the nodes: the lines are in the order of their nodes there.
 void Component::order_end_labels() {
-    const auto label = [&](int v) { return items_[v].kind == Item::Kind::EndLabel; };
     for (std::size_t l = 0; l < layers_.size(); ++l) {
         const int sub = sub_of_[l] % kSubs;
         if (sub != kStartLabels && sub != kEndLabels) continue;
@@ -1222,7 +1224,7 @@ void Component::order_end_labels() {
         for (std::size_t i = 1; i < layer.size(); ++i)
             for (std::size_t j = i; j > 0; --j) {
                 const int a = layer[j - 1], b = layer[j];
-                if (items_[a].cluster != items_[b].cluster || !(label(a) || label(b))) break;
+                if (items_[a].cluster != items_[b].cluster) break;
                 if (nodes[a].empty() || nodes[b].empty() || pos_[nodes[a].front()] <= pos_[nodes[b].front()]) break;
                 std::swap(layer[j - 1], layer[j]);
             }
@@ -1515,13 +1517,16 @@ double Component::port_range(int node) const {
 
 /// The label of an end stood where its line comes from, which may be far from
 /// the node it speaks of. Bring it there, as near as what stands beside it
-/// allows; the line goes its way behind it.
+/// allows, and with it the other lines of that rank's nodes: they all go their
+/// way behind the labels.
 void Component::settle_end_labels() {
     std::map<std::pair<int, bool>, std::vector<int>> sides;
-    for (int k = 0; k < m_; ++k) {
-        const std::vector<int>& chain = chain_[k];
-        if (start_item_[k] >= 0 && chain.front() < n_) sides[{chain.front(), true}].push_back(start_item_[k]);
-        if (end_item_[k] >= 0 && chain.back() < n_) sides[{chain.back(), false}].push_back(end_item_[k]);
+    for (const std::vector<int>& chain : chain_) {
+        if (chain.size() < 2) continue;
+        if (chain.front() < n_ && beside_labels(chain[1], kStartLabels))
+            sides[{chain.front(), true}].push_back(chain[1]);
+        if (const int v = chain[chain.size() - 2]; chain.back() < n_ && beside_labels(v, kEndLabels))
+            sides[{chain.back(), false}].push_back(v);
     }
     if (sides.empty()) return;
 
@@ -1583,10 +1588,10 @@ void Component::assign_ports() {
         if (chain.size() < 2) continue;
         if (chain.front() < n_)
             sides[{chain.front(), true}].push_back(
-                {x_[chain[1]], k, true, start_item_[k] >= 0, mark(k, true) > 0.0});
-        if (chain.back() < n_)
+                {x_[chain[1]], k, true, beside_labels(chain[1], kStartLabels), mark(k, true) > 0.0});
+        if (const int v = chain[chain.size() - 2]; chain.back() < n_)
             sides[{chain.back(), false}].push_back(
-                {x_[chain[chain.size() - 2]], k, false, end_item_[k] >= 0, mark(k, false) > 0.0});
+                {x_[v], k, false, beside_labels(v, kEndLabels), mark(k, false) > 0.0});
     }
     for (auto& [side, ends] : sides) {
         const auto [node, below] = side;
@@ -1634,15 +1639,13 @@ void Component::assign_ports() {
         }
     turns_below_.assign(static_cast<std::size_t>(ranks_), 0);
     turns_above_.assign(static_cast<std::size_t>(ranks_), 0);
-    for (int k = 0; k < m_; ++k) {
-        const std::vector<int>& chain = chain_[k];
+    for (const std::vector<int>& chain : chain_)
         for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
             if (std::abs(x_[chain[i]] - x_[chain[i + 1]]) < 0.5) continue;
             const int upper = sub_of_[items_[chain[i]].layer] / kSubs;
-            if (chain[i] == start_item_[k]) turns_below_[upper] = 1;
-            if (chain[i + 1] == end_item_[k]) turns_above_[upper + 1] = 1;
+            if (beside_labels(chain[i], kStartLabels)) turns_below_[upper] = 1;
+            if (beside_labels(chain[i + 1], kEndLabels)) turns_above_[upper + 1] = 1;
         }
-    }
 }
 
 /// Put the layers after each other. Between two ranks lie the frames that
