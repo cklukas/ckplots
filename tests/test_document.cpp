@@ -264,3 +264,18 @@ TEST_CASE("the header ends at white space, a semicolon or a colon") {
     CHECK(cdiagram::detect_type("flowchart-elk TD\n A") == DiagramType::Flowchart);
     CHECK(cdiagram::detect_type("%%{init: {}}%% pie\n \"A\": 1") == DiagramType::Pie);
 }
+
+TEST_CASE("a line of a note is no title, whatever it begins with") {
+    const auto title = [](const std::string& source) {
+        return Document(source, DiagramType::State, cdiagram::RenderOptions{}).title();
+    };
+    CHECK_EQ(title("stateDiagram-v2\n  A --> B\n  title The door\n"), std::string("The door"));
+    CHECK_EQ(title("stateDiagram-v2\n  A --> B\n  note right of A\n    title page\n  end note\n"),
+             std::string());
+    // Behind the note, and where no note is closed, it is one again.
+    CHECK_EQ(title("stateDiagram-v2\n  note right of A\n    title page\n    x End Note;\n  title Real\n"),
+             std::string("Real"));
+    CHECK_EQ(title("stateDiagram-v2\n  note right of A : one line\n  title Real\n  A --> B\n"),
+             std::string("Real"));
+    CHECK_EQ(title("stateDiagram-v2\n  note right of A\n  title Real\n  A --> B\n"), std::string("Real"));
+}
