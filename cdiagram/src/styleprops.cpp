@@ -104,8 +104,16 @@ void StyleSheet::define(const std::string& name, const StyleProps& props) {
     defs_[name].merge(props);
 }
 
-void StyleSheet::assign(const std::string& element, std::string cls) {
+void StyleSheet::assign(const std::string& element, std::string cls, std::size_t line) {
+    class_lines_.emplace(cls, line);
     classes_[element].push_back(std::move(cls));
+}
+
+void StyleSheet::report_undefined(const RenderOptions& options, std::string_view what) const {
+    for (const auto& [name, line] : class_lines_)
+        if (defs_.count(name) == 0)
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line(what, line, "no classDef defines the class '" + name + "' (ignored)"));
 }
 
 void StyleSheet::style(const std::string& element, const StyleProps& props) {
@@ -125,9 +133,13 @@ StyleProps StyleSheet::resolve(const std::string& element) const {
     return resolved;
 }
 
-bool parse_style_statement(const std::string& line, StyleSheet& sheet,
+bool parse_style_statement(const std::string& statement, StyleSheet& sheet,
                            const RenderOptions& options, std::string_view what,
                            std::size_t number, const char* assign_keyword) {
+    // A `;` may close the statement in every type, also in those where it does
+    // not separate two of them.
+    std::string line = statement;
+    while (!line.empty() && (line.back() == ';' || line.back() == ' ')) line.pop_back();
     const std::string keyword = line.substr(0, line.find_first_of(" \t"));
     // `line.substr(keyword.size())` is always safe: a bare keyword line has
     // pos == size(). It must still be CONSUMED (diagnosed), never fall
@@ -156,10 +168,10 @@ bool parse_style_statement(const std::string& line, StyleSheet& sheet,
                                  " needs element ids and a class name (ignored)"));
             return true;
         }
-        const std::string cls = cworks::trim(rest.substr(sp + 1));
+        const std::vector<std::string> names = split_commas(rest.substr(sp + 1));
         for (const std::string& id :
              split_commas(unquote(cworks::trim(rest.substr(0, sp)))))
-            sheet.assign(id, cls);
+            for (const std::string& name : names) sheet.assign(id, name, number);
         return true;
     }
     if (keyword == "style") {
@@ -170,8 +182,9 @@ bool parse_style_statement(const std::string& line, StyleSheet& sheet,
                      at_line(what, number, "style needs an element id and properties (ignored)"));
             return true;
         }
-        sheet.style(rest.substr(0, sp),
-                    parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number));
+        const StyleProps props =
+            parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number);
+        for (const std::string& id : split_commas(rest.substr(0, sp))) sheet.style(id, props);
         return true;
     }
     return false;
@@ -192,7 +205,7 @@ std::string take_class_annotations(std::string token, std::vector<std::string>& 
     return cworks::trim(token);
 }
 
-std::string take_class_annotations(std::string token, StyleSheet& sheet) {
+std::string take_class_annotations(std::string token, StyleSheet& sheet, std::size_t line) {
     std::size_t mark = token.find(":::");
     while (mark != std::string::npos) {
         std::size_t end = mark + 3;
@@ -201,7 +214,7 @@ std::string take_class_annotations(std::string token, StyleSheet& sheet) {
                 token[end] == '-'))
             ++end;
         const std::string element = cworks::trim(token.substr(0, mark));
-        if (end > mark + 3) sheet.assign(element, token.substr(mark + 3, end - mark - 3));
+        if (end > mark + 3) sheet.assign(element, token.substr(mark + 3, end - mark - 3), line);
         token = element + token.substr(end);
         mark = token.find(":::");
     }

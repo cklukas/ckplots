@@ -80,8 +80,22 @@ TEST_CASE("a label decodes entities and leaves what is none") {
     CHECK_EQ(spelled("R&D; issue #12 & #nosuch;"), std::string("R&D; issue #12 & #nosuch;"));
     // A decoded `<` is a character and never begins a tag.
     CHECK_EQ(spelled("&lt;b&gt;x"), std::string("<b>x"));
-    // A control character by number is none that a text may hold.
-    CHECK_EQ(spelled("a#1;b"), std::string("a\xEF\xBF\xBD" "b"));
+}
+
+TEST_CASE("a number that names no character to show is text, in every spelling") {
+    CHECK_EQ(spelled("Plan #1; next"), std::string("Plan #1; next"));
+    for (const char* text :
+         {"a#0;b", "a#1;b", "a&#1;b", "a&#x1;b", "a#31;b", "a#127;b", "a&#x9F;b", "a#55296;b",
+          "a&#xD800;b", "a&#xDFFF;b", "a&#xFFFE;b", "a#1114112;b", "a&#x110000;b",
+          "a#99999999999;b"})
+        CHECK_EQ(spelled(text), std::string(text));
+    // The neighbours of those ranges are characters.
+    CHECK_EQ(spelled("a#33;b"), std::string("a!b"));
+    CHECK_EQ(spelled("a&#xA1;b"), std::string("a\xC2\xA1" "b"));
+    CHECK_EQ(spelled("a&#x10FFFD;b"), std::string("a\xF4\x8F\xBF\xBD" "b"));
+    // White space by number is meant only in HTML's spelling.
+    CHECK_EQ(spelled("a&#10;b&#9;c"), std::string("a b c"));
+    CHECK_EQ(spelled("issue #10; done"), std::string("issue #10; done"));
 }
 
 TEST_CASE("a label understands the style tags and keeps what is not HTML") {

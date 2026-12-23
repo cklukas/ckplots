@@ -22,12 +22,15 @@ namespace cdiagram::detail {
 std::optional<char32_t> named_entity(std::string_view name);
 
 /// The length of what is written like an entity at `at` — `&` or `#`, a name
-/// or a number, `;` — or 0 when nothing there is. The name need not exist.
+/// or a number, `;` — or 0 when nothing there is. The name need not exist and
+/// the number need not be a character: Mermaid, too, keeps the `;` of either
+/// away from its grammars, so `fixes #1; next` is one statement.
 std::size_t entity_length(std::string_view text, std::size_t at);
 
 /// The character the entity at `at` stands for, and its `length`. Nothing
-/// when there is no entity or its name is unknown. A number no text may hold
-/// (a surrogate, a control character) gives U+FFFD, a line end a space.
+/// when there is no entity, its name is unknown, or its number is no character
+/// a text can show (a control character, a surrogate): then what is written
+/// there is the text. `&#10;`, a line end in HTML's spelling, is a space.
 std::optional<char32_t> read_entity(std::string_view text, std::size_t at, std::size_t& length);
 
 /// Append `code`, a Unicode scalar value, in UTF-8.
