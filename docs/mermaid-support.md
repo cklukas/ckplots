@@ -140,7 +140,7 @@ bottom, which Mermaid does by default.
 | --- | --- |
 | `axis a, b["Label"]` | Several on a line and several lines. |
 | `curve a["Label"]{1, 2, 3}`, `curve a{x: 1, y: 2}` | Yes. A curve with too few values, or a value for an axis that does not exist, is an error. |
-| `min`, `max`, `ticks`, `graticule circle\|polygon`, `showLegend` | Yes. |
+| `min`, `max`, `ticks`, `graticule circle\|polygon`, `showLegend` | Yes. Without `max` the outermost ring stands at the next round number from the largest value on; Mermaid, whose rings have no numbers, ends at the value itself. |
 
 ## Quadrant chart
 

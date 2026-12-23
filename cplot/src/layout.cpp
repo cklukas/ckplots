@@ -8,6 +8,7 @@
 // a secondary y axis, and stacked bars.
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -2653,6 +2654,23 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     return std::move(panel).build();
 }
 
+/// The rings of a round panel: at the round values of the scale, and at its
+/// end, where a range set by hand need not have one. Without that ring the
+/// chart would seem to end before its largest values.
+TickSet ring_ticks(const Scale& scale, double hi) {
+    TickSet rings = scale.ticks(5, "", false);
+    std::erase_if(rings.ticks, [&](const Tick& t) { return t.value > hi; });
+    const double last = rings.ticks.empty() ? -std::numeric_limits<double>::infinity()
+                                            : rings.ticks.back().value;
+    if (last >= hi - rings.step * 1e-6) return rings;
+    rings.ticks.push_back({hi, {}});
+    std::vector<double> values;
+    for (const Tick& ring : rings.ticks) values.push_back(ring.value);
+    std::vector<std::string> labels = value_labels(values);
+    for (std::size_t i = 0; i < labels.size(); ++i) rings.ticks[i].label = std::move(labels[i]);
+    return rings;
+}
+
 /// The numbers of a round panel's rings, right of its upward spoke. From the
 /// outermost ring inwards, a number that would touch the last one is left out.
 void label_rings(PanelLayers& panel, const TickSet& rings, const Scale& scale, double lo, double hi,
@@ -2772,7 +2790,7 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     };
 
     // Ring grid at radial tick values, spokes, and tick labels.
-    TickSet r_ticks = r_scale.ticks(5, "", false);
+    TickSet r_ticks = ring_ticks(r_scale, hi);
     if (const int rings = radars.front()->ring_count(); rings > 0) {
         r_ticks = {};
         r_ticks.step = (hi - lo) / rings;
@@ -3004,7 +3022,7 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     };
 
     // Rings at radial ticks, spokes every 30 degrees.
-    const TickSet r_ticks = r_scale.ticks(5, "", false);
+    const TickSet r_ticks = ring_ticks(r_scale, hi);
     const ShapeStyle grid_style = stroke_style(theme.grid_color, theme.grid_stroke_width);
     for (const auto& t : r_ticks.ticks) {
         if (t.value <= lo || t.value > hi) continue;

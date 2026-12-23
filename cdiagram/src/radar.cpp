@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include <cplot/ticks.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
@@ -230,6 +231,9 @@ cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
             throw Error(cworks::validation_failed("radar: max must be greater than min"));
         maximum = radar.minimum + 1.0;
     }
+    // Mermaid ends the chart at the largest value. Its rings have no numbers;
+    // these have, so the outermost one stands at the next round value.
+    if (!radar.maximum) maximum = cplot::detail::nice_range(radar.minimum, maximum, 5).hi;
 
     const std::size_t curve_count = radar.curves.size();
     const FrontMatter matter(source, options, "radar");

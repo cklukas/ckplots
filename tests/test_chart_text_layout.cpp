@@ -1,11 +1,13 @@
 // ckplots cplot — titles, labels, legends and end marks stay in the picture
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
+#include <cdiagram/render.hpp>
 #include <cplot/figure.hpp>
 #include <cplot/structured_charts.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <vector>
@@ -310,4 +312,28 @@ TEST_CASE("the numbers of a radar's rings are told apart and do not touch") {
         }
         CHECK(ends);
     }
+}
+
+TEST_CASE("radar: the outermost ring stands at or beyond the largest value") {
+    const auto outermost = [](const std::string& body) {
+        const Scene scene = cdiagram::render("radar-beta\n  axis a, b, c, d\n" + body);
+        double ring = -1e300;
+        for (const TextItem& text : items<TextItem>(scene)) {
+            double value = 0.0;
+            if (std::sscanf(text.text.c_str(), "%lf", &value) == 1) ring = std::max(ring, value);
+        }
+        return ring;
+    };
+    CHECK_EQ(outermost("  curve x{85, 90, 95, 70}\n"), 100.0);
+    CHECK_EQ(outermost("  curve x{85, 90, 95, 70}\n  ticks 4\n"), 100.0);
+    CHECK(outermost("  curve x{85, 90, 95, 70}\n  min 60\n") >= 95.0);
+    CHECK_EQ(outermost("  curve x{85, 90, 95, 70}\n  max 95\n"), 95.0); // the author's
+    CHECK_EQ(outermost("  curve x{0.2, 0.31, 0.1, 0.3}\n"), 0.35);
+    Figure figure;
+    figure.size(420, 420);
+    figure.axes().radar({"a", "b", "c"}, {85.0, 95.0, 60.0}).range(0.0, 95.0);
+    bool named = false;
+    for (const TextItem& text : items<TextItem>(figure.build_scene()))
+        named = named || text.text == "95";
+    CHECK(named);
 }
