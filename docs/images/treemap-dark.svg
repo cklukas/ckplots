@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Disk use</title>
-  <desc>Example chart: treemap</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-7a4c52688a39-title" aria-describedby="ck-7a4c52688a39-desc">
+  <title id="ck-7a4c52688a39-title">Disk use</title>
+  <desc id="ck-7a4c52688a39-desc">Example chart: treemap</desc>
   <rect width="440" height="300" fill="#16181D"/>
   <rect x="14" y="44" width="204" height="242" fill="#6E9BD8" fill-opacity="0.72" stroke="#16181D" stroke-width="1"/>
   <rect x="222" y="44" width="204" height="104.81" fill="#E8985E" fill-opacity="0.72" stroke="#16181D" stroke-width="1"/>
@@ -13,6 +13,7 @@
   <rect x="222" y="152.81" width="160.97" height="133.19" fill="none" stroke="#6FBF82" stroke-opacity="0.8" stroke-width="1"/>
   <text x="227" y="164.69" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF">work</text>
   <text x="270.99" y="231.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#16181D" text-anchor="middle">code</text>
+  <text x="351.47" y="231.1" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#16181D" text-anchor="middle">documents</text>
   <text x="406.48" y="222.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">other</text>
   <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Disk use</text>
 </svg>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="180" viewBox="0 0 760 180">
-  <title>Steps per day</title>
-  <desc>Example chart: calendar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="180" viewBox="0 0 760 180" role="img" aria-roledescription="chart" aria-labelledby="ck-206ab36833cd-title" aria-describedby="ck-206ab36833cd-desc">
+  <title id="ck-206ab36833cd-title">Steps per day</title>
+  <desc id="ck-206ab36833cd-desc">Example chart: calendar</desc>
   <rect x="67.48" y="69.77" width="9.79" height="9.79" fill="#440154"/>
   <rect x="67.48" y="82.57" width="9.79" height="9.79" fill="#440355"/>
   <rect x="67.48" y="95.36" width="9.79" height="9.79" fill="#440456"/>

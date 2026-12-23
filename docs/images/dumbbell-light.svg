@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Before and after</title>
-  <desc>Example chart: dumbbell</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-602282284c0c-title" aria-describedby="ck-602282284c0c-desc">
+  <title id="ck-602282284c0c-title">Before and after</title>
+  <desc id="ck-602282284c0c-desc">Example chart: dumbbell</desc>
   <defs>
     <clipPath id="clip-0"><rect x="55.88" y="42.75" width="372.12" height="205.75"/></clipPath>
   </defs>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Growth</title>
-  <desc>Example chart: log-scale</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-48fda07a740c-title" aria-describedby="ck-48fda07a740c-desc">
+  <title id="ck-48fda07a740c-title">Growth</title>
+  <desc id="ck-48fda07a740c-desc">Example chart: log-scale</desc>
   <defs>
     <clipPath id="clip-0"><rect x="80.36" y="42.75" width="347.64" height="205.75"/></clipPath>
   </defs>

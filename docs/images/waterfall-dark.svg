@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>From budget to result</title>
-  <desc>Example chart: waterfall</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-0ecd9201f4a5-title" aria-describedby="ck-0ecd9201f4a5-desc">
+  <title id="ck-0ecd9201f4a5-title">From budget to result</title>
+  <desc id="ck-0ecd9201f4a5-desc">Example chart: waterfall</desc>
   <defs>
     <clipPath id="clip-0"><rect x="41.18" y="42.75" width="386.82" height="225.75"/></clipPath>
   </defs>

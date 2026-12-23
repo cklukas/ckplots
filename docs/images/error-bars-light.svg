@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Response</title>
-  <desc>Example chart: error-bars</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-d5c74adfa4fa-title" aria-describedby="ck-d5c74adfa4fa-desc">
+  <title id="ck-d5c74adfa4fa-title">Response</title>
+  <desc id="ck-d5c74adfa4fa-desc">Example chart: error-bars</desc>
   <defs>
     <clipPath id="clip-0"><rect x="48.39" y="42.75" width="379.61" height="205.75"/></clipPath>
   </defs>

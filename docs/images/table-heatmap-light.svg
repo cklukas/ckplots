@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200">
-  <title>Tests passed</title>
-  <desc>Example chart: table-heatmap</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200" role="img" aria-roledescription="chart" aria-labelledby="ck-0c2e94aac6bc-title" aria-describedby="ck-0c2e94aac6bc-desc">
+  <title id="ck-0c2e94aac6bc-title">Tests passed</title>
+  <desc id="ck-0c2e94aac6bc-desc">Example chart: table-heatmap</desc>
   <rect x="105.76" y="77.3" width="39" height="16" fill="#081D58"/>
   <text x="125.26" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">100%</text>
   <rect x="145.76" y="77.3" width="39" height="16" fill="#12256D"/>

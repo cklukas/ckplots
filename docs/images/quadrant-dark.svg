@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="400" viewBox="0 0 440 400">
-  <title>What to do first</title>
-  <desc>Example chart: quadrant</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="400" viewBox="0 0 440 400" role="img" aria-roledescription="chart" aria-labelledby="ck-6bc57b53cbe1-title" aria-describedby="ck-6bc57b53cbe1-desc">
+  <title id="ck-6bc57b53cbe1-title">What to do first</title>
+  <desc id="ck-6bc57b53cbe1-desc">Example chart: quadrant</desc>
   <rect width="440" height="400" fill="#16181D"/>
   <rect x="229.8" y="46" width="155.8" height="155.8" fill="#6E9BD8" fill-opacity="0.1"/>
   <rect x="74" y="46" width="155.8" height="155.8" fill="#E8985E" fill-opacity="0.1"/>

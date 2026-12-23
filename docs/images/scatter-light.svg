@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Length and weight</title>
-  <desc>Example chart: scatter</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-4c438e33fe77-title" aria-describedby="ck-4c438e33fe77-desc">
+  <title id="ck-4c438e33fe77-title">Length and weight</title>
+  <desc id="ck-4c438e33fe77-desc">Example chart: scatter</desc>
   <defs>
     <clipPath id="clip-0"><rect x="54.79" y="42.75" width="373.21" height="205.75"/></clipPath>
   </defs>

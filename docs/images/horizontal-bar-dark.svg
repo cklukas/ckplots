@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Time per step</title>
-  <desc>Example chart: horizontal-bar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-ee29c9775cfb-title" aria-describedby="ck-ee29c9775cfb-desc">
+  <title id="ck-ee29c9775cfb-title">Time per step</title>
+  <desc id="ck-ee29c9775cfb-desc">Example chart: horizontal-bar</desc>
   <defs>
     <clipPath id="clip-0"><rect x="52.68" y="42.75" width="375.32" height="205.75"/></clipPath>
   </defs>

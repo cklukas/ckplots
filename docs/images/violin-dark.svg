@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Yield by field</title>
-  <desc>Example chart: violin</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-e7ce9c0c2e37-title" aria-describedby="ck-e7ce9c0c2e37-desc">
+  <title id="ck-e7ce9c0c2e37-title">Yield by field</title>
+  <desc id="ck-e7ce9c0c2e37-desc">Example chart: violin</desc>
   <defs>
     <clipPath id="clip-0"><rect x="34.79" y="42.75" width="393.21" height="225.75"/></clipPath>
   </defs>

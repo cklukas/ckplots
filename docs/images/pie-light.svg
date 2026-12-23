@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Land use</title>
-  <desc>Example chart: pie</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-6ce913e86b92-title" aria-describedby="ck-6ce913e86b92-desc">
+  <title id="ck-6ce913e86b92-title">Land use</title>
+  <desc id="ck-6ce913e86b92-desc">Example chart: pie</desc>
   <defs>
     <clipPath id="clip-0"><rect x="12" y="37" width="329.27" height="251"/></clipPath>
   </defs>

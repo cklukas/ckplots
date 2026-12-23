@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Price</title>
-  <desc>Example chart: candlestick</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-759771db217c-title" aria-describedby="ck-759771db217c-desc">
+  <title id="ck-759771db217c-title">Price</title>
+  <desc id="ck-759771db217c-desc">Example chart: candlestick</desc>
   <defs>
     <clipPath id="clip-0"><rect x="34.79" y="42.75" width="393.21" height="205.75"/></clipPath>
   </defs>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Reaction times</title>
-  <desc>Example chart: histogram</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-a319c8ba6bda-title" aria-describedby="ck-a319c8ba6bda-desc">
+  <title id="ck-a319c8ba6bda-title">Reaction times</title>
+  <desc id="ck-a319c8ba6bda-desc">Example chart: histogram</desc>
   <defs>
     <clipPath id="clip-0"><rect x="54.79" y="42.75" width="371.62" height="205.75"/></clipPath>
   </defs>

@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="730.98" height="161.58" viewBox="0 0 730.98 161.58">
+<svg xmlns="http://www.w3.org/2000/svg" width="738.32" height="161.58" viewBox="0 0 738.32 161.58" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
   <metadata>cdiagram</metadata>
-  <polyline points="124.02,80.81 169.04,80.8" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
-  <polygon points="178.04,80.8 168.04,84.8 168.03,76.8" fill="#C8C8D6"/>
-  <polyline points="296.91,92.12 319,96.84 343.37,101.55 367.65,105.53 390.67,108.29 411.28,109.32 430.77,108.29 450.82,105.52 470.8,101.53 490.09,96.81 504.28,92.91" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
-  <polygon points="512.96,90.51 504.4,97.05 502.25,89.35" fill="#C8C8D6"/>
-  <polyline points="299.05,71.36 354.72,61.87" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
-  <polygon points="363.6,60.35 354.41,65.98 353.07,58.09" fill="#C8C8D6"/>
-  <polyline points="458.96,62.17 504.15,71.6" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
-  <polygon points="512.96,73.44 502.35,75.31 503.98,67.48" fill="#C8C8D6"/>
-  <polyline points="582.97,80.74 627.97,80.74" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
-  <polygon points="636.97,80.74 626.97,84.74 626.97,76.74" fill="#C8C8D6"/>
-  <path d="M 39.1 63.72 L 106.92 63.72 C 116.36 63.72 124.02 71.38 124.02 80.82 L 124.02 80.82 C 124.02 90.27 116.36 97.92 106.92 97.92 L 39.1 97.92 C 29.66 97.92 22 90.27 22 80.82 L 22 80.82 C 22 71.38 29.66 63.72 39.1 63.72 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
-  <text x="73.01" y="83.7" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Letter arrives</text>
+  <polyline points="124.02,80.79 169.02,80.79" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polygon points="178.02,80.79 168.02,84.79 168.02,76.79" fill="#C8C8D6"/>
+  <polyline points="301.2,73.29 314.4,73.29 315.63,73.14 316.95,72.69 318.33,71.95 319.8,70.9 321.33,69.56 322.95,67.92 324.63,65.98 326.4,63.74 328.29,61.5 330.38,59.56 332.66,57.92 335.13,56.58 337.8,55.53 340.65,54.78 343.7,54.34 346.94,54.19 406.28,54.19" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polyline points="430.96,54.19 450.3,54.19 454.27,54.31 458.16,54.7 461.99,55.33 465.75,56.22 469.43,57.36 473.05,58.76 476.6,60.41 480.08,62.31 482.5,63.74 486.49,65.98 490.38,67.92 494.14,69.56 497.8,70.9 501.34,71.95 504.77,72.69 508.09,73.14 511.3,73.29" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polygon points="520.3,73.29 510.3,77.29 510.3,69.29" fill="#C8C8D6"/>
+  <text x="418.62" y="57.07" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">yes</text>
+  <polyline points="301.2,88.29 314.4,88.29 315.63,88.44 316.95,88.88 318.33,89.63 319.8,90.68 321.33,92.02 322.95,93.66 324.63,95.6 326.4,97.84 328.29,100.08 330.38,102.02 330.6,102.17" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polyline points="349.94,107.39 361.94,107.39" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polygon points="370.94,107.39 360.94,111.39 360.94,103.39" fill="#C8C8D6"/>
+  <text x="340.27" y="110.27" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">no</text>
+  <polyline points="466.3,107.39 475.3,107.39 478.34,107.24 481.15,106.79 483.74,106.05 486.1,105 488.24,103.66 490.15,102.02 491.84,100.08 493.3,97.84 494.76,95.6 496.45,93.66 498.36,92.02 500.5,90.68 502.86,89.63 505.45,88.88 508.26,88.44 511.3,88.29" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polygon points="520.3,88.29 510.3,92.29 510.3,84.29" fill="#C8C8D6"/>
+  <polyline points="590.32,80.79 635.32,80.79" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <polygon points="644.32,80.79 634.32,84.79 634.32,76.79" fill="#C8C8D6"/>
+  <path d="M 39.1 63.69 L 106.92 63.69 C 116.36 63.69 124.02 71.34 124.02 80.79 L 124.02 80.79 C 124.02 90.23 116.36 97.89 106.92 97.89 L 39.1 97.89 C 29.66 97.89 22 90.23 22 80.79 L 22 80.79 C 22 71.34 29.66 63.69 39.1 63.69 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="73.01" y="83.67" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Letter arrives</text>
   <polygon points="243.81,22 309.6,80.79 243.81,139.58 178.02,80.79" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
   <text x="243.81" y="83.67" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Known sender?</text>
-  <rect x="512.96" y="63.64" width="70.02" height="34.2" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
-  <text x="547.96" y="83.62" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Read it</text>
-  <rect x="363.6" y="35.12" width="95.36" height="34.2" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
-  <text x="411.28" y="55.1" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Ask a friend</text>
-  <rect x="636.97" y="63.64" width="72.01" height="34.2" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
-  <path d="M 708.98 63.64 C 708.98 67.51 692.86 70.64 672.98 70.64 C 653.09 70.64 636.97 67.51 636.97 63.64 C 636.97 59.77 653.09 56.64 672.98 56.64 C 692.86 56.64 708.98 59.77 708.98 63.64 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
-  <text x="672.98" y="83.62" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Archive</text>
-  <rect x="392.34" y="111.1" width="24.67" height="18" fill="#1E1E28" fill-opacity="0.75"/>
-  <text x="404.67" y="122.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">yes</text>
-  <rect x="323.52" y="67.8" width="19.34" height="18" fill="#1E1E28" fill-opacity="0.75"/>
-  <text x="333.19" y="79.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">no</text>
+  <rect x="520.3" y="63.69" width="70.02" height="34.2" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="555.31" y="83.67" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Read it</text>
+  <rect x="370.94" y="90.29" width="95.36" height="34.2" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="418.62" y="110.27" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Ask a friend</text>
+  <path d="M 644.32 63.69 C 644.32 59.82 660.44 56.69 680.32 56.69 C 700.2 56.69 716.32 59.82 716.32 63.69 L 716.32 97.89 C 716.32 101.75 700.2 104.89 680.32 104.89 C 660.44 104.89 644.32 101.75 644.32 97.89 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <path d="M 644.32 63.69 C 644.32 67.55 660.44 70.69 680.32 70.69 C 700.2 70.69 716.32 67.55 716.32 63.69" fill="none" stroke="#B39DDB" stroke-width="1"/>
+  <text x="680.32" y="87.17" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Archive</text>
 </svg>

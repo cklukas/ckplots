@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Reach by direction</title>
-  <desc>Example chart: polar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-8099aad2bd6d-title" aria-describedby="ck-8099aad2bd6d-desc">
+  <title id="ck-8099aad2bd6d-title">Reach by direction</title>
+  <desc id="ck-8099aad2bd6d-desc">Example chart: polar</desc>
   <defs>
     <clipPath id="clip-0"><rect x="12" y="37" width="416" height="251"/></clipPath>
   </defs>
@@ -29,14 +29,6 @@
   <polygon points="277.14,162.5 279.85,158.31 282.25,153.75 284.28,148.84 285.92,143.6 287.12,138.07 287.86,132.29 288.11,126.28 287.84,120.11 287.03,113.8 285.66,107.4 283.71,100.97 281.18,94.56 278.05,88.2 274.32,81.96 270,75.9 262.58,75.19 255.32,75.08 248.25,75.55 241.43,76.56 234.88,78.09 228.66,80.1 222.79,82.55 217.31,85.4 212.24,88.62 207.6,92.16 203.41,95.97 199.69,100 196.45,104.22 193.7,108.57 191.43,113.01 186.45,112.76 181.3,112.97 176.03,113.66 170.67,114.87 165.28,116.59 159.9,118.84 154.58,121.62 149.36,124.94 144.31,128.8 139.45,133.18 134.86,138.09 130.57,143.49 126.63,149.38 123.09,155.72 120,162.5 123.09,169.28 126.63,175.62 130.57,181.51 134.86,186.91 139.45,191.82 144.31,196.2 149.36,200.06 154.58,203.38 159.9,206.16 165.28,208.41 170.67,210.13 176.03,211.34 181.3,212.03 186.45,212.24 191.43,211.99 193.7,216.43 196.45,220.78 199.69,225 203.41,229.03 207.6,232.84 212.24,236.38 217.31,239.6 222.79,242.45 228.66,244.9 234.88,246.91 241.43,248.44 248.25,249.45 255.32,249.92 262.58,249.81 270,249.1 274.32,243.04 278.05,236.8 281.18,230.44 283.71,224.03 285.66,217.6 287.03,211.2 287.84,204.89 288.11,198.72 287.86,192.71 287.12,186.93 285.92,181.4 284.28,176.16 282.25,171.25 279.85,166.69 277.14,162.5" fill="#4C72B0" fill-opacity="0.18"/>
   <polyline points="277.14,162.5 279.85,158.31 282.25,153.75 284.28,148.84 285.92,143.6 287.12,138.07 287.86,132.29 288.11,126.28 287.84,120.11 287.03,113.8 285.66,107.4 283.71,100.97 281.18,94.56 278.05,88.2 274.32,81.96 270,75.9 262.58,75.19 255.32,75.08 248.25,75.55 241.43,76.56 234.88,78.09 228.66,80.1 222.79,82.55 217.31,85.4 212.24,88.62 207.6,92.16 203.41,95.97 199.69,100 196.45,104.22 193.7,108.57 191.43,113.01 186.45,112.76 181.3,112.97 176.03,113.66 170.67,114.87 165.28,116.59 159.9,118.84 154.58,121.62 149.36,124.94 144.31,128.8 139.45,133.18 134.86,138.09 130.57,143.49 126.63,149.38 123.09,155.72 120,162.5 123.09,169.28 126.63,175.62 130.57,181.51 134.86,186.91 139.45,191.82 144.31,196.2 149.36,200.06 154.58,203.38 159.9,206.16 165.28,208.41 170.67,210.13 176.03,211.34 181.3,212.03 186.45,212.24 191.43,211.99 193.7,216.43 196.45,220.78 199.69,225 203.41,229.03 207.6,232.84 212.24,236.38 217.31,239.6 222.79,242.45 228.66,244.9 234.88,246.91 241.43,248.44 248.25,249.45 255.32,249.92 262.58,249.81 270,249.1 274.32,243.04 278.05,236.8 281.18,230.44 283.71,224.03 285.66,217.6 287.03,211.2 287.84,204.89 288.11,198.72 287.86,192.71 287.12,186.93 285.92,181.4 284.28,176.16 282.25,171.25 279.85,166.69 277.14,162.5 277.14,162.5" fill="none" stroke="#4C72B0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="225" y="165.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">0</text>
-  <text x="225" y="150.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">0.5</text>
-  <text x="225" y="136.69" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">1</text>
-  <text x="225" y="122.4" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">1.5</text>
-  <text x="225" y="108.12" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">2</text>
-  <text x="225" y="93.83" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">2.5</text>
-  <text x="225" y="79.55" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">3</text>
-  <text x="225" y="65.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">3.5</text>
   <text x="328" y="165.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626">0°</text>
   <text x="313.53" y="105.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626">30°</text>
   <text x="274" y="65.98" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626">60°</text>
@@ -49,5 +41,13 @@
   <text x="220" y="279.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">270°</text>
   <text x="274" y="264.54" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626">300°</text>
   <text x="313.53" y="225.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626">330°</text>
+  <text x="225" y="65.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">3.5</text>
+  <text x="225" y="79.55" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">3</text>
+  <text x="225" y="93.83" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">2.5</text>
+  <text x="225" y="108.12" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">2</text>
+  <text x="225" y="122.4" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">1.5</text>
+  <text x="225" y="136.69" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">1</text>
+  <text x="225" y="150.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">0.5</text>
+  <text x="225" y="165.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#595959">0</text>
   <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Reach by direction</text>
 </svg>

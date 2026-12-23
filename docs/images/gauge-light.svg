@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220">
-  <title>Tank</title>
-  <desc>Example chart: gauge</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220" role="img" aria-roledescription="chart" aria-labelledby="ck-fbfc1ea9ce4e-title" aria-describedby="ck-fbfc1ea9ce4e-desc">
+  <title id="ck-fbfc1ea9ce4e-title">Tank</title>
+  <desc id="ck-fbfc1ea9ce4e-desc">Example chart: gauge</desc>
   <path d="M 60 146 A 90 90 0 0 1 240 146 L 220.2 146 A 70.2 70.2 0 0 0 79.8 146 Z" fill="#404040" fill-opacity="0.12"/>
   <path d="M 60 146 A 90 90 0 0 1 77.19 93.1 L 93.21 104.74 A 70.2 70.2 0 0 0 79.8 146 Z" fill="#C0392B"/>
   <path d="M 77.19 93.1 A 90 90 0 0 1 177.81 60.4 L 171.69 79.24 A 70.2 70.2 0 0 0 93.21 104.74 Z" fill="#F2A541"/>

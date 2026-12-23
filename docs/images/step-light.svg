@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Machines in use</title>
-  <desc>Example chart: step</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-a1519864ac11-title" aria-describedby="ck-a1519864ac11-desc">
+  <title id="ck-a1519864ac11-title">Machines in use</title>
+  <desc id="ck-a1519864ac11-desc">Example chart: step</desc>
   <defs>
     <clipPath id="clip-0"><rect x="37.98" y="42.75" width="390.01" height="205.75"/></clipPath>
   </defs>

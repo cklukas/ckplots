@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Speed and memory</title>
-  <desc>Example chart: point-labels</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-ac55ddb8bfe8-title" aria-describedby="ck-ac55ddb8bfe8-desc">
+  <title id="ck-ac55ddb8bfe8-title">Speed and memory</title>
+  <desc id="ck-ac55ddb8bfe8-desc">Example chart: point-labels</desc>
   <defs>
     <clipPath id="clip-0"><rect x="67.58" y="42.75" width="355.64" height="205.75"/></clipPath>
   </defs>

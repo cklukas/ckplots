@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Energy by source</title>
-  <desc>Example chart: stacked-bar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-af9a1cdcb7fc-title" aria-describedby="ck-af9a1cdcb7fc-desc">
+  <title id="ck-af9a1cdcb7fc-title">Energy by source</title>
+  <desc id="ck-af9a1cdcb7fc-desc">Example chart: stacked-bar</desc>
   <defs>
     <clipPath id="clip-0"><rect x="54.79" y="42.75" width="291.38" height="225.75"/></clipPath>
   </defs>

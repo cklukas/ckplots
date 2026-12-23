@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Two bicycles</title>
-  <desc>Example chart: radar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-b045d76158a1-title" aria-describedby="ck-b045d76158a1-desc">
+  <title id="ck-b045d76158a1-title">Two bicycles</title>
+  <desc id="ck-b045d76158a1-desc">Example chart: radar</desc>
   <defs>
     <clipPath id="clip-0"><rect x="12" y="37" width="416" height="206"/></clipPath>
   </defs>
@@ -22,17 +22,17 @@
   <polygon points="220,101.25 278.97,120.84 238.22,165.08 192.67,177.62 153.66,118.45" fill="#E8985E" fill-opacity="0.2"/>
   <polygon points="220,101.25 278.97,120.84 238.22,165.08 192.67,177.62 153.66,118.45" fill="none" stroke="#E8985E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="225" y="142.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">0</text>
-  <text x="225" y="127.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">2</text>
-  <text x="225" y="111.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">4</text>
-  <text x="225" y="96.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">6</text>
-  <text x="225" y="80.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">8</text>
-  <text x="225" y="65.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">10</text>
   <text x="220" y="49.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">speed</text>
   <text x="303.22" y="109.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">comfort</text>
   <text x="271.43" y="219.3" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">weight</text>
   <text x="168.57" y="219.3" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">price</text>
   <text x="136.78" y="109.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">range</text>
+  <text x="225" y="65.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">10</text>
+  <text x="225" y="80.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">8</text>
+  <text x="225" y="96.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">6</text>
+  <text x="225" y="111.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">4</text>
+  <text x="225" y="127.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">2</text>
+  <text x="225" y="142.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">0</text>
   <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Two bicycles</text>
   <rect x="12" y="253" width="416" height="35" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
   <line x1="147.37" y1="268.5" x2="169.37" y2="268.5" fill="none" stroke="#6E9BD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>

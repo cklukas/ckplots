@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
-  <title>Load by day and hour</title>
-  <desc>Example chart: heatmap</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300" role="img" aria-roledescription="chart" aria-labelledby="ck-9ad2b3659e47-title" aria-describedby="ck-9ad2b3659e47-desc">
+  <title id="ck-9ad2b3659e47-title">Load by day and hour</title>
+  <desc id="ck-9ad2b3659e47-desc">Example chart: heatmap</desc>
   <defs>
     <clipPath id="clip-0"><rect x="63.54" y="42.75" width="308.46" height="225.75"/></clipPath>
   </defs>
