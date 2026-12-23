@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.20)
-project(ckplots VERSION 0.1.2 LANGUAGES CXX)
+project(ckplots VERSION 0.2.0 LANGUAGES CXX)
 
 # Use as a subproject (add_subdirectory) or install and find_package(ckplots).
 # The libraries need a C++20 compiler and the standard library only.
