@@ -5,6 +5,8 @@
 #include "architecture_icons.hpp"
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace cdiagram::detail {
 
@@ -56,7 +58,12 @@ public:
         path.curve_to(at(cx - rx, cy + kRound * ry), at(cx - kRound * rx, cy + ry), at(cx, cy + ry));
         path.curve_to(at(cx + kRound * rx, cy + ry), at(cx + rx, cy + kRound * ry), at(cx + rx, cy));
     }
-    void shape(cplot::PathItem path) {
+    /// A filled outline from `start`. It is given as a whole: where one grows
+    /// step by step, GCC 14 warns in an optimized build of a write behind its
+    /// end, which there is not.
+    void shape(Point start, std::vector<cplot::PathSegment> steps, bool closed) {
+        cplot::PathItem path;
+        path.subpaths.push_back({start, std::move(steps), closed});
         path.style = filled_;
         canvas_.path(std::move(path));
     }
@@ -70,26 +77,25 @@ private:
 };
 
 void draw_cloud(Pen& pen) {
-    cplot::PathItem path;
-    path.move_to(pen.at(-11, 11));
-    path.curve_to(pen.at(-16.5, 11), pen.at(-19, 7.5), pen.at(-19, 4));
-    path.curve_to(pen.at(-19, 0), pen.at(-16, -3), pen.at(-12.5, -3));
-    path.curve_to(pen.at(-12, -8.5), pen.at(-7.5, -12), pen.at(-2, -12));
-    path.curve_to(pen.at(3, -12), pen.at(7, -9.5), pen.at(8.5, -5));
-    path.curve_to(pen.at(14.5, -5.5), pen.at(19, -2), pen.at(19, 3));
-    path.curve_to(pen.at(19, 7.5), pen.at(15.5, 11), pen.at(11, 11));
-    path.close();
-    pen.shape(std::move(path));
+    using Step = cplot::PathSegment;
+    pen.shape(pen.at(-11, 11),
+              {Step::curve_to(pen.at(-16.5, 11), pen.at(-19, 7.5), pen.at(-19, 4)),
+               Step::curve_to(pen.at(-19, 0), pen.at(-16, -3), pen.at(-12.5, -3)),
+               Step::curve_to(pen.at(-12, -8.5), pen.at(-7.5, -12), pen.at(-2, -12)),
+               Step::curve_to(pen.at(3, -12), pen.at(7, -9.5), pen.at(8.5, -5)),
+               Step::curve_to(pen.at(14.5, -5.5), pen.at(19, -2), pen.at(19, 3)),
+               Step::curve_to(pen.at(19, 7.5), pen.at(15.5, 11), pen.at(11, 11))},
+              true);
 }
 
 void draw_database(Pen& pen) {
-    cplot::PathItem body;
-    body.move_to(pen.at(13, -12));
-    body.line_to(pen.at(13, 12));
-    body.curve_to(pen.at(13, 12 + kRound * 5), pen.at(kRound * 13, 17), pen.at(0, 17));
-    body.curve_to(pen.at(-kRound * 13, 17), pen.at(-13, 12 + kRound * 5), pen.at(-13, 12));
-    body.line_to(pen.at(-13, -12));
-    pen.shape(std::move(body));
+    using Step = cplot::PathSegment;
+    pen.shape(pen.at(13, -12),
+              {Step::line_to(pen.at(13, 12)),
+               Step::curve_to(pen.at(13, 12 + kRound * 5), pen.at(kRound * 13, 17), pen.at(0, 17)),
+               Step::curve_to(pen.at(-kRound * 13, 17), pen.at(-13, 12 + kRound * 5), pen.at(-13, 12)),
+               Step::line_to(pen.at(-13, -12))},
+              false);
     pen.oval(0, -12, 13, 5, true);
     pen.bowl(0, -4, 13, 5);
     pen.bowl(0, 4, 13, 5);
