@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -650,7 +651,8 @@ private:
                                  "it calls a function of a web page, and a picture has none");
             return true;
         }
-        for (const std::string& id : split_commas(ref)) model_.links[id] = link;
+        const auto shared = std::make_shared<const LinkDirective>(std::move(link));
+        for (const std::string& id : split_commas(ref)) model_.links[id] = shared;
         return true;
     }
 

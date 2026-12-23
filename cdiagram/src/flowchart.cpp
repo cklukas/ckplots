@@ -355,7 +355,7 @@ private:
             if (options_.regions != nullptr && !cluster.id.empty())
                 options_.regions->push_back({cluster.id, 2 /* HitRole::Group */, frame});
             if (const auto it = model_.links.find(cluster.id); it != model_.links.end() && !cluster.id.empty())
-                canvas_.add_link(frame, it->second.href, it->second.title, it->second.target);
+                canvas_.add_link(frame, it->second->href, it->second->title, it->second->target);
             ShapeStyle fs;
             fs.stroke = style.stroke.value_or(style_.entity_stroke);
             fs.stroke_width = style.stroke_width.value_or(1.2);
@@ -457,7 +457,7 @@ private:
                 node_labels_[i].draw(canvas_, {c.x + figure.text.x, c.y + figure.text.y}, color);
             }
             if (const auto it = model_.links.find(node.id); it != model_.links.end())
-                canvas_.add_link(box, it->second.href, it->second.title, it->second.target);
+                canvas_.add_link(box, it->second->href, it->second->title, it->second->target);
         }
     }
 

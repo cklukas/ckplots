@@ -559,10 +559,10 @@ TEST_CASE("flowchart grammar: click with links, tooltips and callbacks") {
     click B href "https://example.com/b"
     click C call show() "Tooltip"
     click D show)");
-    CHECK_EQ(r.model.links.at("A").href, std::string("https://example.com/a"));
-    CHECK_EQ(r.model.links.at("A").title, std::string("Open A"));
-    CHECK_EQ(r.model.links.at("A").target, std::string("_blank"));
-    CHECK_EQ(r.model.links.at("B").href, std::string("https://example.com/b"));
+    CHECK_EQ(r.model.links.at("A")->href, std::string("https://example.com/a"));
+    CHECK_EQ(r.model.links.at("A")->title, std::string("Open A"));
+    CHECK_EQ(r.model.links.at("A")->target, std::string("_blank"));
+    CHECK_EQ(r.model.links.at("B")->href, std::string("https://example.com/b"));
     CHECK_EQ(r.model.links.count("C"), std::size_t{0});
     CHECK_EQ(r.said.size(), std::size_t{2});
     CHECK(r.says("(line 5): 'click' is not supported"));

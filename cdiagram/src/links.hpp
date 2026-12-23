@@ -25,6 +25,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -43,6 +44,9 @@ struct LinkDirective {
     bool callback = false;
     std::size_t line = 0;  ///< of the source, where read_click_statement read it
 };
+
+/// A link that one statement gives to several elements, held once.
+using LinkDirectivePtr = std::shared_ptr<const LinkDirective>;
 
 /// Element ref -> link, filled during parse and consulted at draw time.
 using LinkTable = std::map<std::string, LinkDirective, std::less<>>;

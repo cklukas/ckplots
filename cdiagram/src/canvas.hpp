@@ -146,6 +146,11 @@ public:
     /// `title` is an optional tooltip and `target` an optional link target
     /// (e.g. `_blank`). The region is baked onto the scene panel and rendered
     /// as an SVG `<a>` / PDF `/Link`. Empty `href` is ignored.
+    ///
+    /// Every region has a copy of its address, and one statement can link
+    /// thousands of elements to a long one. So the regions of a picture hold
+    /// kMostLinkText bytes at most; those after that are left out, which
+    /// Scene::diagnostics says.
     void add_link(RectF box, std::string href, std::string link_title = {}, std::string target = {});
 
     cplot::Scene bake() const;
@@ -156,6 +161,8 @@ public:
 private:
     std::vector<cplot::SceneItem> items_;
     std::vector<cplot::LinkRegion> links_;
+    std::size_t link_text_ = 0;      ///< bytes of the addresses and tooltips in links_
+    std::size_t links_left_out_ = 0; ///< for want of room for their text
 };
 
 } // namespace cdiagram::detail

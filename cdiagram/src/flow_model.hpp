@@ -20,6 +20,8 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -74,7 +76,7 @@ struct Model {
     std::vector<Edge> edges{};
     std::vector<Cluster> clusters{}; ///< every one has members; parents first
     StyleSheet sheet{};              ///< by node, subgraph and edge id
-    LinkTable links{};               ///< by node and subgraph id
+    std::map<std::string, LinkDirectivePtr> links{};  ///< by node and subgraph id
 };
 
 /// Read the statements of a flowchart. Throws cdiagram::Error for a node whose bracket

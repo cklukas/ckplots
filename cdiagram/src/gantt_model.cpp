@@ -5,6 +5,7 @@
 #include "gantt_model.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <string_view>
 #include <unordered_map>
 
@@ -192,7 +193,7 @@ private:
 
     struct RawLink {
         std::string id;
-        LinkDirective link;
+        LinkDirectivePtr link;
         std::size_t line = 0;
     };
 
@@ -391,8 +392,9 @@ private:
             diagnose_unsupported(options_, kType, statement.number, "call",
                                  "callbacks are not rendered in a static export");
         }
+        const auto shared = std::make_shared<const LinkDirective>(std::move(link));
         for (const std::string& id : words_of(ids, true))
-            raw_links_.push_back({id, link, statement.number});
+            raw_links_.push_back({id, shared, statement.number});
     }
 
     // -- calendar --

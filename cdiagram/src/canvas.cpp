@@ -360,6 +360,14 @@ void Canvas::arrow_head(Point tip, Point from, double length, double spread, Col
 
 void Canvas::add_link(RectF box, std::string href, std::string link_title, std::string target) {
     if (href.empty()) return;
+    // More than a source has room for, when it writes every address once.
+    constexpr std::size_t kMostLinkText = 1000000;
+    const std::size_t size = href.size() + link_title.size() + target.size();
+    if (links_left_out_ > 0 || size > kMostLinkText - link_text_) {
+        ++links_left_out_;
+        return;
+    }
+    link_text_ += size;
     links_.push_back(
         cplot::LinkRegion{box, std::move(href), std::move(link_title), std::move(target)});
 }
@@ -377,6 +385,11 @@ cplot::Scene Canvas::bake() const {
     // the items in the order they were drawn.
     scene.root.add(items_);
     scene.root.link_regions = links_;
+    if (links_left_out_ > 0)
+        scene.diagnostics.push_back(
+            {cworks::Diagnostic::Severity::Warning,
+             "the addresses and tooltips of all links together take more than 1 MB; the last " +
+                 std::to_string(links_left_out_) + " of the elements have no link"});
     return scene;
 }
 
