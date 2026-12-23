@@ -373,8 +373,12 @@ TEST_CASE("architecture: any diagram of any services shows its connections and n
         std::vector<std::pair<std::string, std::string>> ends;
         for (int e = 0; e < edges; ++e) {
             const std::string a = "s" + std::to_string(roll(services)), b = "s" + std::to_string(roll(services));
-            source += "  " + a + ":" + "LRTB"[roll(4)] + (roll(3) == 0 ? " -[label " + std::to_string(e) + "]-> " : " --> ") +
-                      "LRTB"[roll(4)] + ":" + b + "\n";
+            // One roll per statement, so that every compiler tests the same.
+            const char leaves = "LRTB"[roll(4)];
+            const bool labelled = roll(3) == 0;
+            const char arrives = "LRTB"[roll(4)];
+            source += "  " + a + ":" + leaves + (labelled ? " -[label " + std::to_string(e) + "]-> " : " --> ") +
+                      arrives + ":" + b + "\n";
             ends.push_back({a, b});
         }
         const Drawing d = drawn(source);
