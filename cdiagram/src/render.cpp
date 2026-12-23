@@ -5,6 +5,7 @@
 #include "cdiagram/render.hpp"
 
 #include <algorithm>
+#include <new>
 #include <set>
 #include <string>
 #include <vector>
@@ -205,8 +206,10 @@ void add_whole_link(const detail::Document& document, const RenderOptions& optio
 /// every other renderer of the scene, and tells the author.
 void drop_script_links(const detail::Document& document, const RenderOptions& options,
                        cplot::Scene& scene) {
+    std::set<std::string> told;
     const auto dropped = [&](const std::string& href) {
         if (!cplot::is_script_link(href)) return false;
+        if (!told.insert(href).second) return true;
         const std::string& text = document.text();
         const std::size_t at = text.find(href);
         const std::string what = "the link '" + detail::excerpt(href) +
@@ -247,7 +250,9 @@ void drop_repeated(cworks::Diagnostics& diagnostics, std::size_t first) {
 
 } // namespace
 
-cplot::Scene render(std::string_view source, const RenderOptions& options) {
+namespace {
+
+cplot::Scene render_source(std::string_view source, const RenderOptions& options) {
     const DiagramType type = detect_type(source);
     detail::check_extension_options(type, options);
     if (type == DiagramType::Unknown) throw_unknown(source);
@@ -256,6 +261,9 @@ cplot::Scene render(std::string_view source, const RenderOptions& options) {
         options.diagnostics != nullptr ? options.diagnostics->size() : 0;
     const detail::Document document(source, type, options);
     cplot::Scene scene = dispatch(document, options);
+    // What the picture itself had to leave out.
+    for (const cworks::Diagnostic& one : scene.diagnostics)
+        detail::diagnose(options, one.severity, document.type_name() + ": " + one.message);
     add_title(document, options, scene, first_region);
     name_scene(document, scene);
     add_whole_link(document, options, scene);
@@ -264,6 +272,26 @@ cplot::Scene render(std::string_view source, const RenderOptions& options) {
     if (diagram_extension(type) == nullptr) document.report_unused_config(options);
     if (options.diagnostics != nullptr) drop_repeated(*options.diagnostics, first_diagnostic);
     return scene;
+}
+
+} // namespace
+
+cplot::Scene render(std::string_view source, const RenderOptions& options) {
+    // A caller is promised one type of error. Anything else that gets here is
+    // a fault of the library, or of an extension, and is told as one: it must
+    // not end a program that catches what is documented.
+    try {
+        return render_source(source, options);
+    } catch (const cworks::Error&) {
+        throw;
+    } catch (const std::bad_alloc&) {
+        throw Error(cworks::validation_failed("the diagram is too large to be drawn: there is not enough memory"));
+    } catch (const std::exception& error) {
+        cworks::AppError fault = cworks::from_exception(error);
+        fault.summary = "the diagram could not be drawn, because of a fault in the program (" +
+                        std::string(error.what()) + ")";
+        throw Error(std::move(fault));
+    }
 }
 
 cworks::Diagnostics check(std::string_view source) {
