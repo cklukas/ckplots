@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include <ckplots/math.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
@@ -154,11 +153,16 @@ Colours read_colours(const FrontMatter& variables, const DiagramStyle& style,
     c.crit_line = colour("critBorderColor", c.crit_fill);
     c.text_outside = colour("taskTextOutsideColor", style.text);
     c.grid = colour("gridColor", style.grid);
-    c.excluded = colour("excludeBkgColor", style.muted.with_alpha(0.16));
+    // Names stand on these, so an author's choice must leave them readable.
+    const auto backdrop = [&](std::string_view key, Color fallback) {
+        const Color chosen = colour(key, fallback);
+        return chosen == fallback ? fallback : backdrop_tint(chosen, style);
+    };
+    c.excluded = backdrop("excludeBkgColor", style.muted.with_alpha(0.16));
     c.marker = colour("vertLineColor", style.accent);
-    c.bands = {colour("sectionBkgColor", style.node_stroke.with_alpha(0.10)),
-               colour("altSectionBkgColor", cplot::colors::transparent),
-               colour("sectionBkgColor2", style.muted.with_alpha(0.08)),
+    c.bands = {backdrop("sectionBkgColor", style.node_stroke.with_alpha(0.10)),
+               backdrop("altSectionBkgColor", cplot::colors::transparent),
+               backdrop("sectionBkgColor2", style.muted.with_alpha(0.08)),
                cplot::colors::transparent};
     return c;
 }
@@ -177,11 +181,14 @@ struct TimeScale {
     double right() const { return left + width; }
     /// The instants at the plot's own edges, within the calendar.
     Millis first_visible() const {
-        return std::max(kFirstInstant, lo - std::llround(kEdge / per_ms()));
+        return std::max(kFirstInstant, lo - edge());
     }
     Millis last_visible() const {
-        return std::min(kLastInstant, hi + std::llround(kEdge / per_ms()));
+        return std::min(kLastInstant, hi + edge());
     }
+
+private:
+    Millis edge() const { return static_cast<Millis>(kEdge / per_ms()) + 1; }
 };
 
 /// The time the chart covers: every start, end and mark.
@@ -515,18 +522,6 @@ std::vector<Band> arrange(const GanttModel& model, const Settings& settings, con
     return bands;
 }
 
-/// Black or white, whichever is easier to read on `fill`.
-Color text_on(Color fill) {
-    const auto linear = [](std::uint8_t channel) {
-        const double c = channel / 255.0;
-        return c <= 0.04045 ? c / 12.92 : ckplots::math::pow((c + 0.055) / 1.055, 2.4);
-    };
-    const double luminance =
-        0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
-    // The luminance at which black and white have the same contrast ratio.
-    return luminance > 0.1791 ? cplot::colors::black : cplot::colors::white;
-}
-
 /// The days on which no work is done, as one block per run of them.
 void shade_excluded(Canvas& canvas, const GanttModel& model, const TimeScale& scale, double top,
                     double bottom, Color colour, const RenderOptions& options) {
@@ -726,7 +721,7 @@ cplot::Scene build_gantt(const Document& document, const RenderOptions& options)
             const auto line = std::lower_bound(marker_lines.begin(), marker_lines.end(), placed.text.from);
             if (placed.inside)
                 placed.label.draw(canvas, {(placed.text.from + placed.text.to) / 2.0, middle},
-                                  text_on(*bar.fill));
+                                  text_on(*bar.fill, style));
             else if (line != marker_lines.end() && *line <= placed.text.to)
                 placed.label.draw_masked(canvas, anchor, colours.text_outside, style.label_mask,
                                          HAlign::Left, VAlign::Middle);

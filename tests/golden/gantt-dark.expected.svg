@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="859.34" height="513.45" viewBox="0 0 859.34 513.45" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-4fa3f139ce6a-title">
-  <title id="ck-4fa3f139ce6a-title">Adding GANTT diagram functionality to mermaid</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="859.34" height="513.45" viewBox="0 0 859.34 513.45" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-287581090715-title">
+  <title id="ck-287581090715-title">Adding GANTT diagram functionality to mermaid</title>
   <metadata>cdiagram</metadata>
   <g transform="matrix(1 0 0 1 0 28.25)">
   <rect x="16" y="16" width="819.34" height="102" fill="#B39DDB" fill-opacity="0.1"/>
@@ -20,20 +20,20 @@
   <path d="M 128.34 21 L 185.97 21 C 187.63 21 188.97 22.34 188.97 24 L 188.97 38 C 188.97 39.66 187.63 41 185.97 41 L 128.34 41 C 126.68 41 125.34 39.66 125.34 38 L 125.34 24 C 125.34 22.34 126.68 21 128.34 21 Z" fill="#6E6E80" stroke="#6E6E80" stroke-width="1"/>
   <text x="193.97" y="33.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Completed task</text>
   <path d="M 223.79 45 L 376.88 45 C 378.54 45 379.88 46.34 379.88 48 L 379.88 62 C 379.88 63.66 378.54 65 376.88 65 L 223.79 65 C 222.13 65 220.79 63.66 220.79 62 L 220.79 48 C 220.79 46.34 222.13 45 223.79 45 Z" fill="#5B8DBE" stroke="#5B8DBE" stroke-width="1"/>
-  <text x="300.34" y="57.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Active task</text>
+  <text x="300.34" y="57.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1E1E28" text-anchor="middle">Active task</text>
   <path d="M 382.88 69 L 599.61 69 C 601.27 69 602.61 70.34 602.61 72 L 602.61 86 C 602.61 87.66 601.27 89 599.61 89 L 382.88 89 C 381.22 89 379.88 87.66 379.88 86 L 379.88 72 C 379.88 70.34 381.22 69 382.88 69 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
-  <text x="491.25" y="81.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task</text>
+  <text x="491.25" y="81.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1E1E28" text-anchor="middle">Future task</text>
   <path d="M 605.61 93 L 822.34 93 C 823.99 93 825.34 94.34 825.34 96 L 825.34 110 C 825.34 111.66 823.99 113 822.34 113 L 605.61 113 C 603.95 113 602.61 111.66 602.61 110 L 602.61 96 C 602.61 94.34 603.95 93 605.61 93 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
-  <text x="713.97" y="105.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task2</text>
+  <text x="713.97" y="105.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1E1E28" text-anchor="middle">Future task2</text>
   <text x="22" y="207.88" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#EBEBF2">Critical tasks</text>
   <path d="M 128.34 123 L 154.15 123 C 155.81 123 157.15 124.34 157.15 126 L 157.15 140 C 157.15 141.66 155.81 143 154.15 143 L 128.34 143 C 126.68 143 125.34 141.66 125.34 140 L 125.34 126 C 125.34 124.34 126.68 123 128.34 123 Z" fill="#6E6E80" stroke="#D9704C" stroke-width="2"/>
   <text x="162.15" y="135.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Completed task in the critical line</text>
   <path d="M 191.97 147 L 249.61 147 C 251.27 147 252.61 148.34 252.61 150 L 252.61 164 C 252.61 165.66 251.27 167 249.61 167 L 191.97 167 C 190.32 167 188.97 165.66 188.97 164 L 188.97 150 C 188.97 148.34 190.32 147 191.97 147 Z" fill="#6E6E80" stroke="#D9704C" stroke-width="2"/>
   <text x="257.61" y="159.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Implement parser and jison</text>
   <path d="M 255.61 171 L 408.7 171 C 410.36 171 411.7 172.34 411.7 174 L 411.7 188 C 411.7 189.66 410.36 191 408.7 191 L 255.61 191 C 253.95 191 252.61 189.66 252.61 188 L 252.61 174 C 252.61 172.34 253.95 171 255.61 171 Z" fill="#5B8DBE" stroke="#D9704C" stroke-width="2"/>
-  <text x="332.15" y="183.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Create tests for parser</text>
+  <text x="332.15" y="183.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1E1E28" text-anchor="middle">Create tests for parser</text>
   <path d="M 414.7 195 L 631.43 195 C 633.08 195 634.43 196.34 634.43 198 L 634.43 212 C 634.43 213.66 633.08 215 631.43 215 L 414.7 215 C 413.04 215 411.7 213.66 411.7 212 L 411.7 198 C 411.7 196.34 413.04 195 414.7 195 Z" fill="#D9704C" stroke="#D9704C" stroke-width="1"/>
-  <text x="523.06" y="207.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task in critical line</text>
+  <text x="523.06" y="207.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1E1E28" text-anchor="middle">Future task in critical line</text>
   <path d="M 637.43 219 L 695.06 219 C 696.72 219 698.06 220.34 698.06 222 L 698.06 236 C 698.06 237.66 696.72 239 695.06 239 L 637.43 239 C 635.77 239 634.43 237.66 634.43 236 L 634.43 222 C 634.43 220.34 635.77 219 637.43 219 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
   <text x="703.06" y="231.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Create tests for renderer</text>
   <path d="M 701.06 243 L 726.88 243 C 728.54 243 729.88 244.34 729.88 246 L 729.88 260 C 729.88 261.66 728.54 263 726.88 263 L 701.06 263 C 699.41 263 698.06 261.66 698.06 260 L 698.06 246 C 698.06 244.34 699.41 243 701.06 243 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>

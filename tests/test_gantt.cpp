@@ -22,6 +22,7 @@
 #include "gantt_model.hpp"
 #include "golden_check.hpp"
 #include "source.hpp"
+#include "style.hpp"
 
 using namespace cdiagram::detail;
 using cdiagram::RenderOptions;
@@ -211,19 +212,6 @@ bool within(RectF a, RectF b) {
     return a.x >= b.x && a.x + a.w <= b.x + b.w && a.y >= b.y && a.y + a.h <= b.y + b.h;
 }
 
-/// The contrast ratio of WCAG 2 between two opaque colours.
-double contrast(Color a, Color b) {
-    const auto luminance = [](Color c) {
-        const auto linear = [](double channel) {
-            const double v = channel / 255.0;
-            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
-        };
-        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
-    };
-    const double la = luminance(a), lb = luminance(b);
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
-}
-
 /// What must hold for every picture, whatever is in it: nothing leaves it,
 /// no two texts meet, and a text that meets a task's box lies inside it and
 /// can be read there.
@@ -244,7 +232,7 @@ void check_readable(const std::string& source, const RenderOptions& options, con
         for (std::size_t j = 0; j < picture.boxes.size(); ++j) {
             if (tasks[j].vert || !overlap(text.box, picture.boxes[j])) continue;
             if (!within(text.box, picture.boxes[j])) fail("text crosses the edge of a bar", text.text);
-            if (contrast(text.colour, picture.fills[j]) < 4.5) fail("text is hard to read", text.text);
+            if (cplot::contrast_ratio(text.colour, picture.fills[j]) < cplot::kReadableContrast) fail("text is hard to read", text.text);
         }
     }
     for (std::size_t i = 0; i < picture.boxes.size(); ++i) {
@@ -771,6 +759,37 @@ TEST_CASE("gantt: pictures are readable in every theme") {
     sources.emplace_back("plain", plain);
     for (const auto& [name, source] : sources)
         for (const auto& [look, options] : looks()) check_readable(source, options, name + ", " + look);
+}
+
+TEST_CASE("gantt: an author's colours keep the names readable") {
+    const auto with = [](const std::string& variables) {
+        return "%%{init: {\"themeVariables\": {" + variables + "}}}%%\n" +
+               chart("section One\nA :2026-01-01, 30d\nB :active, 2026-01-01, 30d\nC :crit, 2026-01-01, 30d\n"
+                     "D :done, 2026-01-01, 30d\n");
+    };
+    for (const char* colour : {"black", "white", "#777", "yellow", "navy", "red"}) {
+        const std::string c = std::string("\"") + colour + "\"";
+        const std::string source = with("\"taskBkgColor\": " + c + ", \"activeTaskBkgColor\": " + c +
+                                        ", \"critBkgColor\": " + c + ", \"doneTaskBkgColor\": " + c);
+        for (const auto& [look, options] : looks()) check_readable(source, options, colour + (", " + look));
+    }
+    // A black band stays a hint of black under dark text.
+    for (const auto& [look, options] : looks()) {
+        cworks::Diagnostics diagnostics;
+        RenderOptions reported = options;
+        reported.diagnostics = &diagnostics;
+        const cplot::Scene scene =
+            cdiagram::render(with("\"sectionBkgColor\": \"black\", \"excludeBkgColor\": \"white\""), reported);
+        CHECK(diagnostics.empty());
+        const std::vector<cplot::PlacedItem> items = cplot::collect_items(scene.root);
+        const auto* band = std::get_if<cplot::PathItem>(items.front().item);
+        const auto* rect = std::get_if<cplot::RectItem>(items.front().item);
+        const cplot::ShapeStyle* shape = band ? &band->style : rect ? &rect->style : nullptr;
+        REQUIRE(shape != nullptr && shape->fill.has_value());
+        const DiagramStyle style = style_for(options);
+        CHECK(cplot::contrast_ratio(cplot::composite(*shape->fill, style.label_mask), style.text) >=
+              cplot::kReadableContrast);
+    }
 }
 
 TEST_CASE("gantt: ticks never run into each other, from milliseconds to millennia") {

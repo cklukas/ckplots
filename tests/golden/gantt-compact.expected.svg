@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="400" height="233.85" viewBox="0 0 400 233.85" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-ac34bb769e00-title">
-  <title id="ck-ac34bb769e00-title">Timeline - Gantt Sampler</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="233.85" viewBox="0 0 400 233.85" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-34f79cc69682-title">
+  <title id="ck-34f79cc69682-title">Timeline - Gantt Sampler</title>
   <metadata>cdiagram</metadata>
   <g transform="matrix(1 0 0 1 0 28.25)">
   <rect x="16" y="54.4" width="384" height="30" fill="#9370DB" fill-opacity="0.1"/>
@@ -29,7 +29,7 @@
   <text x="225.46" y="72.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">71</text>
   <text x="22" y="102.28" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Issue19401</text>
   <path d="M 212 89.4 L 387 89.4 C 388.66 89.4 390 90.74 390 92.4 L 390 106.4 C 390 108.06 388.66 109.4 387 109.4 L 212 109.4 C 210.34 109.4 209 108.06 209 106.4 L 209 92.4 C 209 90.74 210.34 89.4 212 89.4 Z" fill="#5F9EA0" stroke="#5F9EA0" stroke-width="1"/>
-  <text x="299.5" y="102.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">36</text>
+  <text x="299.5" y="102.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">36</text>
   <text x="22" y="144.28" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Issue1300</text>
   <path d="M 187.31 119.4 L 222.44 119.4 C 224.1 119.4 225.44 120.74 225.44 122.4 L 225.44 136.4 C 225.44 138.06 224.1 139.4 222.44 139.4 L 187.31 139.4 C 185.65 139.4 184.31 138.06 184.31 136.4 L 184.31 122.4 C 184.31 120.74 185.65 119.4 187.31 119.4 Z" fill="#9370DB" stroke="#9370DB" stroke-width="1"/>
   <text x="204.88" y="132.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">94</text>
