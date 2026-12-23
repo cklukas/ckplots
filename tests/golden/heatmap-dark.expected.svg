@@ -26,7 +26,7 @@
   <text x="132.43" y="167.61" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#EBEBF2" text-anchor="middle">99%</text>
   <rect x="153.43" y="157.35" width="38" height="15" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1"/>
   <rect x="192.93" y="156.85" width="39" height="16" fill="#1E87BB"/>
-  <text x="212.43" y="167.61" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#1E1E28" text-anchor="middle">65%</text>
+  <text x="212.43" y="167.61" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#000000" text-anchor="middle">65%</text>
   <rect x="232.93" y="156.85" width="39" height="16" fill="#081D58"/>
   <text x="252.43" y="167.61" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#EBEBF2" text-anchor="middle">100%</text>
   <rect x="282.93" y="156.85" width="39" height="16" fill="#2262AA"/>

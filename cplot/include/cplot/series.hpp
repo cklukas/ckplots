@@ -170,7 +170,8 @@ std::optional<ErrorDisplay> error_display_from_name(std::string_view name);
 struct ErrorBarStyle {
     double cap = 3.0;            ///< half cap width in px; 0 = no end cap
     double width = 0.0;         ///< stroke width in px; 0 = 0.7 × series stroke
-    std::optional<Color> color; ///< whisker colour; unset = series colour
+    std::optional<Color> color; ///< whisker colour; unset = series colour, on
+                                ///< bars the theme's text colour
     double band_alpha = 0.18;   ///< fill opacity when drawn as a band
 };
 
@@ -280,7 +281,8 @@ public:
         err_style_.cap = px;
         return self();
     }
-    /// Whisker colour (defaults to the series colour).
+    /// Whisker colour (defaults to the series colour, on bars to the theme's
+    /// text colour, which shows on the bar as well as beside it).
     Derived& error_color(Color color) {
         err_style_.color = color;
         return self();
@@ -409,6 +411,25 @@ struct StrokeSegment {
     double half_width = 0.8;
 };
 
+/// Where marks of a size in pixels stand along an axis (columns at numeric x
+/// positions, arrows): the centres of the outermost ones, in pixels, and how
+/// far any of them reaches to either side of its centre.
+struct ColumnMarks {
+    bool any = false;
+    double first = 0.0;
+    double last = 0.0;
+    double half_width = 0.0;
+    /// An explicit Axis::range() stays as it is, and cuts the marks at its ends.
+    bool yields_to_range = false;
+};
+
+/// One arrow of a vector field, placed on the canvas.
+struct Arrow {
+    Point at;      ///< the sample, and the middle of the arrow
+    double ux, uy; ///< direction in pixels, length 1
+    double size;   ///< size of the vector in data units
+};
+
 /// Everything a series needs to turn data into scene items.
 struct GeomContext {
     const Scale& x;
@@ -418,9 +439,9 @@ struct GeomContext {
     double stroke_width = 1.6;       ///< resolved stroke width
     std::size_t bar_group_index = 0; ///< position within grouped bars
     std::size_t bar_group_count = 1; ///< number of bar series sharing the axis
-    const std::vector<double>* stack_base = nullptr; ///< per-category stack offsets
+    const std::vector<double>* stack_base = nullptr; ///< per-row stack offsets
     const std::vector<double>* stack_top = nullptr;  ///< per-point stacked area tops
-    const std::vector<double>* stack_totals = nullptr; ///< per-category totals (100% stacks)
+    const std::vector<double>* stack_totals = nullptr; ///< per-row totals (100% stacks)
     Point polar_center{0.0, 0.0}; ///< center for pie/radar panels
     double polar_radius = 0.0;    ///< outer radius for pie/radar panels
     bool pie_callout_labels = false; ///< pie: labels are drawn outside via
@@ -444,6 +465,29 @@ struct GeomContext {
     /// Where data lines are cut. Null leaves them whole: a panel hides what
     /// lies outside its plot area, and keeps the line's full extent.
     const RectF* clip = nullptr;
+    /// Where point symbols go that stand inside the plot but reach over its
+    /// edge. The panel draws these uncut: a symbol stands for a place, and a
+    /// quarter of a disc at the origin does not show one. Null leaves them
+    /// with the other marks.
+    std::vector<SceneItem>* edge_marks = nullptr;
+    /// The band of the category axis each of the series' own categories
+    /// takes: entry i belongs to x_category_names()[i]. The axis owns the
+    /// bands, so a series that lists its categories in another order, or only
+    /// some of them, still draws each at its own name. Null means the series'
+    /// categories are the axis' bands in order.
+    const std::vector<std::size_t>* x_slots = nullptr;
+    const std::vector<std::size_t>* y_slots = nullptr;
+
+    /// The band that category `row` of this series takes, and its centre pixel.
+    std::size_t x_slot(std::size_t row) const { return slot(x_slots, row); }
+    std::size_t y_slot(std::size_t row) const { return slot(y_slots, row); }
+    double x_center(std::size_t row) const { return x.map_category(x_slot(row)); }
+    double y_center(std::size_t row) const { return y.map_category(y_slot(row)); }
+
+private:
+    static std::size_t slot(const std::vector<std::size_t>* slots, std::size_t row) {
+        return slots != nullptr && row < slots->size() ? (*slots)[row] : row;
+    }
 };
 
 } // namespace detail
@@ -482,6 +526,20 @@ public:
 
     // -- internal pipeline hooks ------------------------------------------
     virtual Extent extent() const = 0;
+    /// What a logarithmic axis has to hold: the series' values, without the
+    /// zero line that bars and areas start from and without whisker ends at
+    /// or below zero. Neither has a place on such an axis, and neither needs
+    /// one: a bar starts at the axis' end and a whisker runs off it. A value
+    /// at or below zero that remains here is one the axis cannot show.
+    virtual Extent log_extent() const { return extent(); }
+    /// The marks of a series that have a size in pixels and stand at numeric
+    /// positions (bars, candles, arrows), along x or along y, on the scales
+    /// given. The panel gives the axis room for the first and the last of
+    /// them, so that none is cut.
+    virtual detail::ColumnMarks end_marks(const Scale& /*x*/, const Scale& /*y*/,
+                                          bool /*on_y*/) const {
+        return {};
+    }
     /// Number of data points the series carries — drives the
     /// large-data limits (RenderLimits, checked in Figure::build_scene).
     virtual std::size_t point_count() const = 0;
@@ -505,6 +563,9 @@ public:
     /// with a centre gap (Scale::mirrored) instead of a plain signed
     /// linear axis — the unjoined population pyramid layout.
     virtual bool wants_mirrored_value_axis() const { return false; }
+    /// The series' own categories, one per row it draws at a category and in
+    /// its own order. The panel gives each a band of the axis by name (see
+    /// GeomContext::x_center); a name listed twice takes two bands.
     virtual std::vector<std::string> category_names() const { return {}; }
     virtual std::vector<std::string> x_category_names() const { return category_names(); }
     virtual std::vector<std::string> y_category_names() const { return category_names(); }
@@ -613,9 +674,10 @@ public:
                std::span<const double> y);
 
     LineSeries& set_data(std::span<const double> x, std::span<const double> y);
-    /// A line over an ordered categorical x axis. Points are centred in the
-    /// same category bands used by bars, so categorical lines and bars can
-    /// be combined without a second layout implementation.
+    /// A line over a categorical x axis. Points are centred in the same
+    /// category bands used by bars, so categorical lines and bars can be
+    /// combined without a second layout implementation. The line runs through
+    /// its points in the order the axis has them.
     LineSeries& set_data(std::vector<std::string> categories,
                          std::span<const double> y);
     /// Turn a categorical line on its side to accompany horizontal bars
@@ -674,6 +736,7 @@ public:
     /// trend_label(true).
     LineSeries& trend_label_text(std::string text);
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
@@ -690,6 +753,10 @@ public:
     const std::vector<double>& y_data() const { return y_; }
     const ErrorData& y_error_data() const { return err_y_; }
     const ErrorData& x_error_data() const { return err_x_; }
+
+private:
+    /// This line with its points at the bands `slots` names, in axis order.
+    LineSeries placed_at(const std::vector<std::size_t>& slots) const;
 
 protected:
     std::vector<double> x_, y_, band_lo_, band_hi_;
@@ -768,6 +835,7 @@ public:
     /// Draw a colorbar legend for the color-by scale.
     ScatterSeries& colorbar(bool value = true);
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
@@ -831,6 +899,7 @@ public:
     ErrorDeltas value_error_deltas() const { return err_.resolve(values_); }
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     void build_overlay_geometry(const detail::GeomContext& ctx,
@@ -1027,6 +1096,7 @@ public:
     const ErrorData& value_error_data() const { return err_; }
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }
@@ -1196,6 +1266,8 @@ public:
     XBarSeries& bar_width(double px);
 
     Extent extent() const override;
+    detail::ColumnMarks end_marks(const Scale& x, const Scale& y, bool on_y) const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
@@ -1241,6 +1313,7 @@ public:
     AreaSeries& error_display(ErrorDisplay display);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     void build_overlay_geometry(const detail::GeomContext& ctx,
@@ -1336,6 +1409,7 @@ public:
     HistogramSeries& trim_percentile(double p);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }
@@ -1410,6 +1484,7 @@ public:
     DensitySeries& fill(bool value);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }
@@ -1476,6 +1551,7 @@ public:
     const ErrorData& y_error_data() const { return err_y_; }
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
@@ -1674,6 +1750,7 @@ public:
     SpectrogramSeries& colorbar(bool value = true);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }
@@ -1708,6 +1785,7 @@ public:
                               std::size_t cols);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return colors_.size(); }
@@ -1754,11 +1832,14 @@ public:
     QuiverSeries& heads(bool value = true);
 
     Extent extent() const override;
+    detail::ColumnMarks end_marks(const Scale& x, const Scale& y, bool on_y) const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
 
 private:
+    double longest_arrow(const std::vector<detail::Arrow>& arrows) const; ///< in pixels
+
     std::vector<double> x_, y_, u_, v_;
     double max_length_ = 0.0;      ///< pixels; 0 = relative_length_ applies
     double relative_length_ = 0.75;
@@ -2086,13 +2167,10 @@ public:
     /// Draw a colorbar legend for the color-by scale.
     BubbleSeries& colorbar(bool value = true);
     /// Label each bubble with its own y-value (detail::format_tick_value).
-    /// Unlike line/scatter, the label is drawn CENTERED on the bubble
-    /// itself -- a deterministic, fixed rule (the bubble's own center),
-    /// matching how bubble charts elsewhere (e.g. Google Charts) always
-    /// show an identifier on the bubble; see also the mapping overload,
-    /// the usual way to supply a real per-bubble identifier. The text
-    /// colour switches between a light and dark theme colour based on the
-    /// bubble's own fill luminance so it stays legible on either.
+    /// Unlike line/scatter, the label is centred on the bubble itself, in
+    /// a colour that reads against its fill; a bubble too small for its
+    /// text has it beside. See also the overload with names, the usual way
+    /// to give each bubble an identifier.
     BubbleSeries& point_labels(bool value = true);
     /// Label each bubble from a separate name/annotation column (e.g. a
     /// country or product identifier) instead of its y-value. Must match
@@ -2153,6 +2231,8 @@ public:
     OhlcSeries& wick_width(double px);
 
     Extent extent() const override;
+    Extent log_extent() const override;
+    detail::ColumnMarks end_marks(const Scale& x, const Scale& y, bool on_y) const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
@@ -2231,6 +2311,7 @@ public:
     WaterfallSeries& value_labels(bool value = true);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }
@@ -2243,6 +2324,9 @@ public:
     std::pair<double, double> bar_span(std::size_t index) const;
 
 private:
+    /// The span of every bar, in one pass over the running total.
+    std::vector<std::pair<double, double>> bar_spans() const;
+
     std::vector<std::string> categories_;
     std::vector<double> values_;
     std::vector<bool> totals_;
@@ -2261,6 +2345,7 @@ public:
     ECDFSeries& set_data(std::span<const double> values);
 
     Extent extent() const override;
+    Extent log_extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return values_.size(); }

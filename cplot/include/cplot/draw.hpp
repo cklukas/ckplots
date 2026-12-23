@@ -48,7 +48,11 @@ struct DrawOptions {
 /// of a LineSeries is cut at `plot` rather than merely hidden outside it, so a
 /// curve that runs far beyond the frame leaves no far coordinates in the scene.
 ///
-/// Throws cworks::Error for a series that draws in polar or pie coordinates.
+/// The scales are taken as they are, so they have to fit the series: throws
+/// cplot::Error for a series that draws in polar or pie coordinates, for a
+/// category the scale does not have, and for a value the scale has no place
+/// for, such as zero on a logarithmic one (Scale::has_position; leave such a
+/// value out by passing NaN).
 [[nodiscard]] Group draw_series(std::span<const Series* const> series, const Scale& x,
                                 const Scale& y, const RectF& plot, const Theme& theme,
                                 const DrawOptions& options = {});

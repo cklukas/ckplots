@@ -57,6 +57,7 @@ struct PanelLayers {
     std::optional<RectF> clip;            ///< cuts `marks`; unset = no clipping
     std::vector<SceneItem> under;         ///< plot background, grid
     std::vector<SceneItem> marks;         ///< data marks, the series' own geometry
+    std::vector<SceneItem> edge_marks;    ///< point symbols on the plot's edge, not cut
     std::vector<SceneItem> over;          ///< axes, tick labels, title, legend
     std::vector<LinkRegion> link_regions; ///< per-element hyperlinks
     std::vector<HitRegion> hit_regions;   ///< native hit targets, not exported
@@ -84,6 +85,11 @@ struct PanelLayers {
         group.hit_regions = std::move(hit_regions);
         group.add(std::move(under));
         group.add(std::move(data));
+        if (!edge_marks.empty()) {
+            Group edge;
+            edge.add(std::move(edge_marks));
+            group.add(std::move(edge));
+        }
         group.add(std::move(over));
         return group;
     }

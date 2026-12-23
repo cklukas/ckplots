@@ -16,11 +16,11 @@
 
 #include <cworks/app_error.hpp>
 #include <ckplots/math.hpp>
-#include <ckplots/math.hpp>
 
 #include "cplot/figure.hpp"
 #include "cplot/theme.hpp"
 #include "internal.hpp"
+#include "reach.hpp"
 
 namespace cplot {
 
@@ -28,21 +28,6 @@ namespace {
 
 constexpr double kPi = 3.141592653589793238462643383279502884;
 constexpr double kSqrt3 = 1.732050807568877293527446341505872367;
-
-std::pair<double, double> padded_constant(double input) {
-    const long double value = static_cast<long double>(input);
-    const long double delta = std::max(0.5L, std::abs(value) * 1.0e-12L);
-    const long double max = std::numeric_limits<double>::max();
-    double lo = static_cast<double>(std::max(-max, value - delta));
-    double hi = static_cast<double>(std::min(max, value + delta));
-    if (!(hi > lo)) {
-        lo = std::nextafter(input, -std::numeric_limits<double>::infinity());
-        hi = std::nextafter(input, std::numeric_limits<double>::infinity());
-    }
-    if (!std::isfinite(lo)) lo = input;
-    if (!std::isfinite(hi)) hi = input;
-    return {lo, hi};
-}
 
 void require_grid(std::span<const double> x, std::span<const double> y,
                   std::size_t value_count, std::size_t rows,
@@ -71,13 +56,15 @@ void require_grid(std::span<const double> x, std::span<const double> y,
     if (!increasing(x) || !increasing(y))
         throw Error(cworks::validation_failed(std::string(what) +
             ": x and y coordinates must be finite and strictly increasing"));
+    detail::check_drawable(x, what);
+    detail::check_drawable(y, what);
 }
 
 std::vector<double> cell_edges(const std::vector<double>& centers) {
     if (centers.empty()) return {};
     std::vector<double> edges(centers.size() + 1);
     if (centers.size() == 1) {
-        std::tie(edges[0], edges[1]) = padded_constant(centers[0]);
+        std::tie(edges[0], edges[1]) = detail::widened_when_constant(centers[0], centers[0]);
         return edges;
     }
     edges[0] = centers[0] - (centers[1] - centers[0]) / 2.0;
@@ -85,6 +72,56 @@ std::vector<double> cell_edges(const std::vector<double>& centers) {
         edges[i] = (centers[i - 1] + centers[i]) / 2.0;
     edges.back() = centers.back() + (centers.back() - centers[centers.size() - 2]) / 2.0;
     return edges;
+}
+
+bool is_log(ScaleKind kind) {
+    return kind == ScaleKind::Log10 || kind == ScaleKind::Log2 || kind == ScaleKind::Ln;
+}
+
+/// The outermost edges of cells with these centres on a logarithmic axis, where
+/// halfway between two centres is their geometric mean. A centre at or below
+/// zero has no place there, and is what is returned then.
+std::pair<double, double> log_edges(const std::vector<double>& centers) {
+    const double first = centers.front(), last = centers.back();
+    if (!(first > 0.0)) return {first, last};
+    if (centers.size() == 1) return {first / 2.0, first * 2.0};
+    return {first * std::sqrt(first / centers[1]),
+            last * std::sqrt(last / centers[centers.size() - 2])};
+}
+
+/// The pixel positions of the cells' edges: halfway between the centres as they
+/// stand on the axis, so that on any scale a cell surrounds its centre.
+std::vector<double> edge_pixels(const std::vector<double>& centers, const Scale& scale) {
+    if (centers.size() > 1 && scale.kind() != ScaleKind::Linear &&
+        scale.kind() != ScaleKind::DateTime) {
+        std::vector<double> at(centers.size());
+        for (std::size_t i = 0; i < centers.size(); ++i) at[i] = scale.map(centers[i]);
+        return cell_edges(at);
+    }
+    std::vector<double> edges = cell_edges(centers);
+    if (is_log(scale.kind())) std::tie(edges.front(), edges.back()) = log_edges(centers);
+    for (double& edge : edges) edge = scale.map(edge);
+    return edges;
+}
+
+Extent grid_extent(const std::vector<double>& x, const std::vector<double>& y) {
+    Extent extent;
+    if (x.empty() || y.empty()) return extent;
+    const std::vector<double> xe = cell_edges(x);
+    const std::vector<double> ye = cell_edges(y);
+    extent.include(xe.front(), ye.front());
+    extent.include(xe.back(), ye.back());
+    return extent;
+}
+
+Extent grid_log_extent(const std::vector<double>& x, const std::vector<double>& y) {
+    Extent extent;
+    if (x.empty() || y.empty()) return extent;
+    const auto [x_lo, x_hi] = log_edges(x);
+    const auto [y_lo, y_hi] = log_edges(y);
+    extent.include(x_lo, y_lo);
+    extent.include(x_hi, y_hi);
+    return extent;
 }
 
 std::pair<double, double> finite_range(std::span<const double> values) {
@@ -101,8 +138,7 @@ std::pair<double, double> finite_range(std::span<const double> values) {
         }
     }
     if (!valid) return {0.0, 1.0};
-    if (lo == hi) return padded_constant(lo);
-    return {lo, hi};
+    return detail::widened_when_constant(lo, hi);
 }
 
 Extent finite_xy_extent(std::span<const double> x, std::span<const double> y) {
@@ -110,34 +146,21 @@ Extent finite_xy_extent(std::span<const double> x, std::span<const double> y) {
     for (std::size_t i = 0; i < std::min(x.size(), y.size()); ++i) {
         if (std::isfinite(x[i]) && std::isfinite(y[i])) extent.include(x[i], y[i]);
     }
-    const auto expand_constant = [](double& lo, double& hi) {
-        if (lo != hi) return;
-        std::tie(lo, hi) = padded_constant(lo);
-    };
     if (extent.valid) {
-        expand_constant(extent.x_lo, extent.x_hi);
-        expand_constant(extent.y_lo, extent.y_hi);
+        std::tie(extent.x_lo, extent.x_hi) =
+            detail::widened_when_constant(extent.x_lo, extent.x_hi);
+        std::tie(extent.y_lo, extent.y_hi) =
+            detail::widened_when_constant(extent.y_lo, extent.y_hi);
     }
     return extent;
 }
 
 double normalized_between(double value, double lo, double hi) {
-    if (!(hi > lo)) return 0.5;
-    // Only opposite-signed endpoints can overflow a direct subtraction.
-    // Halving first is exact in binary and keeps both differences finite.
-    if (lo < 0.0 && hi > 0.0)
-        return (value / 2.0 - lo / 2.0) / (hi / 2.0 - lo / 2.0);
-    return (value - lo) / (hi - lo);
+    return hi > lo ? (value - lo) / (hi - lo) : 0.5;
 }
 
 double interpolate_between(double lo, double hi, double fraction) {
-    if (fraction >= 0.0 && fraction <= 1.0)
-        return (1.0 - fraction) * lo + fraction * hi;
-    const double half_span = hi / 2.0 - lo / 2.0;
-    const double value = lo + (fraction * 2.0) * half_span;
-    if (std::isfinite(value)) return value;
-    return std::signbit(value) ? -std::numeric_limits<double>::max()
-                               : std::numeric_limits<double>::max();
+    return (1.0 - fraction) * lo + fraction * hi;
 }
 
 std::pair<double, double> sample_statistics(std::span<const double> values,
@@ -220,11 +243,39 @@ double pixels_per_unit(const Scale& scale, double value) {
     if (scale.kind() == ScaleKind::Linear || scale.kind() == ScaleKind::DateTime)
         return span != 0.0 ? (scale.pixel_hi() - scale.pixel_lo()) / span : 0.0;
     // Any other scale stretches from place to place, so the slope of the
-    // mapping is taken beside the value, on a step in proportion to it: a
-    // logarithmic scale then never steps over zero.
-    const double step = 1e-6 * (value != 0.0 ? std::abs(value) : std::abs(span));
+    // mapping is taken beside the value, on a step small against the distance
+    // the scale changes over: the value itself, which on a logarithmic scale
+    // also never steps over zero, or the linear part of a symlog scale.
+    double reach = value != 0.0 ? std::abs(value) : std::abs(span);
+    if (scale.kind() == ScaleKind::Symlog)
+        reach = std::max(std::abs(value), scale.linthresh());
+    const double step = 1e-6 * reach;
     if (!(step > 0.0)) return 0.0;
     return (scale.map(value + step) - scale.map(value - step)) / (2.0 * step);
+}
+
+using detail::Arrow;
+
+/// The arrows of a vector field on two scales.
+std::vector<Arrow> arrows_on(const Scale& sx, const Scale& sy, std::span<const double> x,
+                             std::span<const double> y, std::span<const double> u,
+                             std::span<const double> v) {
+    std::vector<Arrow> arrows;
+    arrows.reserve(x.size());
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        const double size = ckplots::math::hypot(u[i], v[i]);
+        const Point at{sx.map(x[i]), sy.map(y[i])};
+        if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(size) || !(size > 0.0))
+            continue;
+        // The direction of the vector, not the vector: its size may be far
+        // from that of the axes.
+        const double dx = u[i] / size * pixels_per_unit(sx, x[i]);
+        const double dy = v[i] / size * pixels_per_unit(sy, y[i]);
+        const double length = ckplots::math::hypot(dx, dy);
+        if (!std::isfinite(length) || !(length > 0.0)) continue;
+        arrows.push_back({at, dx / length, dy / length, size});
+    }
+    return arrows;
 }
 
 /// The distance between neighbouring samples at the pixel positions (x, y).
@@ -325,28 +376,20 @@ std::pair<double, double> SpectrogramSeries::colorbar_value_range() const {
     return finite_range(values_);
 }
 
-Extent SpectrogramSeries::extent() const {
-    Extent extent;
-    if (x_.empty() || y_.empty()) return extent;
-    const std::vector<double> xe = cell_edges(x_);
-    const std::vector<double> ye = cell_edges(y_);
-    extent.include(xe.front(), ye.front());
-    extent.include(xe.back(), ye.back());
-    return extent;
-}
+Extent SpectrogramSeries::extent() const { return grid_extent(x_, y_); }
+
+Extent SpectrogramSeries::log_extent() const { return grid_log_extent(x_, y_); }
 
 void SpectrogramSeries::build_geometry(const detail::GeomContext& ctx,
                                        std::vector<SceneItem>& out) const {
     if (x_.empty() || y_.empty() || rows_ == 0 || cols_ == 0) return;
-    const std::vector<double> xe = cell_edges(x_);
-    const std::vector<double> ye = cell_edges(y_);
+    const std::vector<double> xe = edge_pixels(x_, ctx.x);
+    const std::vector<double> ye = edge_pixels(y_, ctx.y);
     const auto [lo, hi] = finite_range(values_);
     for (std::size_t row = 0; row < rows_; ++row) {
         for (std::size_t col = 0; col < cols_; ++col) {
-            const double x0 = ctx.x.map(xe[col]);
-            const double x1 = ctx.x.map(xe[col + 1]);
-            const double y0 = ctx.y.map(ye[row]);
-            const double y1 = ctx.y.map(ye[row + 1]);
+            const double x0 = xe[col], x1 = xe[col + 1];
+            const double y0 = ye[row], y1 = ye[row + 1];
             ShapeStyle style;
             style.fill = color_scale_.color(values_[row * cols_ + col], lo, hi);
             out.emplace_back(std::in_place_type<RectItem>, RectItem{{std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0),
@@ -376,21 +419,15 @@ ColorGridSeries& ColorGridSeries::set_data(std::span<const double> x, std::span<
     return *this;
 }
 
-Extent ColorGridSeries::extent() const {
-    Extent extent;
-    if (x_.empty() || y_.empty()) return extent;
-    const std::vector<double> xe = cell_edges(x_);
-    const std::vector<double> ye = cell_edges(y_);
-    extent.include(xe.front(), ye.front());
-    extent.include(xe.back(), ye.back());
-    return extent;
-}
+Extent ColorGridSeries::extent() const { return grid_extent(x_, y_); }
+
+Extent ColorGridSeries::log_extent() const { return grid_log_extent(x_, y_); }
 
 void ColorGridSeries::build_geometry(const detail::GeomContext& ctx,
                                      std::vector<SceneItem>& out) const {
     if (x_.empty() || y_.empty()) return;
-    const std::vector<double> xe = cell_edges(x_);
-    const std::vector<double> ye = cell_edges(y_);
+    const std::vector<double> xe = edge_pixels(x_, ctx.x);
+    const std::vector<double> ye = edge_pixels(y_, ctx.y);
     const auto color_at = [&](std::size_t row, std::size_t col) -> const Color& {
         return colors_[row * cols_ + col];
     };
@@ -407,10 +444,8 @@ void ColorGridSeries::build_geometry(const detail::GeomContext& ctx,
         for (std::size_t col = 0; col < cols_; ++col) {
             const Color& color = color_at(row, col);
             if (!(color.a > 0.0)) continue;
-            const double x0 = ctx.x.map(xe[col]);
-            const double x1 = ctx.x.map(xe[col + 1]);
-            const double y0 = ctx.y.map(ye[row]);
-            const double y1 = ctx.y.map(ye[row + 1]);
+            const double x0 = xe[col], x1 = xe[col + 1];
+            const double y0 = ye[row], y1 = ye[row + 1];
             RectF rect{std::min(x0, x1), std::min(y0, y1), std::abs(x1 - x0), std::abs(y1 - y0)};
             const bool beside = col + 1 < cols_ && opaque(row, col) && opaque(row, col + 1);
             const bool beyond = row + 1 < rows_ && opaque(row, col) && opaque(row + 1, col);
@@ -445,6 +480,8 @@ QuiverSeries& QuiverSeries::set_data(std::span<const double> x, std::span<const 
             "quiver: x, y, u and v must have the same length (got " + std::to_string(x.size()) +
             "/" + std::to_string(y.size()) + "/" + std::to_string(u.size()) + "/" +
             std::to_string(v.size()) + ")"));
+    for (const std::span<const double> values : {x, y, u, v})
+        detail::check_drawable(values, "quiver");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     u_.assign(u.begin(), u.end());
@@ -485,39 +522,46 @@ Extent QuiverSeries::extent() const {
     return extent;
 }
 
+detail::ColumnMarks QuiverSeries::end_marks(const Scale& x, const Scale& y, bool on_y) const {
+    detail::ColumnMarks marks;
+    const std::vector<Arrow> arrows = arrows_on(x, y, x_, y_, u_, v_);
+    if (arrows.empty()) return marks;
+    const auto along = [on_y](const Arrow& arrow) { return on_y ? arrow.at.y : arrow.at.x; };
+    marks.any = true;
+    marks.yields_to_range = true;
+    marks.first = marks.last = along(arrows.front());
+    for (const Arrow& arrow : arrows) {
+        marks.first = std::min(marks.first, along(arrow));
+        marks.last = std::max(marks.last, along(arrow));
+    }
+    marks.half_width = longest_arrow(arrows) / 2.0;
+    return marks;
+}
+
+double QuiverSeries::longest_arrow(const std::vector<detail::Arrow>& arrows) const {
+    if (max_length_ > 0.0) return max_length_;
+    std::vector<double> columns, rows;
+    for (const detail::Arrow& arrow : arrows) {
+        columns.push_back(arrow.at.x);
+        rows.push_back(arrow.at.y);
+    }
+    return relative_length_ * sample_distance(std::move(columns), std::move(rows));
+}
+
 void QuiverSeries::build_geometry(const detail::GeomContext& ctx,
                                   std::vector<SceneItem>& out) const {
-    struct Arrow {
-        Point at;
-        double ux, uy; ///< direction in pixels, length 1
-        double size;   ///< size of the vector in data units
-    };
-    std::vector<Arrow> arrows;
-    arrows.reserve(x_.size());
-    double largest = 0.0;
-    for (std::size_t i = 0; i < x_.size(); ++i) {
-        const double size = ckplots::math::hypot(u_[i], v_[i]);
-        const Point at{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
-        const double dx = u_[i] * pixels_per_unit(ctx.x, x_[i]);
-        const double dy = v_[i] * pixels_per_unit(ctx.y, y_[i]);
-        const double length = ckplots::math::hypot(dx, dy);
-        if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(size) ||
-            !std::isfinite(length) || !(size > 0.0) || !(length > 0.0))
-            continue;
-        arrows.push_back({at, dx / length, dy / length, size});
-        largest = std::max(largest, size);
-    }
+    if (missing_ == MissingPolicy::Error)
+        for (std::size_t i = 0; i < x_.size(); ++i)
+            if (!std::isfinite(x_[i]) || !std::isfinite(y_[i]) || !std::isfinite(u_[i]) ||
+                !std::isfinite(v_[i]))
+                throw Error(cworks::validation_failed("quiver contains a missing value at index " +
+                                                      std::to_string(i)));
+    detail::reject_unsupported_interpolate(missing_, "quiver");
+    const std::vector<Arrow> arrows = arrows_on(ctx.x, ctx.y, x_, y_, u_, v_);
     if (arrows.empty()) return;
-
-    double longest = max_length_;
-    if (longest == 0.0) {
-        std::vector<double> columns, rows;
-        for (const Arrow& arrow : arrows) {
-            columns.push_back(arrow.at.x);
-            rows.push_back(arrow.at.y);
-        }
-        longest = relative_length_ * sample_distance(std::move(columns), std::move(rows));
-    }
+    double largest = 0.0;
+    for (const Arrow& arrow : arrows) largest = std::max(largest, arrow.size);
+    const double longest = longest_arrow(arrows);
 
     constexpr double kShortest = 2.0;
     PathItem shafts;
@@ -561,6 +605,8 @@ HexbinSeries& HexbinSeries::set_data(std::span<const double> x,
                                      std::span<const double> y) {
     if (x.size() != y.size())
         throw Error(cworks::validation_failed("hexbin: x and y must have the same length"));
+    detail::check_drawable(x, "hexbin");
+    detail::check_drawable(y, "hexbin");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     missing_ = MissingPolicy::Drop;
@@ -654,11 +700,9 @@ Extent HexbinSeries::extent() const {
     Extent extent = finite_xy_extent(x_, y_);
     if (!extent.valid) return extent;
     const auto pad = [&](double& lo, double& hi) {
-        const long double span = static_cast<long double>(hi) - lo;
-        const long double amount = span * 0.7L / bins_;
-        const long double max = std::numeric_limits<double>::max();
-        lo = static_cast<double>(std::max(-max, static_cast<long double>(lo) - amount));
-        hi = static_cast<double>(std::min(max, static_cast<long double>(hi) + amount));
+        const double amount = (hi - lo) * 0.7 / bins_;
+        lo -= amount;
+        hi += amount;
     };
     pad(extent.x_lo, extent.x_hi);
     pad(extent.y_lo, extent.y_hi);
@@ -703,6 +747,7 @@ void HexbinSeries::build_geometry(const detail::GeomContext& ctx,
 QQSeries::QQSeries(std::span<const double> values) { set_data(values); }
 
 QQSeries& QQSeries::set_data(std::span<const double> values) {
+    detail::check_drawable(values, "Q-Q plot");
     std::vector<double> samples;
     for (double value : values)
         if (std::isfinite(value)) samples.push_back(value);
@@ -783,6 +828,8 @@ WindRoseSeries& WindRoseSeries::set_data(std::span<const double> theta,
         if (std::isfinite(weights[i]) && weights[i] < 0.0)
             throw Error(cworks::validation_failed("wind rose: weights must be non-negative"));
     }
+    detail::check_drawable(theta, "wind rose");
+    detail::check_drawable(weights, "wind rose");
     theta_.assign(theta.begin(), theta.end());
     weights_.assign(weights.begin(), weights.end());
     return *this;
@@ -941,6 +988,8 @@ Axes& Axes::pareto(std::vector<std::string> categories,
     if (categories.size() != values.size())
         throw Error(cworks::validation_failed(
             "Pareto chart: categories and values must have the same length"));
+    if (values.empty())
+        throw Error(cworks::validation_failed("Pareto chart: at least one value is needed"));
     std::set<std::string> distinct;
     for (const auto& category : categories) {
         if (!distinct.insert(category).second)
@@ -969,16 +1018,18 @@ Axes& Axes::pareto(std::vector<std::string> categories,
         "Pareto chart: values must have a positive total"));
     double total = 0.0;
     for (double value : sorted_values) total += value / scale;
-    bar(std::move(sorted_categories), sorted_values).label("Count");
-    std::vector<double> x(sorted_values.size()), cumulative(sorted_values.size());
+    std::vector<double> cumulative(sorted_values.size());
     double running = 0.0;
     for (std::size_t i = 0; i < sorted_values.size(); ++i) {
-        x[i] = static_cast<double>(i) + 0.5;
         running += sorted_values[i] / scale;
         cumulative[i] = running * 100.0 / total;
     }
     cumulative.back() = 100.0;
-    line(x, cumulative).label("Cumulative %").marker(Marker::Circle, 2.8).on_y2();
+    bar(sorted_categories, sorted_values).label("Count");
+    line(std::move(sorted_categories), cumulative)
+        .label("Cumulative %")
+        .marker(Marker::Circle, 2.8)
+        .on_y2();
     y2_axis().range(0.0, 100.0).label("Cumulative").unit("%");
     return *this;
 }
@@ -993,6 +1044,7 @@ Axes& Axes::control_chart(std::span<const double> x, std::span<const double> y,
                           double sigma) {
     if (x.size() != y.size())
         throw Error(cworks::validation_failed("control chart: x and y must have the same length"));
+    detail::check_drawable(y, "control chart");
     if (!(sigma > 0.0) || !std::isfinite(sigma))
         throw Error(cworks::validation_failed("control chart: sigma must be finite and positive"));
     std::vector<double> finite;

@@ -74,6 +74,15 @@ public:
         custom_scale_ = std::move(name);
         return *this;
     }
+    /// Make this a category axis with these bands, in this order. The series'
+    /// categories find their bands by name; one that is not listed is added at
+    /// the end, and a listed one no series uses stays as an empty band, so
+    /// several figures can show the same categories in the same places. Empty
+    /// (the default) takes the categories in the order the series bring them.
+    Axis& categories(std::vector<std::string> names) {
+        category_order_ = std::move(names);
+        return *this;
+    }
     /// Reverse the axis direction: the domain maps from the far edge back
     /// to the near edge (rank charts with 1 at the top, descending time).
     /// Data, ticks, gridlines, and — for a category axis — the category
@@ -148,6 +157,7 @@ public:
     bool absolute_labels_enabled() const { return absolute_labels_; }
     const std::string& tick_format_text() const { return tick_format_; }
     const std::vector<double>& fixed_ticks() const { return fixed_ticks_; }
+    const std::vector<std::string>& category_order() const { return category_order_; }
     int tick_count_target() const { return target_tick_count_; }
 
 private:
@@ -164,6 +174,7 @@ private:
     bool absolute_labels_ = false;
     std::string tick_format_;
     std::vector<double> fixed_ticks_;
+    std::vector<std::string> category_order_;
     int target_tick_count_ = 6;
 };
 

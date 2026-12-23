@@ -17,10 +17,15 @@
 #include <cworks/app_error.hpp>
 #include <ckplots/math.hpp>
 
+#include "cplot/draw.hpp"
 #include "cplot/text.hpp"
+#include "calendar_time.hpp"
+#include "category_slots.hpp"
 #include "decade.hpp"
 #include "internal.hpp"
 #include "label_layout.hpp"
+#include "reach.hpp"
+#include "text_block.hpp"
 
 namespace cplot::detail {
 
@@ -29,20 +34,22 @@ namespace {
 /// Register the filled marks a series just drew (`panel.marks` from `first`
 /// on) as native hit targets with the series' identity, cut to the plot
 /// exactly as the marks themselves are.
-void add_series_hits(PanelLayers& panel, const Series& series, std::size_t first) {
+void add_series_hits(PanelLayers& panel, const Series& series,
+                     const std::vector<SceneItem>& marks, std::size_t first,
+                     const std::optional<RectF>& clip) {
     const std::uint64_t id = series.hit_id_value();
     if (id == 0) return;
-    for (std::size_t index = first; index < panel.marks.size(); ++index) {
+    for (std::size_t index = first; index < marks.size(); ++index) {
         RectF box{};
         std::vector<Point> shape;
-        if (const auto* rect = std::get_if<RectItem>(&panel.marks[index])) {
+        if (const auto* rect = std::get_if<RectItem>(&marks[index])) {
             box = rect->rect;
-        } else if (const auto* dot = std::get_if<CircleItem>(&panel.marks[index])) {
+        } else if (const auto* dot = std::get_if<CircleItem>(&marks[index])) {
             box = RectF{dot->center.x - dot->radius, dot->center.y - dot->radius,
                         dot->radius * 2.0, dot->radius * 2.0};
-        } else if (const auto* sector = std::get_if<SectorItem>(&panel.marks[index])) {
+        } else if (const auto* sector = std::get_if<SectorItem>(&marks[index])) {
             shape = tessellate_sector(*sector);
-        } else if (const auto* polygon = std::get_if<PolygonItem>(&panel.marks[index])) {
+        } else if (const auto* polygon = std::get_if<PolygonItem>(&marks[index])) {
             if (!polygon->style.fill) continue;
             shape = polygon->points;
         } else {
@@ -58,11 +65,11 @@ void add_series_hits(PanelLayers& panel, const Series& series, std::size_t first
             }
             box = RectF{left, top, right - left, bottom - top};
         }
-        if (panel.clip) {
-            const double left = std::max(box.x, panel.clip->x);
-            const double top = std::max(box.y, panel.clip->y);
-            const double right = std::min(box.x + box.w, panel.clip->x + panel.clip->w);
-            const double bottom = std::min(box.y + box.h, panel.clip->y + panel.clip->h);
+        if (clip) {
+            const double left = std::max(box.x, clip->x);
+            const double top = std::max(box.y, clip->y);
+            const double right = std::min(box.x + box.w, clip->x + clip->w);
+            const double bottom = std::min(box.y + box.h, clip->y + clip->h);
             if (!(right > left && bottom > top)) continue;
             box = RectF{left, top, right - left, bottom - top};
         }
@@ -85,6 +92,16 @@ struct Range {
     }
 };
 
+/// What the series and annotations of a panel put on one axis.
+struct AxisData {
+    Range all;        ///< everything the axis shows, the zero line of bars included
+    Range on_log;     ///< what a logarithmic axis has to hold (Series::log_extent)
+    void include(double v) {
+        all.include(v);
+        on_log.include(v);
+    }
+};
+
 struct ResolvedAxes {
     Scale x;
     Scale y;
@@ -94,6 +111,9 @@ struct ResolvedAxes {
     TickSet y_ticks;
     TickSet y2_ticks;
     TickSet x2_ticks;
+    /// The bands of the category axes each series of the panel uses, in the
+    /// panel's series order (empty for a hidden or a numeric series).
+    std::vector<SeriesSlots> slots;
     bool has_y2 = false;
     bool has_x2 = false;
 };
@@ -116,94 +136,137 @@ struct PanelOptions {
     bool suppress_y_text = false; ///< shared y: tick/axis labels only on the left column
 };
 
-Scale make_numeric(const Axis& axis, const Range& data) {
-    double lo = data.valid ? data.lo : 0.0;
-    double hi = data.valid ? data.hi : 1.0;
+bool is_logarithmic(ScaleKind kind) {
+    return kind == ScaleKind::Log10 || kind == ScaleKind::Log2 || kind == ScaleKind::Ln;
+}
+
+/// The scale of a logarithmic axis. All three bases follow one rule: data at
+/// or below zero has no place on the axis and is refused, whether or not an
+/// explicit range would have hidden it.
+Scale make_logarithmic(const Axis& axis, const AxisData& data) {
+    const ScaleKind kind = axis.scale_kind();
+    const double base = kind == ScaleKind::Log10 ? 10.0 : kind == ScaleKind::Log2 ? 2.0 : kEuler;
+    if (data.on_log.valid && !(data.on_log.lo > 0.0)) throw_not_positive(data.on_log.lo);
+    double lo = data.on_log.valid ? data.on_log.lo : 1.0;
+    double hi = data.on_log.valid ? data.on_log.hi : base;
     if (axis.explicit_range()) {
         lo = axis.explicit_range()->first;
         hi = axis.explicit_range()->second;
-    }
-    switch (axis.scale_kind()) {
-    case ScaleKind::Log10: {
-        if (!(lo > 0)) lo = std::max(hi * 1e-6, 1e-12);
-        if (!axis.explicit_range()) {
-            // Snap the domain onto whole decades. Which decade a bound falls
-            // in is a discrete decision — it fixes how many decades of ticks
-            // the axis carries — so it is decided by comparison against the
-            // decade boundaries, not by flooring a logarithm (decade.hpp).
-            lo = decade_value(decade_floor(lo));
-            hi = decade_value(decade_ceil(hi));
-            if (lo == hi) hi = lo * 10.0;
-        }
-        return Scale::log10(lo, hi);
-    }
-    case ScaleKind::Log2:
-    case ScaleKind::Ln: {
-        // Unlike log10, non-positive data on a log2/ln axis is an error
-        // (never silently clamped — a charter rule).
-        if (!(lo > 0))
+        if (!(lo > 0.0) || !(hi > 0.0))
             throw Error(cworks::validation_failed(
-                "log axis requires positive values; the data minimum is " + std::to_string(lo) +
-                " (use a symlog axis for signed data)"));
-        const double base = axis.scale_kind() == ScaleKind::Log2 ? 2.0 : kEuler;
-        if (!axis.explicit_range()) {
-            lo = decade_value(decade_floor(lo, base), base);
-            hi = decade_value(decade_ceil(hi, base), base);
-            if (lo == hi) hi = lo * base;
+                "log axis: the range must be positive, got " + format_value(lo) + " to " +
+                format_value(hi)));
+        if (lo == hi) {
+            lo /= base;
+            hi *= base;
         }
-        return axis.scale_kind() == ScaleKind::Log2 ? Scale::log2(lo, hi) : Scale::ln(lo, hi);
+    } else {
+        // Snap the domain onto whole powers of the base. Which one a bound
+        // falls in is a discrete decision — it fixes how many powers the axis
+        // carries — so it is decided by comparison against their exact values,
+        // not by flooring a logarithm (decade.hpp).
+        const double smallest = lo;
+        lo = decade_value(decade_floor(lo, base), base);
+        hi = decade_value(decade_ceil(hi, base), base);
+        if (lo == hi) hi = lo * base;
+        // A bar starts at the end of the axis. One whose value lies there too,
+        // or just above, would have no height: give it part of a power below.
+        const bool from_axis_end = data.all.valid && data.all.lo < smallest;
+        if (from_axis_end && smallest < lo * ckplots::math::pow(base, 0.15)) lo /= base;
     }
+    switch (kind) {
+    case ScaleKind::Log2: return Scale::log2(lo, hi);
+    case ScaleKind::Ln: return Scale::ln(lo, hi);
+    default: return Scale::log10(lo, hi);
+    }
+}
+
+Scale make_numeric(const Axis& axis, const AxisData& data) {
+    double lo = data.all.valid ? data.all.lo : 0.0;
+    double hi = data.all.valid ? data.all.hi : 1.0;
+    const auto& range = axis.explicit_range();
+    if (range) {
+        lo = range->first;
+        hi = range->second;
+        if (!std::isfinite(lo) || !std::isfinite(hi))
+            throw Error(cworks::validation_failed(
+                "axis: the ends of a range must be finite numbers"));
+    }
+    for (const double v : {lo, hi, data.all.valid ? data.all.lo : 0.0,
+                           data.all.valid ? data.all.hi : 0.0})
+        check_drawable({&v, 1}, "axis");
+    if (is_logarithmic(axis.scale_kind())) return make_logarithmic(axis, data);
+    // A range() whose ends are one number to a double is no range.
+    const bool ranged = range && widened_when_constant(std::min(lo, hi), std::max(lo, hi)) ==
+                                     std::pair{std::min(lo, hi), std::max(lo, hi)};
+    switch (axis.scale_kind()) {
     case ScaleKind::Symlog: {
         // Symlog admits negatives and zero; do NOT clamp lo > 0.
-        if (!axis.explicit_range()) {
-            double span = hi - lo;
-            if (span <= 0) span = 1.0;
-            lo -= span * 0.02;
-            hi += span * 0.02;
-        }
-        return Scale::symlog(lo, hi, axis.symlog_linthresh());
+        const double threshold = axis.symlog_linthresh();
+        if (!std::isfinite(threshold) || !(threshold > 0.0))
+            throw Error(cworks::validation_failed(
+                "symlog axis: linthresh must be a positive number"));
+        if (!ranged) std::tie(lo, hi) = widened_when_constant(lo, hi);
+        if (range) return Scale::symlog(lo, hi, threshold);
+        // The margin is a share of the axis' length, not of the span in data
+        // units: 2 % of a million would be several powers of ten below zero.
+        Scale scale = Scale::symlog(lo, hi, threshold);
+        scale.set_pixel_range(0.0, 1.0);
+        return Scale::symlog(scale.unmap(-0.02), scale.unmap(1.02), threshold);
     }
     case ScaleKind::DateTime: {
-        if (!axis.explicit_range()) {
-            double span = hi - lo;
-            if (span <= 0) span = 3600.0;
-            lo -= span * 0.02;
-            hi += span * 0.02;
+        for (const double v : {lo, hi})
+            if (v < kMinTimestamp || v > kMaxTimestamp)
+                throw Error(cworks::validation_failed(
+                    "date axis: the timestamp " + format_value(v) +
+                    " is outside the years -9999 to 9999 (timestamps are seconds since 1970)"));
+        if (hi == lo) {
+            lo -= 3600.0;
+            hi += 3600.0;
+        } else if (!range) {
+            const double margin = (hi - lo) * 0.02;
+            lo -= margin;
+            hi += margin;
         }
-        return Scale::datetime(lo, hi);
+        return Scale::datetime(std::max(lo, kMinTimestamp), std::min(hi, kMaxTimestamp));
     }
     case ScaleKind::Custom: {
-        if (!axis.explicit_range()) {
+        if (!ranged) {
             const NiceRange nice = nice_range(lo, hi, axis.tick_count_target());
             lo = nice.lo;
             hi = nice.hi;
         }
-        return Scale::transform(axis.custom_scale_name(), lo, hi);
+        Scale scale = Scale::transform(axis.custom_scale_name(), lo, hi);
+        for (const double v : {lo, hi, data.all.valid ? data.all.lo : lo,
+                               data.all.valid ? data.all.hi : hi})
+            if (!scale.has_position(v))
+                throw Error(cworks::validation_failed(
+                    "custom scale '" + axis.custom_scale_name() + "' is not defined at " +
+                    format_value(v) + "; set a range() it is defined on"));
+        return scale;
     }
     default: {
-        if (!axis.explicit_range()) {
-            const NiceRange nice = nice_range(lo, hi, axis.tick_count_target());
-            // The ticks stay on the nice bounds; only the frame (the pixel
-            // mapping domain) is widened, so data/error extremes that reach a
-            // nice bound are not drawn flush on the frame — where the series
-            // clip shaves marks that sit on the boundary (e.g. an error-bar
-            // cap). The frame is only ever extended outward (a chart with slack
-            // is unchanged) and never crosses zero, so bar/area baselines stay
-            // anchored at 0. Ticks are generated over the nice bounds via
-            // set_tick_domain, so tick count, step, and labels are unchanged.
-            double frame_lo = nice.lo, frame_hi = nice.hi;
-            if (data.valid) {
-                const double pad = (nice.hi - nice.lo) * 0.03;
-                frame_lo = std::min(nice.lo, data.lo - pad);
-                frame_hi = std::max(nice.hi, data.hi + pad);
-                if (nice.lo >= 0.0 && frame_lo < 0.0) frame_lo = 0.0;
-                if (nice.hi <= 0.0 && frame_hi > 0.0) frame_hi = 0.0;
-            }
-            Scale s = Scale::linear(frame_lo, frame_hi);
-            s.set_tick_domain(nice.lo, nice.hi);
-            return s;
+        if (ranged) return Scale::linear(lo, hi);
+        const NiceRange nice = nice_range(lo, hi, axis.tick_count_target());
+        // The ticks stay on the nice bounds; only the frame (the pixel
+        // mapping domain) is widened, so data/error extremes that reach a
+        // nice bound are not drawn flush on the frame — where the series
+        // clip shaves marks that sit on the boundary (e.g. an error-bar
+        // cap). The frame is only ever extended outward (a chart with slack
+        // is unchanged) and never crosses zero, so bar/area baselines stay
+        // anchored at 0. Ticks are generated over the nice bounds via
+        // set_tick_domain, so tick count, step, and labels are unchanged.
+        double frame_lo = nice.lo, frame_hi = nice.hi;
+        if (data.all.valid && !range) {
+            const double pad = (nice.hi - nice.lo) * 0.03;
+            frame_lo = std::min(nice.lo, data.all.lo - pad);
+            frame_hi = std::max(nice.hi, data.all.hi + pad);
+            if (nice.lo >= 0.0 && frame_lo < 0.0) frame_lo = 0.0;
+            if (nice.hi <= 0.0 && frame_hi > 0.0) frame_hi = 0.0;
         }
-        return Scale::linear(lo, hi);
+        Scale s = Scale::linear(frame_lo, frame_hi);
+        s.set_tick_domain(nice.lo, nice.hi);
+        return s;
     }
     }
 }
@@ -211,15 +274,22 @@ Scale make_numeric(const Axis& axis, const Range& data) {
 TickSet make_ticks(const Axis& axis, const Scale& scale) {
     TickSet set;
     if (!axis.fixed_ticks().empty()) {
-        for (double v : axis.fixed_ticks()) {
-            const std::string& f = axis.tick_format_text();
+        const std::string& f = axis.tick_format_text();
+        // A tick stands on the axis or not at all: one outside its range would
+        // be drawn beside the plot.
+        const auto [lo, hi] = std::minmax({scale.domain_lo(), scale.domain_hi()});
+        const double slack = (hi - lo) * 1e-9;
+        std::vector<double> places;
+        for (double v : axis.fixed_ticks())
+            if (scale.has_position(v) && v >= lo - slack && v <= hi + slack) places.push_back(v);
+        const std::vector<std::string> plain = value_labels(places);
+        for (std::size_t i = 0; i < places.size(); ++i) {
             std::string label;
-            if (scale.kind() == ScaleKind::DateTime) {
-                label = format_datetime(v, f.empty() ? "%Y-%m-%d" : f);
-            } else {
-                label = f.empty() ? format_tick_value(v, 0.0) : format_with(f, v);
-            }
-            set.ticks.push_back({v, std::move(label), false});
+            if (scale.kind() == ScaleKind::DateTime)
+                label = format_datetime(places[i], f.empty() ? "%Y-%m-%d" : f);
+            else
+                label = f.empty() ? plain[i] : format_with(f, places[i]);
+            set.ticks.push_back({places[i], std::move(label), false});
         }
     } else {
         set = scale.ticks(axis.tick_count_target(), axis.tick_format_text(),
@@ -380,20 +450,33 @@ std::vector<double> stacked_area_totals(const std::vector<const AreaSeries*>& st
     return totals;
 }
 
-/// Validate stacked bar series (consistent percent mode) and return
-/// per-category totals for 100% stacks. Returns true when percent mode.
-bool stacked_bar_percent_mode(const Axes& axes, std::vector<double>& totals) {
+/// The band of a bar series' row, on whichever axis holds its categories.
+std::size_t bar_slot(const BarSeries& bar, const SeriesSlots& slots, std::size_t row) {
+    const std::vector<std::size_t>& own = bar.is_horizontal() ? slots.y : slots.x;
+    return row < own.size() ? own[row] : row;
+}
+
+/// Add up stacked values by band, growing the sums as far as needed.
+double& stack_sum(std::vector<double>& sums, std::size_t slot) {
+    if (sums.size() <= slot) sums.resize(slot + 1, 0.0);
+    return sums[slot];
+}
+
+/// Validate stacked bar series (consistent percent mode) and return the
+/// totals of each band for 100% stacks. Returns true when percent mode.
+bool stacked_bar_percent_mode(const Axes& axes, const std::vector<SeriesSlots>& slots,
+                              std::vector<double>& totals) {
     bool any_percent = false, any_plain = false;
     totals.clear();
-    for (const auto& s : axes.series_list()) {
-        if (!s->is_visible()) continue;
-        const auto* bar = dynamic_cast<const BarSeries*>(s.get());
+    for (std::size_t n = 0; n < axes.series_list().size(); ++n) {
+        const Series& s = *axes.series_list()[n];
+        if (!s.is_visible()) continue;
+        const auto* bar = dynamic_cast<const BarSeries*>(&s);
         if (!bar || !bar->is_stacked()) continue;
         (bar->is_percent_stacked() ? any_percent : any_plain) = true;
         const auto& vals = bar->values();
-        if (totals.size() < vals.size()) totals.resize(vals.size(), 0.0);
         for (std::size_t i = 0; i < vals.size(); ++i) {
-            if (std::isfinite(vals[i])) totals[i] += vals[i];
+            if (std::isfinite(vals[i])) stack_sum(totals, bar_slot(*bar, slots[n], i)) += vals[i];
         }
     }
     if (any_percent && any_plain) {
@@ -427,38 +510,52 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
 
     bool cat_x = false, cat_y = false;
     bool has_xy_category_series = false;
-    std::vector<std::string> x_categories;
-    std::vector<std::string> y_categories;
-    const auto merge_categories = [](std::vector<std::string>& dst,
-                                     const std::vector<std::string>& src) {
-        for (const auto& value : src) {
-            if (std::find(dst.begin(), dst.end(), value) == dst.end()) dst.push_back(value);
-        }
-    };
-    for (const auto& s : series) {
-        if (!s->is_visible()) continue;
+    ResolvedAxes r;
+    r.slots.resize(series.size());
+    // The axis owns its categories: those the author listed, then those the
+    // series bring along, each series' rows finding their bands by name.
+    CategoryAxis x_categories(axes.x_axis().category_order());
+    CategoryAxis y_categories(axes.y_axis().category_order());
+    for (std::size_t n = 0; n < series.size(); ++n) {
+        const Series& s = *series[n];
+        if (!s.is_visible()) continue;
         // A category-x series bound to x2 is incoherent: x2 is always a
         // numeric scale, and its categories would fold into the primary x.
-        if (s->uses_x2() && s->wants_category_x()) {
+        // The same goes for categories along y on a secondary y axis.
+        if (s.uses_x2() && s.wants_category_x()) {
             throw Error(cworks::validation_failed(
                 "axis: x2 requires a numeric-x series; this series uses a category x axis"));
         }
-        if (s->wants_category_x()) {
+        if (s.uses_y2() && s.wants_category_y()) {
+            throw Error(cworks::validation_failed(
+                "axis: y2 requires a numeric-y series; this series uses a category y axis"));
+        }
+        if (s.wants_category_x()) {
             cat_x = true;
-            merge_categories(x_categories, s->x_category_names());
+            r.slots[n].x = x_categories.place(s.x_category_names());
         }
-        if (s->wants_category_y()) {
+        if (s.wants_category_y()) {
             cat_y = true;
-            merge_categories(y_categories, s->y_category_names());
+            r.slots[n].y = y_categories.place(s.y_category_names());
         }
-        if (s->wants_category_x() && s->wants_category_y()) has_xy_category_series = true;
+        if (s.wants_category_x() && s.wants_category_y()) has_xy_category_series = true;
     }
     if (cat_x && cat_y && !has_xy_category_series) {
         throw Error(cworks::validation_failed(
             "cannot mix vertical and horizontal bar series in one axes"));
     }
 
-    Range x_range, y_range, y2_range, x2_range;
+    const auto needs_categories = [&](const Axis& axis, bool used, const char* which) {
+        if (axis.category_order().empty() || used) return;
+        if (std::any_of(series.begin(), series.end(), [](const auto& s) { return s->is_visible(); }))
+            throw Error(cworks::validation_failed(
+                std::string("axis: categories() on the ") + which +
+                " axis needs a series that has categories there"));
+    };
+    needs_categories(axes.x_axis(), cat_x, "x");
+    needs_categories(axes.y_axis(), cat_y, "y");
+
+    AxisData x_range, y_range, y2_range, x2_range;
     bool any_y2 = false;
     bool any_x2 = false;
 
@@ -468,7 +565,7 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
     if (!stacked_areas.empty()) {
         const bool percent = stacked_areas.front()->is_percent_stacked();
         for (double v : stacked_areas.front()->x_data()) x_range.include(v);
-        y_range.include(0.0);
+        y_range.all.include(0.0);
         if (percent) {
             y_range.include(100.0);
         } else {
@@ -485,40 +582,41 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
                 for (std::size_t i = 0; i < ys.size(); ++i) {
                     double& acc = ys[i] >= 0.0 ? pos[i] : neg[i];
                     acc += ys[i];
+                    y_range.on_log.include(acc);
                     if (err.has(i)) {
                         y_range.include(acc + err.hi(i));
-                        y_range.include(acc - err.lo(i));
+                        y_range.all.include(acc - err.lo(i));
                     }
                 }
             }
-            for (double v : pos) y_range.include(v);
-            for (double v : neg) y_range.include(v);
+            for (double v : pos) y_range.all.include(v);
+            for (double v : neg) y_range.all.include(v);
         }
     }
 
-    // Stacked totals per category (positive and negative separately), and
-    // the reach of each segment's error whisker at its outer end.
+    // Stacked totals per band (positive and negative separately), and the
+    // reach of each segment's error whisker at its outer end.
     std::vector<double> stack_pos, stack_neg, stack_err_reach;
+    Range stack_values; // every segment's outer end
     bool any_stacked = false, stacked_horizontal = false;
 
-    for (const auto& s : series) {
+    for (std::size_t n = 0; n < series.size(); ++n) {
+        const Series* s = series[n].get();
         if (!s->is_visible()) continue;
-        const auto* stacked_area = dynamic_cast<const AreaSeries*>(s.get());
+        const auto* stacked_area = dynamic_cast<const AreaSeries*>(s);
         if (stacked_area && stacked_area->is_stacked()) continue; // handled above
-        const auto* bar = dynamic_cast<const BarSeries*>(s.get());
+        const auto* bar = dynamic_cast<const BarSeries*>(s);
         if (bar && bar->is_stacked()) {
             any_stacked = true;
             stacked_horizontal = bar->is_horizontal();
             const auto& vals = bar->values();
-            if (stack_pos.size() < vals.size()) {
-                stack_pos.resize(vals.size(), 0.0);
-                stack_neg.resize(vals.size(), 0.0);
-            }
             const ErrorDeltas err = bar->value_error_deltas();
             for (std::size_t i = 0; i < vals.size(); ++i) {
                 if (!std::isfinite(vals[i])) continue;
-                double& acc = vals[i] >= 0 ? stack_pos[i] : stack_neg[i];
+                double& acc = stack_sum(vals[i] >= 0 ? stack_pos : stack_neg,
+                                        bar_slot(*bar, r.slots[n], i));
                 acc += vals[i];
+                if (vals[i] != 0.0) stack_values.include(acc);
                 if (err.has(i)) {
                     stack_err_reach.push_back(acc + err.hi(i));
                     stack_err_reach.push_back(acc - err.lo(i));
@@ -526,14 +624,20 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
             }
             continue; // extent handled via totals below
         }
-        const Extent e = s->extent();
-        if (!e.valid) continue;
-        Range& xr = s->uses_x2() ? (any_x2 = true, x2_range) : x_range;
-        xr.include(e.x_lo);
-        xr.include(e.x_hi);
-        Range& yr = s->uses_y2() ? (any_y2 = true, y2_range) : y_range;
-        yr.include(e.y_lo);
-        yr.include(e.y_hi);
+        AxisData& xr = s->uses_x2() ? (any_x2 = true, x2_range) : x_range;
+        AxisData& yr = s->uses_y2() ? (any_y2 = true, y2_range) : y_range;
+        if (const Extent e = s->extent(); e.valid) {
+            xr.all.include(e.x_lo);
+            xr.all.include(e.x_hi);
+            yr.all.include(e.y_lo);
+            yr.all.include(e.y_hi);
+        }
+        if (const Extent e = s->log_extent(); e.valid) {
+            xr.on_log.include(e.x_lo);
+            xr.on_log.include(e.x_hi);
+            yr.on_log.include(e.y_lo);
+            yr.on_log.include(e.y_hi);
+        }
     }
     for (const auto& a : axes.annotations()) {
         switch (a.kind) {
@@ -571,15 +675,22 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
         }
     }
     if (any_stacked) {
-        Range& vr = stacked_horizontal ? x_range : y_range;
-        vr.include(0.0);
+        AxisData& vr = stacked_horizontal ? x_range : y_range;
+        vr.all.include(0.0);
         std::vector<double> bar_totals;
-        if (stacked_bar_percent_mode(axes, bar_totals)) {
+        if (stacked_bar_percent_mode(axes, r.slots, bar_totals)) {
             vr.include(100.0);
         } else {
-            for (double v : stack_pos) vr.include(v);
-            for (double v : stack_neg) vr.include(v);
-            for (double v : stack_err_reach) vr.include(v);
+            for (double v : stack_pos) vr.all.include(v);
+            for (double v : stack_neg) vr.all.include(v);
+            for (double v : stack_err_reach) {
+                vr.all.include(v);
+                if (v > 0.0) vr.on_log.include(v);
+            }
+            if (stack_values.valid) {
+                vr.on_log.include(stack_values.lo);
+                vr.on_log.include(stack_values.hi);
+            }
         }
     }
 
@@ -590,13 +701,12 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
         if (s->is_visible() && s->wants_mirrored_value_axis()) mirrored_x = true;
     }
 
-    ResolvedAxes r;
     r.has_y2 = any_y2;
     r.has_x2 = any_x2;
-    if (cat_x) {
-        r.x = Scale::category(x_categories);
+    if (cat_x || !axes.x_axis().category_order().empty()) {
+        r.x = Scale::category(x_categories.names());
     } else if (mirrored_x) {
-        double magnitude = std::max(std::abs(x_range.lo), std::abs(x_range.hi));
+        double magnitude = std::max(std::abs(x_range.all.lo), std::abs(x_range.all.hi));
         if (axes.x_axis().explicit_range()) {
             const auto& er = *axes.x_axis().explicit_range();
             magnitude = std::max(std::abs(er.first), std::abs(er.second));
@@ -607,7 +717,9 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
     } else {
         r.x = make_numeric(axes.x_axis(), x_range);
     }
-    r.y = cat_y ? Scale::category(y_categories) : make_numeric(axes.y_axis(), y_range);
+    r.y = cat_y || !axes.y_axis().category_order().empty()
+              ? Scale::category(y_categories.names())
+              : make_numeric(axes.y_axis(), y_range);
     if (any_y2) r.y2 = make_numeric(axes.y2_axis(), y2_range);
     // The secondary (top) x axis is always numeric and, like y2, is never
     // overridden by AxisDomains.
@@ -616,6 +728,14 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
     // the panel keeps its own tick settings (format, count, minor).
     if (shared && shared->x) r.x = *shared->x;
     if (shared && shared->y) r.y = *shared->y;
+    if (shared && (shared->x || shared->y)) {
+        for (std::size_t n = 0; n < series.size(); ++n) {
+            if (!series[n]->is_visible()) continue;
+            check_places(*series[n], series[n]->uses_x2() ? r.x2 : r.x,
+                         series[n]->uses_y2() ? r.y2 : r.y);
+            r.slots[n] = slots_on(*series[n], r.x, r.y);
+        }
+    }
     r.x_ticks = r.x.kind() == ScaleKind::Category ? r.x.ticks(0, "", false)
                                                   : make_ticks(axes.x_axis(), r.x);
     r.y_ticks = r.y.kind() == ScaleKind::Category ? r.y.ticks(0, "", false)
@@ -664,23 +784,33 @@ constexpr double kLabeledLineGap = 4.0;       // extra vertical pitch between la
 constexpr double kMinLabeledSliceAngleDeg = 8.0; // below this smallest span, fall back
 
 /// Per-entry measurements shared by every legend layout decision. All
-/// entries share one box size (the widest label), so layout below is a
-/// closed-form grid computation, not iterative packing.
+/// entries share one box size (the widest and the tallest label), so layout
+/// below is a closed-form grid computation, not iterative packing.
 struct LegendMetrics {
+    std::vector<TextBlock> labels;
     double text_w = 0.0;
     double entry_h = 0.0;
+    double note_w = 0.0; ///< the width the line on left-out entries needs
 };
 
-LegendMetrics measure_legend(const std::vector<LegendItemInfo>& entries, const Theme& theme,
-                             const TextMeasurer& tm) {
+/// The last line of a legend that has no room for `missing` of its entries.
+std::string legend_note(std::size_t missing) { return "+ " + std::to_string(missing) + " more"; }
+
+/// Measure the entries with their labels in lines of at most `max_text_w`.
+LegendMetrics measure_legend(const std::vector<LegendItemInfo>& entries, double max_text_w,
+                             const Theme& theme, const TextMeasurer& tm) {
     LegendMetrics m;
+    m.labels.reserve(entries.size());
     const Font legend_font = theme.legend_font();
     for (const auto& e : entries) {
         const Font entry_font = e.bold ? legend_font.with_weight(FontWeight::Bold) : legend_font;
-        const TextMetrics tm_ = tm.measure(e.label, entry_font);
-        m.text_w = std::max(m.text_w, tm_.width);
-        m.entry_h = std::max(m.entry_h, tm_.height + 6.0);
+        TextBlock label = fit_text(e.label, entry_font, max_text_w, kLegendLines, tm);
+        if (label.empty()) label.height = tm.measure("", entry_font).height;
+        m.text_w = std::max(m.text_w, label.width);
+        m.entry_h = std::max(m.entry_h, label.height + 6.0);
+        m.labels.push_back(std::move(label));
     }
+    m.note_w = tm.measure(legend_note(entries.size()), legend_font).width;
     return m;
 }
 
@@ -727,29 +857,98 @@ LegendGrid layout_legend_grid(const LegendMetrics& m, std::size_t n, double avai
     return g;
 }
 
-/// Resolves LegendPosition::Auto against whether there is anything to
-/// show. Shared by reservation and rendering so both agree on what
-/// "the legend" resolves to for a given panel.
-LegendPosition resolve_legend_position(LegendPosition lp, bool has_entries) {
-    if (lp == LegendPosition::Auto) return has_entries ? LegendPosition::TopRight : LegendPosition::None;
-    return lp;
-}
-
 bool is_outside_legend(LegendPosition lp) {
     return lp == LegendPosition::Top || lp == LegendPosition::Bottom ||
            lp == LegendPosition::Left || lp == LegendPosition::Right;
+}
+
+/// How much of a panel a legend may take. An inside legend larger than this
+/// would hide the plot it explains, so it goes outside; an outside one lists
+/// as many entries as fit and says how many are left out.
+constexpr double kLegendMaxShare = 0.5;
+
+/// The widest a legend label may be on one line in this panel.
+double legend_text_room(LegendPosition lp, const RectF& cell, const Theme& theme) {
+    const double inner = std::max(10.0, cell.w - 2.0 * theme.padding);
+    const double decoration = 2.0 * kLegendPadIn + kLegendSwatchW + kLegendSwatchGap;
+    const bool row = lp == LegendPosition::Top || lp == LegendPosition::Bottom;
+    return std::max(20.0, inner * (row ? 0.8 : 0.4) - decoration);
+}
+
+/// What the legend of a panel comes to. Decided once per panel from the panel's
+/// cell, so that the space reserved and the legend drawn always agree.
+struct LegendPlan {
+    LegendPosition position = LegendPosition::None;
+    LegendMetrics metrics;
+};
+
+struct InsideLegendBox {
+    double w = 0.0;
+    double h = 0.0;
+};
+
+/// Uniform box size for an inside-corner legend: all four corners share
+/// one box (only the anchor differs), so this is computed once and reused
+/// by both the collision test and the draw.
+InsideLegendBox inside_legend_box_size(const LegendMetrics& m, std::size_t entry_count) {
+    InsideLegendBox box;
+    box.w = legend_column_width(m);
+    box.h = kLegendPadIn * 2.0 + m.entry_h * static_cast<double>(entry_count) -
+           (m.entry_h > 0 ? 6.0 : 0.0) + 2.0;
+    return box;
+}
+
+/// Resolve the position asked for and measure the labels.
+///
+/// Auto becomes the top-right corner. An inside legend that would cover more
+/// than kLegendMaxShare of the cell, in either direction, moves to the right
+/// of the plot. Labeled is the pie's own and has no legend here.
+LegendPlan plan_legend(LegendPosition asked, const std::vector<LegendItemInfo>& entries,
+                       const RectF& cell, const Theme& theme, const TextMeasurer& tm) {
+    LegendPlan plan;
+    if (entries.empty() || asked == LegendPosition::None || asked == LegendPosition::Labeled)
+        return plan;
+    plan.position = asked == LegendPosition::Auto ? LegendPosition::TopRight : asked;
+    plan.metrics = measure_legend(entries, legend_text_room(plan.position, cell, theme), theme, tm);
+    if (is_outside_legend(plan.position)) return plan;
+    const InsideLegendBox box = inside_legend_box_size(plan.metrics, entries.size());
+    if (box.w > cell.w * kLegendMaxShare || box.h > cell.h * (kLegendMaxShare + 0.2))
+        plan.position = LegendPosition::Right;
+    return plan;
+}
+
+/// The most entries of `count` a legend outside the plot has room for: as many
+/// whole rows or columns as fit into kLegendMaxShare of the cell. When some are
+/// left out the columns are made wide enough for the line that says so.
+std::size_t legend_capacity(LegendPlan& plan, std::size_t count, double available_cross,
+                            const RectF& cell) {
+    const bool horizontal =
+        plan.position == LegendPosition::Top || plan.position == LegendPosition::Bottom;
+    LegendGrid grid = layout_legend_grid(plan.metrics, count, available_cross, horizontal);
+    const double line = horizontal ? plan.metrics.entry_h + kLegendLineGap
+                                   : legend_column_width(plan.metrics) + kLegendLineGap;
+    const double room = (horizontal ? cell.h : cell.w) * kLegendMaxShare -
+                        (horizontal ? 2.0 * kLegendPadIn : 0.0) + kLegendLineGap;
+    const auto lines = static_cast<std::size_t>(std::max(1.0, std::floor(room / line)));
+    if (grid.line_count <= lines) return count;
+    if (plan.metrics.text_w < plan.metrics.note_w) {
+        plan.metrics.text_w = plan.metrics.note_w;
+        return legend_capacity(plan, count, available_cross, cell);
+    }
+    return std::max<std::size_t>(1, grid.items_per_line * lines);
 }
 
 /// The extent (width for Left/Right, height for Top/Bottom) an outside
 /// legend needs along its wrap axis. Zero for inside/None positions or
 /// when there is nothing to draw -- callers must not reserve space for a
 /// legend append_legend will not render.
-double outside_legend_extent(LegendPosition resolved, const std::vector<LegendItemInfo>& entries,
-                             double available_cross, const Theme& theme, const TextMeasurer& tm) {
-    if (!is_outside_legend(resolved) || entries.empty()) return 0.0;
-    const LegendMetrics m = measure_legend(entries, theme, tm);
-    const bool horizontal = resolved == LegendPosition::Top || resolved == LegendPosition::Bottom;
-    const LegendGrid grid = layout_legend_grid(m, entries.size(), available_cross, horizontal);
+double outside_legend_extent(LegendPlan plan, std::size_t entry_count,
+                             double available_cross, const RectF& cell) {
+    if (!is_outside_legend(plan.position)) return 0.0;
+    const bool horizontal =
+        plan.position == LegendPosition::Top || plan.position == LegendPosition::Bottom;
+    const std::size_t shown = legend_capacity(plan, entry_count, available_cross, cell);
+    const LegendGrid grid = layout_legend_grid(plan.metrics, shown, available_cross, horizontal);
     return (horizontal ? grid.total_h : grid.total_w) + kLegendOutsideGap;
 }
 
@@ -797,22 +996,6 @@ std::vector<LegendItemInfo> collect_legend_entries(const Axes& axes, const Theme
 // polar) fills its marks layer before its single append_legend() call,
 // placing this logic inside append_legend covers them all with one
 // implementation.
-
-/// Uniform box size for an inside-corner legend: all four corners share
-/// one box (only the anchor differs), so this is computed once and reused
-/// by both the collision test and the draw.
-struct InsideLegendBox {
-    double w = 0.0;
-    double h = 0.0;
-};
-
-InsideLegendBox inside_legend_box_size(const LegendMetrics& m, std::size_t entry_count) {
-    InsideLegendBox box;
-    box.w = legend_column_width(m);
-    box.h = kLegendPadIn * 2.0 + m.entry_h * static_cast<double>(entry_count) -
-           (m.entry_h > 0 ? 6.0 : 0.0) + 2.0;
-    return box;
-}
 
 /// The box rect anchored at a specific inside corner -- shared by the
 /// collision test and the draw so the two can never disagree.
@@ -1036,19 +1219,22 @@ LegendPosition choose_inside_legend_corner(LegendPosition preferred, const Insid
 /// read back off a panel, so that the one input the corner search may see
 /// is the one input a caller must name.
 void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& data_marks,
-                   const std::vector<LegendItemInfo>& entries, const RectF& cell,
-                   const RectF& plot, LegendPosition lp, const Theme& theme,
+                   std::vector<LegendItemInfo> entries, const RectF& cell,
+                   const RectF& plot, LegendPlan plan, const Theme& theme,
                    const TextMeasurer& tm, double top_reserved = 0.0) {
-    LegendPosition resolved = resolve_legend_position(lp, !entries.empty());
+    LegendPosition resolved = plan.position;
     if (resolved == LegendPosition::None || entries.empty()) return;
-
-    const Font legend_font = theme.legend_font();
+    LegendMetrics& m = plan.metrics;
     const double swatch_w = kLegendSwatchW;
     const double pad_in = kLegendPadIn;
     const double gap = kLegendSwatchGap;
 
-    const auto draw_entry = [&](const LegendItemInfo& e, double sx, double cy) {
-        if (e.filled) {
+    const auto draw_entry = [&](std::size_t index, double sx, double cy) {
+        const LegendItemInfo& e = entries[index];
+        const TextBlock& label = m.labels[index];
+        if (e.color.a <= 0.0) {
+            // the line that says how many entries are left out has no swatch
+        } else if (e.filled) {
             if (!e.square && e.marker != Marker::None) {
                 detail::emit_marker(over, e.marker, {sx + swatch_w / 2.0, cy}, 3.5, e.color, 1.2);
             } else {
@@ -1061,21 +1247,14 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
             if (e.marker != Marker::None)
                 detail::emit_marker(over, e.marker, {sx + swatch_w / 2.0, cy}, 3.0, e.color, 1.2);
         }
-        TextItem label;
-        label.pos = {sx + swatch_w + gap, cy};
-        label.text = e.label;
-        label.font = e.bold ? legend_font.with_weight(FontWeight::Bold) : legend_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Left;
-        label.valign = VAlign::Middle;
-        over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+        add_text_block(over, label, {sx + swatch_w + gap, cy}, theme.text_color, HAlign::Left,
+                       VAlign::Middle);
     };
 
     if (!is_outside_legend(resolved)) {
         // Inside corners: single-column box drawn over the plot, relocated
         // away from the preferred corner when it collides with this panel's
         // own rendered series geometry (see choose_inside_legend_corner).
-        const LegendMetrics m = measure_legend(entries, theme, tm);
         const InsideLegendBox box = inside_legend_box_size(m, entries.size());
         const double inset = kLegendOutsideGap;
         resolved = choose_inside_legend_corner(resolved, box, inset, plot, data_marks, tm);
@@ -1088,17 +1267,26 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
         over.emplace_back(std::in_place_type<RectItem>, RectItem{box_rect, box_style});
 
         double ey = box_rect.y + pad_in + m.entry_h / 2.0 - 2.0;
-        for (const auto& e : entries) {
-            draw_entry(e, box_rect.x + pad_in, ey);
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            draw_entry(i, box_rect.x + pad_in, ey);
             ey += m.entry_h;
         }
         return;
     }
 
     // Outside positions: grid-wrapped, drawn beside (not over) the plot.
-    const LegendMetrics m = measure_legend(entries, theme, tm);
     const bool horizontal = resolved == LegendPosition::Top || resolved == LegendPosition::Bottom;
     const double available_cross = horizontal ? plot.w : plot.h;
+    if (const std::size_t shown = legend_capacity(plan, entries.size(), available_cross, cell);
+        shown < entries.size()) {
+        LegendItemInfo more;
+        more.label = legend_note(entries.size() - shown + 1);
+        more.color = colors::transparent;
+        entries.resize(shown);
+        m.labels.resize(shown);
+        m.labels.back() = fit_text(more.label, theme.legend_font(), m.text_w, 1, tm);
+        entries.back() = std::move(more);
+    }
     const LegendGrid grid = layout_legend_grid(m, entries.size(), available_cross, horizontal);
     if (grid.line_count == 0) return;
 
@@ -1129,7 +1317,7 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
             const double cy = top_y + pad_in + m.entry_h * static_cast<double>(row) +
                               kLegendLineGap * static_cast<double>(row) + m.entry_h / 2.0 - 2.0;
             for (std::size_t i = begin; i < end; ++i) {
-                draw_entry(entries[i], sx, cy);
+                draw_entry(i, sx, cy);
                 sx += item_w + kLegendItemGap;
             }
         }
@@ -1157,38 +1345,9 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
             for (std::size_t i = begin; i < end; ++i) {
                 const double cy =
                     top_y + pad_in + m.entry_h * static_cast<double>(i - begin) + m.entry_h / 2.0 - 2.0;
-                draw_entry(entries[i], cx + pad_in, cy);
+                draw_entry(i, cx + pad_in, cy);
             }
         }
-    }
-}
-
-/// Panel title, and an optional subtitle stacked 3px below it in the theme's
-/// muted color, both centered over the plot area (matches build_panel).
-void append_panel_title(std::vector<SceneItem>& over, const std::string& title,
-                        const std::string& subtitle, const RectF& plot, const RectF& cell,
-                        const Theme& theme, const TextMeasurer& tm) {
-    double heading_y = cell.y + theme.padding;
-    if (!title.empty()) {
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, heading_y};
-        label.text = title;
-        label.font = theme.title_font();
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        over.emplace_back(std::in_place_type<TextItem>, std::move(label));
-        heading_y += tm.measure(title, theme.title_font()).height + 3.0;
-    }
-    if (!subtitle.empty()) {
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, heading_y};
-        label.text = subtitle;
-        label.font = theme.subtitle_font();
-        label.color = theme.muted_text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        over.emplace_back(std::in_place_type<TextItem>, std::move(label));
     }
 }
 
@@ -1219,20 +1378,47 @@ bool series_draw_category_labels(const Axes& axes) {
     return false;
 }
 
+/// The room an axis label has along a panel side of `extent`.
+double axis_label_room(double extent, const Theme& theme) {
+    return std::max(10.0, extent - 2.0 * theme.padding);
+}
+
+TextBlock axis_label(const std::string& text, double room, const Theme& theme,
+                     const TextMeasurer& tm) {
+    return fit_text(text, theme.axis_label_font(), room, kAxisLabelLines, tm);
+}
+
+/// Where along the sides of a panel a vertical axis label may stand: below the
+/// heading and above the x axis' label.
+struct LabelSpan {
+    double lo = 0.0, hi = 0.0;
+    double length() const { return std::max(10.0, hi - lo); }
+};
+
+LabelSpan side_label_span(const Axes& axes, const RectF& cell, const Heading& heading,
+                          bool x_text, const Theme& theme, const TextMeasurer& tm) {
+    LabelSpan span{cell.y + theme.padding, cell.y + cell.h - theme.padding};
+    if (!heading.empty()) span.lo += heading.height() + 10.0;
+    const std::string x_label = axes.x_axis().display_label();
+    if (x_text && !x_label.empty())
+        span.hi -= axis_label(x_label, axis_label_room(cell.w, theme), theme, tm).height + 4.0;
+    return span;
+}
+
 /// The vertical band a secondary (top) x axis reserves above the plot:
 /// tick marks, tick labels, and — when set — the axis label. Zero when no
 /// series uses x2. Shared by the top-margin reservation (compute_frame) and
 /// the Top-legend offset (append_legend) so the two never disagree. This is
 /// the transpose of the y2 right-margin sizing: a top axis reserves label
 /// HEIGHT, not WIDTH.
-double top_axis_band(const Axes& axes, const ResolvedAxes& ra, const Theme& theme,
-                     const TextMeasurer& tm) {
+double top_axis_band(const Axes& axes, const ResolvedAxes& ra, const RectF& cell,
+                     const Theme& theme, const TextMeasurer& tm) {
     if (!ra.has_x2) return 0.0;
     constexpr double tick_gap = 4.0;
     const double tick_h = tm.measure("0", theme.tick_font()).height;
     const std::string x2_label = axes.x2_axis().display_label();
     double band = theme.tick_length + tick_gap + tick_h;
-    if (!x2_label.empty()) band += tm.measure(x2_label, theme.axis_label_font()).height + 8.0;
+    if (!x2_label.empty()) band += axis_label(x2_label, axis_label_room(cell.w, theme), theme, tm).height + 8.0;
     return band;
 }
 
@@ -1256,17 +1442,13 @@ TextItem x_tick_label(const std::string& text, const Font& font, Color color,
 /// tick marks but drops the label text — and the margin it would need.
 PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& cell,
                          const Theme& theme, const TextMeasurer& tm,
-                         const Series* colorbar_series,
-                         const std::vector<LegendItemInfo>& legend_entries,
-                         bool suppress_x_text, bool suppress_y_text) {
+                         const Series* colorbar_series, const LegendPlan& legend,
+                         std::size_t legend_count, bool suppress_x_text, bool suppress_y_text) {
     const bool cat_x = ra.x.kind() == ScaleKind::Category;
     const bool own_cat_labels = series_draw_category_labels(axes);
     const bool hide_x_tick_text = own_cat_labels && cat_x;
     const bool hide_y_tick_text = own_cat_labels && ra.y.kind() == ScaleKind::Category;
     const Font tick_font = theme.tick_font();
-    const Font label_font = theme.axis_label_font();
-    const Font title_font = theme.title_font();
-    const Font subtitle_font = theme.subtitle_font();
 
     double y_tick_w = 0.0;
     for (const auto& t : ra.y_ticks.ticks) {
@@ -1285,8 +1467,10 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     const std::string x_label = axes.x_axis().display_label();
     const std::string y_label = axes.y_axis().display_label();
     const std::string y2_label = axes.y2_axis().display_label();
-    const std::string& title = axes.title_text();
-    const std::string& subtitle = axes.subtitle_text();
+    const Heading heading =
+        fit_heading(axes.title_text(), axes.subtitle_text(), cell.w, theme, tm);
+    const double side_room =
+        side_label_span(axes, cell, heading, !suppress_x_text, theme, tm).length();
 
     PanelFrame frame;
     // Rotate crowded x labels (categories or long datetime labels).
@@ -1301,7 +1485,7 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     if (suppress_y_text) {
         left += theme.tick_length + 2.0;
     } else {
-        if (!y_label.empty()) left += tm.measure(y_label, label_font).height + 8.0;
+        if (!y_label.empty()) left += axis_label(y_label, side_room, theme, tm).height + 8.0;
         left += (hide_y_tick_text ? 0.0 : y_tick_w + tick_gap) + theme.tick_length + 2.0;
     }
 
@@ -1309,7 +1493,8 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     if (suppress_x_text) {
         bottom += theme.tick_length;
     } else {
-        if (!x_label.empty()) bottom += tm.measure(x_label, label_font).height + 8.0;
+        if (!x_label.empty())
+            bottom += axis_label(x_label, axis_label_room(cell.w, theme), theme, tm).height + 8.0;
         if (frame.rotate_x_labels) {
             double rotated_height = 0.0;
             for (const auto& tick : ra.x_ticks.ticks)
@@ -1326,22 +1511,20 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     // plot if either is present. This collapses to the historical
     // `title_h + 10` for a title-only panel and to nothing when both are
     // empty, so existing goldens stay byte-identical.
-    double top = pad;
-    if (!title.empty()) top += tm.measure(title, title_font).height;
-    if (!subtitle.empty())
-        top += (title.empty() ? 0.0 : 3.0) + tm.measure(subtitle, subtitle_font).height;
-    if (!title.empty() || !subtitle.empty()) top += 10.0;
+    double top = pad + heading.height();
+    if (!heading.empty()) top += 10.0;
     // A secondary top x axis reserves its tick/label band above the plot;
     // without one the historical half-tick breathing room is kept exactly.
     if (ra.has_x2)
-        top += top_axis_band(axes, ra, theme, tm);
+        top += top_axis_band(axes, ra, cell, theme, tm);
     else
         top += tick_h * 0.5;
 
     double right = pad;
     if (ra.has_y2) {
         right = pad + y2_tick_w + tick_gap + theme.tick_length + 2.0;
-        if (!y2_label.empty()) right += tm.measure(y2_label, label_font).height + 8.0;
+        if (!y2_label.empty())
+            right += axis_label(y2_label, side_room, theme, tm).height + 8.0;
     } else if (!suppress_x_text && !cat_x && !ra.x_ticks.ticks.empty() &&
                !frame.rotate_x_labels) {
         const double last_w = tm.measure(ra.x_ticks.ticks.back().label, tick_font).width;
@@ -1352,19 +1535,15 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     // Outside legend: reserved along whichever side it occupies, using
     // the OTHER axis's already-finalized bases -- so this never creates
     // a circular dependency (a panel's legend claims exactly one side).
-    const LegendPosition resolved_legend =
-        resolve_legend_position(axes.legend_position(), !legend_entries.empty());
-    if (resolved_legend == LegendPosition::Left || resolved_legend == LegendPosition::Right) {
+    if (legend.position == LegendPosition::Left || legend.position == LegendPosition::Right) {
         const double available_h = std::max(10.0, cell.h - top - bottom);
-        const double extent =
-            outside_legend_extent(resolved_legend, legend_entries, available_h, theme, tm);
-        if (resolved_legend == LegendPosition::Left) left += extent;
+        const double extent = outside_legend_extent(legend, legend_count, available_h, cell);
+        if (legend.position == LegendPosition::Left) left += extent;
         else right += extent;
-    } else if (resolved_legend == LegendPosition::Top || resolved_legend == LegendPosition::Bottom) {
+    } else if (is_outside_legend(legend.position)) {
         const double available_w = std::max(10.0, cell.w - left - right);
-        const double extent =
-            outside_legend_extent(resolved_legend, legend_entries, available_w, theme, tm);
-        if (resolved_legend == LegendPosition::Top) top += extent;
+        const double extent = outside_legend_extent(legend, legend_count, available_w, cell);
+        if (legend.position == LegendPosition::Top) top += extent;
         else bottom += extent;
     }
 
@@ -1412,6 +1591,75 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
     frame.top = top;
     frame.bottom = bottom;
     return frame;
+}
+
+/// Shorten tick labels that would leave no room for the plot: names of
+/// categories are whatever the author wrote. A label beside the plot may take
+/// two fifths of the panel's width, one below it two fifths of its height,
+/// written at the angle crowded labels have.
+void fit_tick_labels(ResolvedAxes& ra, const RectF& cell, const Theme& theme,
+                     const TextMeasurer& tm) {
+    const Font font = theme.tick_font();
+    const auto shorten = [&](TickSet& set, double room) {
+        for (Tick& tick : set.ticks) tick.label = shorten_text(tick.label, font, room, tm);
+    };
+    const double beside = std::max(20.0, cell.w * 0.4);
+    const double below = std::max(20.0, cell.h * 0.4 / 0.574); // sin 35 degrees
+    shorten(ra.y_ticks, beside);
+    shorten(ra.y2_ticks, beside);
+    shorten(ra.x_ticks, std::min(below, cell.w * 0.8));
+    shorten(ra.x2_ticks, std::min(below, cell.w * 0.8));
+}
+
+/// Widen an axis so that the marks at its ends are drawn whole: bars and
+/// candles on x, arrows on both. They have a size in pixels and are centred on
+/// their positions, so one that stands on the end of the axis (an explicit
+/// range from the first position to the last asks for just that) reaches half
+/// its width beyond it. The ticks stay where they are; only the frame grows.
+void show_end_marks(const Axes& axes, ResolvedAxes& ra, const RectF& plot, bool on_y) {
+    Scale& scale = on_y ? ra.y : ra.x;
+    const bool explicit_range = (on_y ? axes.y_axis() : axes.x_axis()).explicit_range().has_value();
+    ColumnMarks marks;
+    for (const auto& s : axes.series_list()) {
+        if (!s->is_visible() || (on_y ? s->uses_y2() : s->uses_x2())) continue;
+        const ColumnMarks own = s->end_marks(s->uses_x2() ? ra.x2 : ra.x,
+                                             s->uses_y2() ? ra.y2 : ra.y, on_y);
+        if (!own.any || (explicit_range && own.yields_to_range)) continue;
+        marks.first = marks.any ? std::min(marks.first, own.first) : own.first;
+        marks.last = marks.any ? std::max(marks.last, own.last) : own.last;
+        marks.half_width = std::max(marks.half_width, own.half_width);
+        marks.any = true;
+    }
+    if (!marks.any || scale.kind() == ScaleKind::Category || scale.kind() == ScaleKind::Mirrored)
+        return;
+    const double left = on_y ? plot.y : plot.x;
+    const double extent = on_y ? plot.h : plot.w;
+    const double right = left + extent;
+    const double half = std::min(marks.half_width, extent / 4.0);
+    if (marks.first - half >= left - 0.01 && marks.last + half <= right + 0.01) return;
+    // Every position moves along one straight line, pixel to pixel: the ends
+    // that are too close move in, and one that is not stays where it is.
+    const double from_a = marks.first - half < left ? marks.first : left;
+    const double to_a = marks.first - half < left ? left + half : left;
+    const double from_b = marks.last + half > right ? marks.last : right;
+    const double to_b = marks.last + half > right ? right - half : right;
+    double factor = from_b > from_a ? (to_b - to_a) / (from_b - from_a) : 1.0;
+    if (!(factor > 0.0)) factor = 1.0;
+    const auto before = [&](double pixel) { return scale.unmap(from_a + (pixel - to_a) / factor); };
+    const bool reversed = scale.pixel_lo() > scale.pixel_hi();
+    const double lo = before(reversed ? right : left);
+    const double hi = before(reversed ? left : right);
+    const Scale old = scale;
+    switch (old.kind()) {
+    case ScaleKind::Log10: scale = Scale::log10(lo, hi); break;
+    case ScaleKind::Log2: scale = Scale::log2(lo, hi); break;
+    case ScaleKind::Ln: scale = Scale::ln(lo, hi); break;
+    case ScaleKind::Symlog: scale = Scale::symlog(lo, hi, old.linthresh()); break;
+    case ScaleKind::DateTime: scale = Scale::datetime(lo, hi); break;
+    case ScaleKind::Custom: scale = Scale::transform(old.transform_name(), lo, hi); break;
+    default: scale = Scale::linear(lo, hi); break;
+    }
+    scale.set_pixel_range(old.pixel_lo(), old.pixel_hi());
 }
 
 /// legend: labeled is the pie/doughnut callout legend; reject it on any other
@@ -1465,6 +1713,24 @@ RectF clamp_plot_rect(const RectF& cell, double left, double top, double right,
     return plot;
 }
 
+/// Give a label that stands on a filled rectangle, a bar or a cell of another
+/// series, a colour that reads on it. Elsewhere it keeps its own.
+void keep_readable(TextItem& label, const std::vector<SceneItem>& marks, const Theme& theme,
+                   const TextMeasurer& tm) {
+    const RectF box = text_bounds(label, tm);
+    std::optional<Color> fill;
+    for (const SceneItem& mark : marks) {
+        const auto* area = std::get_if<RectItem>(&mark);
+        if (area == nullptr || !area->style.fill || !(area->style.fill->a > 0.0)) continue;
+        const RectF& r = area->rect;
+        if (r.x > box.x || r.y > box.y || r.x + r.w < box.x + box.w || r.y + r.h < box.y + box.h)
+            continue;
+        fill = fill ? composite(*area->style.fill, *fill) : *area->style.fill;
+    }
+    if (fill && contrast_ratio(label.color, composite(*fill, theme.background)) < kReadableContrast)
+        label.color = theme.text_on(*fill);
+}
+
 /// Build one panel (a full mini-chart) inside the given cell rectangle.
 Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                   const TextMeasurer& tm, const PanelOptions& opts = {}) {
@@ -1472,6 +1738,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     reject_labeled_legend(axes);
 
     ResolvedAxes ra = resolve_scales(axes, opts.shared);
+    fit_tick_labels(ra, cell, theme, tm);
     const bool cat_x = ra.x.kind() == ScaleKind::Category;
     const bool cat_y = ra.y.kind() == ScaleKind::Category;
     const bool own_cat_labels = series_draw_category_labels(axes);
@@ -1480,27 +1747,22 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     const Series* colorbar_series = find_colorbar_series(axes);
 
     const Font tick_font = theme.tick_font();
-    const Font label_font = theme.axis_label_font();
-    const Font title_font = theme.title_font();
-    const Font subtitle_font = theme.subtitle_font();
-
-    const std::string x_label = axes.x_axis().display_label();
-    const std::string y_label = axes.y_axis().display_label();
-    const std::string y2_label = axes.y2_axis().display_label();
-    const std::string x2_label = axes.x2_axis().display_label();
-    const std::string& title = axes.title_text();
-    const std::string& subtitle = axes.subtitle_text();
+    const Heading heading =
+        fit_heading(axes.title_text(), axes.subtitle_text(), cell.w, theme, tm);
 
     // Collected once, before the plot rect (and so any outside-legend
     // reservation) is finalized: legend_items() depends only on the
     // series list and the theme's resolved per-series color, never on
     // plot geometry.
     const std::vector<LegendItemInfo> legend_entries = collect_legend_entries(axes, theme);
+    const LegendPlan legend =
+        plan_legend(axes.legend_position(), legend_entries, cell, theme, tm);
 
     const PanelFrame frame =
         opts.frame ? *opts.frame
-                   : compute_frame(axes, ra, cell, theme, tm, colorbar_series, legend_entries,
-                                   opts.suppress_x_text, opts.suppress_y_text);
+                   : compute_frame(axes, ra, cell, theme, tm, colorbar_series, legend,
+                                   legend_entries.size(), opts.suppress_x_text,
+                                   opts.suppress_y_text);
     const bool rotate_x_labels = frame.rotate_x_labels;
 
     const double pad = theme.padding;
@@ -1537,6 +1799,11 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         }
         ra.x.set_center_gap(std::min(gap, plot.w / 2.0));
     }
+    // A shared axis is what the panels agreed on; one of its own makes room for
+    // the whole of the marks at its ends.
+    if (!(opts.shared && opts.shared->x)) show_end_marks(axes, ra, plot, false);
+    if (!(opts.shared && opts.shared->y)) show_end_marks(axes, ra, plot, true);
+
     // Native hit targets use the very same resolved scales as the marks.
     // Clip their rectangles to the plot because marks are clipped there too.
     for (const HitPoint& hit : axes.hit_points()) {
@@ -1598,20 +1865,54 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         }
     }
 
+    // An annotation marks a place in the plot. The part of it outside an
+    // explicit range() is not drawn: it would lie over the axis labels, the
+    // title or the next panel.
+    const auto shows_x = [&](double value) {
+        const double px = ra.x.has_position(value) ? ra.x.map(value) : -1.0;
+        return px >= plot.x - 1e-6 && px <= plot.x + plot.w + 1e-6;
+    };
+    const auto shows_y = [&](double value) {
+        const double py = ra.y.has_position(value) ? ra.y.map(value) : -1.0;
+        return py >= plot.y - 1e-6 && py <= plot.y + plot.h + 1e-6;
+    };
+    const auto within_plot = [&](Point a, Point b) -> std::optional<LineItem> {
+        const Point ends[] = {a, b};
+        const RectF frame{plot.x - 1e-6, plot.y - 1e-6, plot.w + 2e-6, plot.h + 2e-6};
+        for (const std::vector<Point>& part : clip_polyline(ends, frame))
+            if (part.size() == 2) return LineItem{part[0], part[1], {}};
+        return std::nullopt;
+    };
+
+    // The part of a shaded band that the plot shows, along the band's axis.
+    const auto shown_span = [&](const Annotation& a) -> std::optional<std::pair<double, double>> {
+        const bool along_x = a.kind == AnnotationKind::SpanX;
+        const Scale& scale = along_x ? ra.x : ra.y;
+        if (!scale.has_position(a.a) || !scale.has_position(a.b)) return std::nullopt;
+        const double start = along_x ? plot.x : plot.y;
+        const double end = start + (along_x ? plot.w : plot.h);
+        const auto [low, high] = std::minmax({scale.map(a.a), scale.map(a.b)});
+        const double from = std::max(low, start);
+        const double to = std::min(high, end);
+        if (to < from) return std::nullopt;
+        return std::pair{from, to};
+    };
+
     // Span annotations sit behind data marks.
     for (const auto& a : axes.annotations()) {
         const Color c = a.color.value_or(theme.muted_text_color);
         ShapeStyle span_style;
         span_style.fill = c.with_alpha(0.10);
-        if (a.kind == AnnotationKind::SpanX) {
-            const double x0 = ra.x.map(a.a);
-            const double x1 = ra.x.map(a.b);
-            panel.under.emplace_back(std::in_place_type<RectItem>, RectItem{{std::min(x0, x1), plot.y, std::abs(x1 - x0), plot.h}, span_style});
-        } else if (a.kind == AnnotationKind::SpanY) {
-            const double y0 = ra.y.map(a.a);
-            const double y1 = ra.y.map(a.b);
-            panel.under.emplace_back(std::in_place_type<RectItem>, RectItem{{plot.x, std::min(y0, y1), plot.w, std::abs(y1 - y0)}, span_style});
-        }
+        const bool along_x = a.kind == AnnotationKind::SpanX;
+        if (!along_x && a.kind != AnnotationKind::SpanY) continue;
+        const auto band = shown_span(a);
+        if (!band) continue;
+        const double from = band->first;
+        const double size = band->second - from;
+        panel.under.emplace_back(std::in_place_type<RectItem>,
+                                 RectItem{along_x ? RectF{from, plot.y, size, plot.h}
+                                                  : RectF{plot.x, from, plot.w, size},
+                                          span_style});
     }
 
     // -- series geometry -----------------------------------------------------
@@ -1636,7 +1937,9 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     std::vector<std::vector<double>> stack_bases;
     stack_bases.reserve(axes.series_list().size());
     std::vector<double> bar_totals;               // per-category totals (100% stacks)
-    const bool percent_bars = stacked_bar_percent_mode(axes, bar_totals);
+    const bool percent_bars = stacked_bar_percent_mode(axes, ra.slots, bar_totals);
+    std::vector<std::vector<double>> row_totals; // the same, by each series' own rows
+    row_totals.reserve(axes.series_list().size());
 
     // Stacked area bookkeeping (per-point cumulative sums).
     const std::vector<const AreaSeries*> stacked_areas = stacked_area_series(axes);
@@ -1659,7 +1962,8 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         });
     std::size_t color_index = 0;
     std::size_t bar_index = 0;
-    for (const auto& s : axes.series_list()) {
+    for (std::size_t n = 0; n < axes.series_list().size(); ++n) {
+        const auto& s = axes.series_list()[n];
         if (!s->is_visible()) {
             ++color_index;
             continue;
@@ -1681,6 +1985,9 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         ctx.point_labels = &point_labels;
         ctx.marker_bounds = &marker_bounds;
         ctx.bold = s->is_bold();
+        ctx.edge_marks = &panel.edge_marks;
+        if (s->wants_category_x()) ctx.x_slots = &ra.slots[n].x;
+        if (s->wants_category_y()) ctx.y_slots = &ra.slots[n].y;
         if (labels_points) {
             ctx.stroke_bounds = &stroke_bounds;
             ctx.stroke_segments = &stroke_segments;
@@ -1689,32 +1996,26 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 
         if (stacked) {
             std::vector<double> vals = bar->values();
+            const auto slot = [&](std::size_t row) { return bar_slot(*bar, ra.slots[n], row); };
             if (percent_bars) {
+                std::vector<double> totals(vals.size(), 0.0);
                 for (std::size_t i = 0; i < vals.size(); ++i) {
-                    if (!std::isfinite(vals[i])) continue;
-                    const double total = i < bar_totals.size() ? bar_totals[i] : 0.0;
-                    vals[i] = total > 0.0 ? vals[i] / total * 100.0 : 0.0;
+                    if (slot(i) < bar_totals.size()) totals[i] = bar_totals[slot(i)];
+                    if (std::isfinite(vals[i]))
+                        vals[i] = totals[i] > 0.0 ? vals[i] / totals[i] * 100.0 : 0.0;
                 }
-                ctx.stack_totals = &bar_totals;
-            }
-            if (stack_pos.size() < vals.size()) {
-                stack_pos.resize(vals.size(), 0.0);
-                stack_neg.resize(vals.size(), 0.0);
+                row_totals.push_back(std::move(totals));
+                ctx.stack_totals = &row_totals.back();
             }
             std::vector<double> base(vals.size(), 0.0);
             for (std::size_t i = 0; i < vals.size(); ++i) {
-                base[i] = (std::isfinite(vals[i]) && vals[i] < 0) ? stack_neg[i]
-                                                                  : stack_pos[i];
+                const bool negative = std::isfinite(vals[i]) && vals[i] < 0;
+                double& sum = stack_sum(negative ? stack_neg : stack_pos, slot(i));
+                base[i] = sum;
+                if (std::isfinite(vals[i])) sum += vals[i];
             }
             stack_bases.push_back(std::move(base));
             ctx.stack_base = &stack_bases.back();
-            for (std::size_t i = 0; i < vals.size(); ++i) {
-                if (!std::isfinite(vals[i])) continue;
-                if (vals[i] >= 0)
-                    stack_pos[i] += vals[i];
-                else
-                    stack_neg[i] += vals[i];
-            }
         }
 
         if (area_stacked) {
@@ -1743,13 +2044,18 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         }
 
         const std::size_t first_mark = panel.marks.size();
+        const std::size_t first_edge_mark = panel.edge_marks.size();
         s->build_geometry(ctx, panel.marks);
-        add_series_hits(panel, *s, first_mark);
+        keep_within_reach(panel.marks, first_mark);
+        add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
+        add_series_hits(panel, *s, panel.edge_marks, first_edge_mark, std::nullopt);
         if (stacked || area_stacked) overlays.emplace_back(s.get(), ctx);
         ++color_index;
     }
     // Marks that lie above every series' body (a stack's error whiskers).
+    const std::size_t first_overlay = panel.marks.size();
     for (const auto& [series, ctx] : overlays) series->build_overlay_geometry(ctx, panel.marks);
+    keep_within_reach(panel.marks, first_overlay);
     // Point labels last among the data marks: placed once every series has
     // drawn, so each keeps clear of all markers and of the other labels.
     // Leader lines (when a label moves onto an outer ring) sit below text.
@@ -1761,17 +2067,54 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         default_text_measurer());
     for (LineItem& leader : placed_labels.leaders)
         panel.marks.emplace_back(std::in_place_type<LineItem>, std::move(leader));
+    for (TextItem& label : placed_labels.labels) keep_readable(label, panel.marks, theme, tm);
     for (TextItem& label : placed_labels.labels)
         panel.marks.emplace_back(std::in_place_type<TextItem>, std::move(label));
+
+    // A note is kept inside the panel's cell, where the canvas or the next
+    // panel begins.
+    const auto add_note = [&](TextItem label) {
+        const RectF box = text_bounds(label, tm);
+        label.pos.x += std::max(0.0, cell.x - box.x) -
+                       std::max(0.0, std::min(box.x + box.w - (cell.x + cell.w), box.x - cell.x));
+        label.pos.y += std::max(0.0, cell.y - box.y) -
+                       std::max(0.0, std::min(box.y + box.h - (cell.y + cell.h), box.y - cell.y));
+        keep_readable(label, panel.marks, theme, tm);
+        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    };
 
     // Line annotations sit above data marks but below axes and labels.
     for (const auto& a : axes.annotations()) {
         const Color c = a.color.value_or(theme.muted_text_color);
+        const bool span_x = a.kind == AnnotationKind::SpanX;
+        if (span_x || a.kind == AnnotationKind::SpanY) {
+            const auto band = shown_span(a);
+            if (!band || a.label.empty()) continue;
+            // At the top of the band; of a horizontal one, at its right end.
+            TextItem label;
+            label.text = a.label;
+            label.font = theme.tick_font();
+            label.color = c;
+            label.valign = VAlign::Top;
+            if (span_x) {
+                const double half = tm.measure(label.text, label.font).width / 2.0 + 2.0;
+                const double middle = (band->first + band->second) / 2.0;
+                label.pos = {std::max(plot.x + half, std::min(middle, plot.x + plot.w - half)),
+                             plot.y + 4.0};
+                label.halign = HAlign::Center;
+            } else {
+                label.pos = {plot.x + plot.w - 4.0, band->first + 3.0};
+                label.halign = HAlign::Right;
+            }
+            add_note(std::move(label));
+            continue;
+        }
         ShapeStyle style;
         style.stroke = c;
         style.stroke_width = 1.1;
         style.dash = DashPattern{{4.0, 3.0}};
         if (a.kind == AnnotationKind::HLine) {
+            if (!shows_y(a.a)) continue;
             const double y = ra.y.map(a.a);
             panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, y}, {plot.x + plot.w, y}, style});
             if (!a.label.empty()) {
@@ -1782,9 +2125,10 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                 label.color = c;
                 label.halign = HAlign::Right;
                 label.valign = VAlign::Bottom;
-                panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                add_note(std::move(label));
             }
         } else if (a.kind == AnnotationKind::VLine) {
+            if (!shows_x(a.a)) continue;
             const double x = ra.x.map(a.a);
             panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x, plot.y}, {x, plot.y + plot.h}, style});
             if (!a.label.empty()) {
@@ -1808,9 +2152,10 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                     label.pos = {x + kGap, plot.y + 4.0};
                     label.valign = VAlign::Bottom;
                 }
-                panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                add_note(std::move(label));
             }
         } else if (a.kind == AnnotationKind::Text) {
+            if (!shows_x(a.a) || !shows_y(a.b)) continue;
             TextItem label;
             label.pos = {ra.x.map(a.a) + a.dx, ra.y.map(a.b) + a.dy};
             label.text = a.label;
@@ -1818,10 +2163,14 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
             label.color = c;
             label.halign = HAlign::Center;
             label.valign = VAlign::Middle;
-            panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+            add_note(std::move(label));
         } else if (a.kind == AnnotationKind::Arrow) {
-            const Point tail{ra.x.map(a.a), ra.y.map(a.b)};
+            if (!ra.x.has_position(a.a) || !ra.y.has_position(a.b) || !shows_x(a.c) ||
+                !shows_y(a.d))
+                continue; // it points at something that is not in the picture
             const Point head{ra.x.map(a.c), ra.y.map(a.d)};
+            Point tail{ra.x.map(a.a), ra.y.map(a.b)};
+            if (const auto shaft = within_plot(tail, head)) tail = shaft->a;
             ShapeStyle shaft;
             shaft.stroke = c;
             shaft.stroke_width = 1.4;
@@ -1856,11 +2205,24 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                     nx > 0.3 ? HAlign::Left : (nx < -0.3 ? HAlign::Right : HAlign::Center);
                 label.valign =
                     ny > 0.3 ? VAlign::Top : (ny < -0.3 ? VAlign::Bottom : VAlign::Middle);
-                panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                add_note(std::move(label));
             }
         } else if (a.kind == AnnotationKind::Callout) {
+            if (!shows_x(a.a) || !shows_y(a.b)) continue;
             const Point anchor{ra.x.map(a.a), ra.y.map(a.b)};
-            const Point tip{anchor.x + a.dx, anchor.y + a.dy};
+            // The label goes to the side asked for, or to the other one where
+            // it would leave the panel and has room there.
+            const TextMetrics size = tm.measure(a.label, theme.tick_font());
+            const auto side = [](double from, double offset, double extent, double lo, double hi) {
+                const auto fits = [&](double d) {
+                    const double end = from + d + (d >= 0.0 ? extent : -extent);
+                    return end >= lo && end <= hi;
+                };
+                return fits(offset) || !fits(-offset) ? offset : -offset;
+            };
+            const double dx = side(anchor.x, a.dx, size.width + 3.0, cell.x, cell.x + cell.w);
+            const double dy = side(anchor.y, a.dy, size.height / 2.0, cell.y, cell.y + cell.h);
+            const Point tip{anchor.x + dx, anchor.y + dy};
             ShapeStyle leader;
             leader.stroke = c;
             leader.stroke_width = 1.0;
@@ -1871,27 +2233,32 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
             panel.over.emplace_back(std::in_place_type<CircleItem>, CircleItem{anchor, 2.0, dot});
             if (!a.label.empty()) {
                 TextItem label;
-                label.pos = {tip.x + (a.dx >= 0.0 ? 3.0 : -3.0), tip.y};
+                label.pos = {tip.x + (dx >= 0.0 ? 3.0 : -3.0), tip.y};
                 label.text = a.label;
                 label.font = theme.tick_font();
                 label.color = c;
-                label.halign = a.dx >= 0.0 ? HAlign::Left : HAlign::Right;
+                label.halign = dx >= 0.0 ? HAlign::Left : HAlign::Right;
                 label.valign = VAlign::Middle;
-                panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                add_note(std::move(label));
             }
         } else if (a.kind == AnnotationKind::SigBracket) {
             // A solid bracket: horizontal bar at height y, end ticks dropping
             // toward the marks (downward in pixel space), star/p label above.
-            const double x0 = ra.x.map(a.a);
-            const double x1 = ra.x.map(a.c);
+            if (!ra.x.has_position(a.a) || !ra.x.has_position(a.c) || !shows_y(a.b)) continue;
             const double y = ra.y.map(a.b);
+            const auto bar = within_plot({ra.x.map(a.a), y}, {ra.x.map(a.c), y});
+            if (!bar) continue;
+            const double x0 = bar->a.x;
+            const double x1 = bar->b.x;
             const double drop = a.d > 0.0 ? a.d : 6.0;
             ShapeStyle bracket;
             bracket.stroke = a.color.value_or(theme.text_color);
             bracket.stroke_width = 1.1;
             panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x0, y}, {x1, y}, bracket});
-            panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x0, y}, {x0, y + drop}, bracket});
-            panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x1, y}, {x1, y + drop}, bracket});
+            if (shows_x(a.a))
+                panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x0, y}, {x0, y + drop}, bracket});
+            if (shows_x(a.c))
+                panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x1, y}, {x1, y + drop}, bracket});
             if (!a.label.empty()) {
                 TextItem label;
                 label.pos = {(x0 + x1) / 2.0, y - 2.0};
@@ -1900,7 +2267,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                 label.color = a.color.value_or(theme.text_color);
                 label.halign = HAlign::Center;
                 label.valign = VAlign::Bottom;
-                panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+                add_note(std::move(label));
             }
         }
     }
@@ -2024,107 +2391,67 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     // used to anchor flush against the cell edge must yield exactly the
     // extent the legend reserved on its side -- recomputed here from the
     // same inputs compute_frame used, so the two always agree.
-    const LegendPosition resolved_legend_for_labels =
-        resolve_legend_position(axes.legend_position(), !legend_entries.empty());
-    const double legend_bottom_extent =
-        resolved_legend_for_labels == LegendPosition::Bottom
-            ? outside_legend_extent(resolved_legend_for_labels, legend_entries, plot.w, theme, tm)
-            : 0.0;
-    const double legend_left_extent =
-        resolved_legend_for_labels == LegendPosition::Left
-            ? outside_legend_extent(resolved_legend_for_labels, legend_entries, plot.h, theme, tm)
-            : 0.0;
-    const double legend_right_extent =
-        resolved_legend_for_labels == LegendPosition::Right
-            ? outside_legend_extent(resolved_legend_for_labels, legend_entries, plot.h, theme, tm)
-            : 0.0;
-    const double legend_top_extent =
-        resolved_legend_for_labels == LegendPosition::Top
-            ? outside_legend_extent(resolved_legend_for_labels, legend_entries, plot.w, theme, tm)
-            : 0.0;
+    const auto legend_extent = [&](LegendPosition side, double available_cross) {
+        return legend.position == side
+                   ? outside_legend_extent(legend, legend_entries.size(), available_cross, cell)
+                   : 0.0;
+    };
+    // Centred on the plot, moved only as far as a long label needs to stay on
+    // the panel.
+    const auto along_x = [&](double width) {
+        return centered_within(plot.x + plot.w / 2.0, width, cell.x + pad, cell.x + cell.w - pad);
+    };
+    const LabelSpan sides =
+        side_label_span(axes, cell, heading, !opts.suppress_x_text, theme, tm);
+    const auto along_y = [&](double width) {
+        return centered_within(plot.y + plot.h / 2.0, width, sides.lo, sides.hi);
+    };
+    const double x_room = axis_label_room(cell.w, theme);
+    const double y_room = sides.length();
 
-    if (!x_label.empty() && !opts.suppress_x_text) {
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, cell.y + cell.h - pad - legend_bottom_extent};
-        label.text = x_label;
-        label.font = label_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Bottom;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    if (!opts.suppress_x_text) {
+        const TextBlock label = axis_label(axes.x_axis().display_label(), x_room, theme, tm);
+        add_text_block(panel.over, label,
+                       {along_x(label.width),
+                        cell.y + cell.h - pad - legend_extent(LegendPosition::Bottom, plot.w)},
+                       theme.text_color, HAlign::Center, VAlign::Bottom);
     }
-    if (!y_label.empty() && !opts.suppress_y_text) {
-        TextItem label;
-        label.pos = {cell.x + pad + legend_left_extent, plot.y + plot.h / 2.0};
-        label.text = y_label;
-        label.font = label_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        label.rotation = -90.0;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    if (!opts.suppress_y_text) {
+        const TextBlock label = axis_label(axes.y_axis().display_label(), y_room, theme, tm);
+        add_text_block(panel.over, label,
+                       {cell.x + pad + legend_extent(LegendPosition::Left, plot.h),
+                        along_y(label.width)},
+                       theme.text_color, HAlign::Center, VAlign::Top, -90.0);
     }
-    if (ra.has_y2 && !y2_label.empty()) {
-        TextItem label;
-        label.pos = {cell.x + cell.w - pad - legend_right_extent, plot.y + plot.h / 2.0};
-        label.text = y2_label;
-        label.font = label_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        label.rotation = 90.0;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    if (ra.has_y2) {
+        const TextBlock label = axis_label(axes.y2_axis().display_label(), y_room, theme, tm);
+        add_text_block(panel.over, label,
+                       {cell.x + cell.w - pad - legend_extent(LegendPosition::Right, plot.h),
+                        along_y(label.width)},
+                       theme.text_color, HAlign::Center, VAlign::Top, 90.0);
     }
     // The secondary (top) x axis label: horizontal, centred over the plot,
     // stacked directly beneath the heading (and below a Top legend when one
     // is present) — the transpose of the vertical y2 label at the right edge.
-    if (ra.has_x2 && !x2_label.empty()) {
-        double x2_label_y = cell.y + pad + legend_top_extent;
-        if (!title.empty()) x2_label_y += tm.measure(title, title_font).height;
-        if (!subtitle.empty())
-            x2_label_y += (title.empty() ? 0.0 : 3.0) + tm.measure(subtitle, subtitle_font).height;
-        if (!title.empty() || !subtitle.empty()) x2_label_y += 10.0;
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, x2_label_y};
-        label.text = x2_label;
-        label.font = label_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    if (ra.has_x2) {
+        const TextBlock label = axis_label(axes.x2_axis().display_label(), x_room, theme, tm);
+        add_text_block(panel.over, label,
+                       {along_x(label.width), cell.y + pad +
+                                                  legend_extent(LegendPosition::Top, plot.w) +
+                                                  heading.height() + (heading.empty() ? 0.0 : 10.0)},
+                       theme.text_color, HAlign::Center, VAlign::Top);
     }
     // The panel title and, stacked 3px below it, an optional subtitle in the
     // theme's muted color at the subtitle font size. The figure-level
     // metadata `title` (scene.meta_title -> SVG <title>/PDF /Title) is never
     // drawn; this heading block is the only rendered title/subtitle surface.
-    double heading_y = cell.y + pad;
-    if (!title.empty()) {
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, heading_y};
-        label.text = title;
-        label.font = title_font;
-        label.color = theme.text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
-        heading_y += tm.measure(title, title_font).height + 3.0;
-    }
-    if (!subtitle.empty()) {
-        TextItem label;
-        label.pos = {plot.x + plot.w / 2.0, heading_y};
-        label.text = subtitle;
-        label.font = subtitle_font;
-        label.color = theme.muted_text_color;
-        label.halign = HAlign::Center;
-        label.valign = VAlign::Top;
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
-    }
+    add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
 
     if (colorbar_series) append_colorbar(panel.over, *colorbar_series, plot, theme);
 
     // -- legend ---------------------------------------------------------------
-    append_legend(panel.over, panel.marks, legend_entries, cell, plot, axes.legend_position(),
-                  theme, tm, top_axis_band(axes, ra, theme, tm));
+    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm,
+                  top_axis_band(axes, ra, cell, theme, tm));
 
     return std::move(panel).build();
 }
@@ -2136,42 +2463,34 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 /// uniform pad on the other sides, widened on whichever side an outside
 /// legend claims -- the same reservation math compute_frame uses for
 /// Cartesian panels (see outside_legend_extent).
-RectF simple_plot_rect(const RectF& cell, const Theme& theme, const TextMeasurer& tm,
-                       const std::string& title, const std::string& subtitle,
-                       LegendPosition lp,
-                       const std::vector<LegendItemInfo>& legend_entries,
+RectF simple_plot_rect(const RectF& cell, const Theme& theme, const Heading& heading,
+                       const LegendPlan& legend, std::size_t legend_count,
                        double labeled_inset = 0.0) {
     const double pad = theme.padding;
-    // Mirrors compute_frame's top reservation so an empty subtitle reduces
-    // to the historical `title_h + 10` (byte-identical goldens).
-    double top = pad;
-    if (!title.empty()) top += tm.measure(title, theme.title_font()).height;
-    if (!subtitle.empty())
-        top += (title.empty() ? 0.0 : 3.0) + tm.measure(subtitle, theme.subtitle_font()).height;
-    if (!title.empty() || !subtitle.empty()) top += 10.0;
-    double bottom = pad, left = pad, right = pad;
+    // Mirrors compute_frame's top reservation.
+    double top = pad + heading.height();
+    if (!heading.empty()) top += 10.0;
+    double bottom = pad;
+    // Callout labels sit on both sides; reserve symmetrically so the pie
+    // stays centred in the cell (it has no other legend then).
+    double left = pad + labeled_inset, right = pad + labeled_inset;
 
-    const LegendPosition resolved = resolve_legend_position(lp, !legend_entries.empty());
-    if (resolved == LegendPosition::Left || resolved == LegendPosition::Right) {
+    if (legend.position == LegendPosition::Left || legend.position == LegendPosition::Right) {
         const double available_h = std::max(10.0, cell.h - top - bottom);
-        const double extent =
-            outside_legend_extent(resolved, legend_entries, available_h, theme, tm);
-        (resolved == LegendPosition::Left ? left : right) += extent;
-    } else if (resolved == LegendPosition::Top || resolved == LegendPosition::Bottom) {
+        (legend.position == LegendPosition::Left ? left : right) +=
+            outside_legend_extent(legend, legend_count, available_h, cell);
+    } else if (is_outside_legend(legend.position)) {
         const double available_w = std::max(10.0, cell.w - left - right);
-        const double extent =
-            outside_legend_extent(resolved, legend_entries, available_w, theme, tm);
-        (resolved == LegendPosition::Top ? top : bottom) += extent;
-    } else if (resolved == LegendPosition::Labeled) {
-        // Callout labels sit on both sides; reserve symmetrically so the pie
-        // stays centred in the cell (mutually exclusive with the branches
-        // above -- Labeled is a pie/doughnut-only position).
-        left += labeled_inset;
-        right += labeled_inset;
+        (legend.position == LegendPosition::Top ? top : bottom) +=
+            outside_legend_extent(legend, legend_count, available_w, cell);
     }
 
     return clamp_plot_rect(cell, left, top, right, bottom);
 }
+
+/// The widest a callout label may be: with one on either side, the pie keeps
+/// the middle of the panel.
+double callout_text_room(const RectF& cell) { return std::max(20.0, cell.w * 0.22); }
 
 /// Draw the callout labels and leader lines for LegendPosition::Labeled.
 /// Fully deterministic: slices are split into a right (dx>=0) and a left
@@ -2180,8 +2499,8 @@ RectF simple_plot_rect(const RectF& cell, const Theme& theme, const TextMeasurer
 /// labels to a uniform pitch without any iterative/force-directed placement.
 void append_pie_callouts(std::vector<SceneItem>& over,
                          const std::vector<PieSeries::SliceCallout>& callouts,
-                         Point center, double r_outer, const RectF& plot, const Theme& theme,
-                         const TextMeasurer& tm) {
+                         Point center, double r_outer, const RectF& plot, double text_room,
+                         const Theme& theme, const TextMeasurer& tm) {
     std::vector<const PieSeries::SliceCallout*> right, left;
     for (const auto& c : callouts) (c.dx >= 0.0 ? right : left).push_back(&c);
 
@@ -2222,7 +2541,7 @@ void append_pie_callouts(std::vector<SceneItem>& over,
 
             TextItem label;
             label.pos = {col_x + text_dir * kLabeledTextGap, y[i]};
-            label.text = c.text;
+            label.text = shorten_text(c.text, tick_font, text_room, tm);
             label.font = tick_font;
             label.color = theme.text_color;
             label.halign = is_right ? HAlign::Left : HAlign::Right;
@@ -2260,7 +2579,8 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     const LegendPosition lp = axes.legend_position();
     const auto* pie = dynamic_cast<const PieSeries*>(visible_series);
     bool labeled_active = false;
-    LegendPosition effective_lp = lp;
+    // The slices reach into every corner a legend could take inside the plot.
+    LegendPosition effective_lp = lp == LegendPosition::Auto ? LegendPosition::Right : lp;
     double labeled_inset = 0.0;
     if (lp == LegendPosition::Labeled) {
         if (!pie) throw_labeled_not_pie(); // a funnel is PartToWhole but not a pie
@@ -2269,18 +2589,20 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
             double max_w = 0.0;
             for (const std::string& t : pie->callout_texts())
                 max_w = std::max(max_w, tm.measure(t, theme.tick_font()).width);
+            max_w = std::min(max_w, callout_text_room(cell));
             labeled_inset = kLabeledStub + kLabeledConnector + kLabeledTextGap + max_w;
         } else {
             effective_lp = LegendPosition::Right; // fallback
         }
     }
 
-    const std::string& title = axes.title_text();
-    const std::string& subtitle = axes.subtitle_text();
+    const Heading heading =
+        fit_heading(axes.title_text(), axes.subtitle_text(), cell.w, theme, tm);
     const std::vector<LegendItemInfo> legend_entries = collect_legend_entries(axes, theme);
-    const RectF plot = simple_plot_rect(cell, theme, tm, title, subtitle,
-                                        labeled_active ? LegendPosition::Labeled : effective_lp,
-                                        legend_entries, labeled_active ? labeled_inset : 0.0);
+    const LegendPlan legend = plan_legend(labeled_active ? LegendPosition::Labeled : effective_lp,
+                                          legend_entries, cell, theme, tm);
+    const RectF plot = simple_plot_rect(cell, theme, heading, legend, legend_entries.size(),
+                                        labeled_active ? labeled_inset : 0.0);
     panel.clip = plot;
 
     if (theme.plot_background.a > 0.0) {
@@ -2317,17 +2639,16 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
         ctx.pie_callout_labels = labeled_active;
         const std::size_t first_mark = panel.marks.size();
         s->build_geometry(ctx, panel.marks);
-        add_series_hits(panel, *s, first_mark);
+        add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
         ++color_index;
     }
 
-    append_panel_title(panel.over, title, subtitle, plot, cell, theme, tm);
+    add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
     if (labeled_active) {
         append_pie_callouts(panel.over, pie->slice_callouts(pie_center, pie_r_outer, theme),
-                            pie_center, pie_r_outer, plot, theme, tm);
+                            pie_center, pie_r_outer, plot, callout_text_room(cell), theme, tm);
     } else {
-        append_legend(panel.over, panel.marks, legend_entries, cell, plot, effective_lp, theme,
-                      tm);
+        append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
     }
     return std::move(panel).build();
 }
@@ -2349,12 +2670,16 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     if (radars.empty()) throw Error(cworks::validation_failed(
         "radar axes contains no radar series"));
     const std::vector<std::string>& categories = radars.front()->categories();
+    const CategoryAxis spokes(categories);
+    std::vector<std::vector<std::size_t>> spoke_of; // per series, by its own order
     for (const RadarSeries* radar : radars) {
-        if (radar->categories() != categories) {
+        std::string missing;
+        std::optional<std::vector<std::size_t>> own = spokes.find(radar->categories(), missing);
+        if (!own || own->size() != categories.size())
             throw Error(cworks::validation_failed(
-                "all radar series in one axes must share the same categories "
-                "in the same order"));
-        }
+                "all radar series in one axes must share the same categories" +
+                (missing.empty() ? std::string() : "; '" + missing + "' is not in all of them")));
+        spoke_of.push_back(std::move(*own));
     }
 
     // Radial range: explicit .range() wins, otherwise 0..nice data maximum.
@@ -2380,11 +2705,13 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         if (!(hi > lo)) hi = lo + 1.0;
     }
 
-    const std::string& title = axes.title_text();
-    const std::string& subtitle = axes.subtitle_text();
+    const Heading heading =
+        fit_heading(axes.title_text(), axes.subtitle_text(), cell.w, theme, tm);
     const std::vector<LegendItemInfo> legend_entries = collect_legend_entries(axes, theme);
-    const RectF plot = simple_plot_rect(cell, theme, tm, title, subtitle,
-                                        axes.legend_position(), legend_entries);
+    const LegendPlan legend =
+        plan_legend(axes.legend_position(), legend_entries, cell, theme, tm);
+    const RectF plot =
+        simple_plot_rect(cell, theme, heading, legend, legend_entries.size());
     panel.clip = plot;
 
     if (theme.plot_background.a > 0.0) {
@@ -2479,6 +2806,7 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     // Series polygons.
     Scale sx = Scale::linear(0.0, 1.0);
     sx.set_pixel_range(plot.x, plot.x + plot.w);
+    std::size_t radar_index = 0;
     std::size_t color_index = 0;
     for (const auto& s : axes.series_list()) {
         if (!s->is_visible()) {
@@ -2496,15 +2824,16 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                                 nullptr};
         ctx.polar_center = center;
         ctx.polar_radius = radius;
+        ctx.x_slots = &spoke_of[radar_index++];
         const std::size_t first_mark = panel.marks.size();
         s->build_geometry(ctx, panel.marks);
-        add_series_hits(panel, *s, first_mark);
+        keep_within_reach(panel.marks, first_mark);
+        add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
         ++color_index;
     }
 
-    append_panel_title(panel.over, title, subtitle, plot, cell, theme, tm);
-    append_legend(panel.over, panel.marks, legend_entries, cell, plot, axes.legend_position(),
-                  theme, tm);
+    add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
+    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
     return std::move(panel).build();
 }
 
@@ -2538,9 +2867,10 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
     over.emplace_back(std::in_place_type<RectItem>, RectItem{{x, y, w, h}, border});
 
     const Font tick_font = theme.tick_font();
+    const std::vector<std::string> ends = value_labels({lo, hi});
     TextItem hi_label;
     hi_label.pos = {x + w + 5.0, y};
-    hi_label.text = format_tick_value(hi, 0.0);
+    hi_label.text = ends[1];
     hi_label.font = tick_font;
     hi_label.color = theme.text_color;
     hi_label.halign = HAlign::Left;
@@ -2549,7 +2879,7 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
 
     TextItem lo_label;
     lo_label.pos = {x + w + 5.0, y + h};
-    lo_label.text = format_tick_value(lo, 0.0);
+    lo_label.text = ends[0];
     lo_label.font = tick_font;
     lo_label.color = theme.text_color;
     lo_label.halign = HAlign::Left;
@@ -2605,11 +2935,13 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         if (!(hi > lo)) hi = lo + 1.0;
     }
 
-    const std::string& title = axes.title_text();
-    const std::string& subtitle = axes.subtitle_text();
+    const Heading heading =
+        fit_heading(axes.title_text(), axes.subtitle_text(), cell.w, theme, tm);
     const std::vector<LegendItemInfo> legend_entries = collect_legend_entries(axes, theme);
-    const RectF plot = simple_plot_rect(cell, theme, tm, title, subtitle,
-                                        axes.legend_position(), legend_entries);
+    const LegendPlan legend =
+        plan_legend(axes.legend_position(), legend_entries, cell, theme, tm);
+    const RectF plot =
+        simple_plot_rect(cell, theme, heading, legend, legend_entries.size());
     panel.clip = plot;
 
     if (theme.plot_background.a > 0.0) {
@@ -2705,13 +3037,12 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         ctx.polar_radius = radius;
         const std::size_t first_mark = panel.marks.size();
         s->build_geometry(ctx, panel.marks);
-        add_series_hits(panel, *s, first_mark);
+        add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
         ++color_index;
     }
 
-    append_panel_title(panel.over, title, subtitle, plot, cell, theme, tm);
-    append_legend(panel.over, panel.marks, legend_entries, cell, plot, axes.legend_position(),
-                  theme, tm);
+    add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
+    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
     return std::move(panel).build();
 }
 
@@ -2776,14 +3107,9 @@ Scale scale_over(const std::vector<const Scale*>& scales, ScaleKind kind, double
 Scale union_scale(const std::vector<const Scale*>& scales, const char* axis_name) {
     const ScaleKind kind = agreed_kind(scales, axis_name);
     if (kind == ScaleKind::Category) {
-        std::vector<std::string> merged;
-        for (const Scale* s : scales) {
-            for (const auto& c : s->categories()) {
-                if (std::find(merged.begin(), merged.end(), c) == merged.end())
-                    merged.push_back(c);
-            }
-        }
-        return Scale::category(std::move(merged));
+        CategoryAxis merged;
+        for (const Scale* s : scales) merged.place(s->categories());
+        return Scale::category(merged.names());
     }
     double lo = scales.front()->domain_lo();
     double hi = scales.front()->domain_hi();
@@ -2958,10 +3284,13 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
             const std::size_t i = static_cast<std::size_t>(r) * cols + c;
             const RectF cell{c * cell_w, r * cell_h, cell_w, cell_h};
             const Axes& axes = fig.axes(r, c);
-            const ResolvedAxes ra = resolve_scales(axes, &shared);
-            frames[i] = compute_frame(axes, ra, cell, theme, tm, find_colorbar_series(axes),
-                                      collect_legend_entries(axes, theme),
-                                      shared_x && r != rows - 1, shared_y && c != 0);
+            ResolvedAxes ra = resolve_scales(axes, &shared);
+            fit_tick_labels(ra, cell, theme, tm);
+            const std::vector<LegendItemInfo> entries = collect_legend_entries(axes, theme);
+            frames[i] = compute_frame(
+                axes, ra, cell, theme, tm, find_colorbar_series(axes),
+                plan_legend(axes.legend_position(), entries, cell, theme, tm), entries.size(),
+                shared_x && r != rows - 1, shared_y && c != 0);
         }
     }
     for (int c = 0; c < cols; ++c) {

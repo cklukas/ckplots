@@ -2,8 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 
+#include "calendar_time.hpp"
 #include "internal.hpp"
 #include "label_layout.hpp"
+#include "reach.hpp"
+#include "text_block.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +17,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include <cworks/app_error.hpp>
@@ -60,6 +64,28 @@ void add_text(std::vector<SceneItem>& items, Point pos, std::string text, Font f
               VAlign vertical = VAlign::Baseline, double rotation = 0.0) {
     items.emplace_back(std::in_place_type<TextItem>, TextItem{pos, std::move(text), std::move(font), color, horizontal,
                              vertical, rotation});
+}
+
+/// The chart's title across the top of the canvas and the height set aside for
+/// it: two font sizes for one line, and a line more for each further one.
+struct ChartTitle {
+    TextBlock text;
+    double height = 0.0;
+};
+
+ChartTitle fit_chart_title(const Figure& fig, const std::string& title) {
+    const Theme& theme = fig.current_theme();
+    ChartTitle out;
+    out.text = fit_heading(title, {}, fig.width(), theme, default_text_measurer()).title;
+    if (!out.text.empty())
+        out.height = out.text.font.size * 2.0 + out.text.height - out.text.line_height;
+    return out;
+}
+
+void add_chart_title(std::vector<SceneItem>& out, const ChartTitle& title, const Figure& fig,
+                     double top) {
+    add_text_block(out, title.text, {fig.width() / 2.0, top}, fig.current_theme().text_color,
+                   HAlign::Center, VAlign::Top);
 }
 
 /// Both boundary curves of a ribbon, each sampled left-to-right (source edge
@@ -155,6 +181,7 @@ SankeyModel validate_sankey(const SankeyChart& chart) {
         if (!std::isfinite(link.value) || link.value <= 0.0)
             throw Error(cworks::validation_failed("sankey link '" + link.source + "' to '" +
                 link.target + "' must have a finite positive value"));
+        check_drawable({&link.value, 1}, "sankey chart");
         const std::pair<int, int> key{source->second, target->second};
         const auto [it, inserted] = edge_index.emplace(key, model.links.size());
         if (inserted)
@@ -259,8 +286,15 @@ SankeyModel validate_sankey(const SankeyChart& chart) {
     return model;
 }
 
+/// Levels a treemap may have. Each takes 4 px off the tile's sides, so no
+/// canvas shows nearly as many; the walks over the tree are recursive.
+constexpr int kMaxTreemapDepth = 500;
+
 double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids,
-                             std::map<const TreemapNode*, double>& weights) {
+                             std::map<const TreemapNode*, double>& weights, int depth = 1) {
+    if (depth > kMaxTreemapDepth)
+        throw Error(cworks::validation_failed("treemap has more than " +
+                                              std::to_string(kMaxTreemapDepth) + " levels"));
     if (node.id.empty()) throw Error(cworks::validation_failed(
         "treemap node IDs must not be empty"));
     if (node.label.empty()) throw Error(cworks::validation_failed("treemap node '" + node.id +
@@ -270,6 +304,8 @@ double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids
     if (node.color_value && !std::isfinite(*node.color_value))
         throw Error(cworks::validation_failed(
             "treemap node '" + node.label + "' has a non-finite color value"));
+    for (const std::optional<double>& number : {node.value, node.color_value})
+        if (number) check_drawable({&*number, 1}, "treemap chart");
     if (node.children.empty()) {
         if (!node.value || !std::isfinite(*node.value) || *node.value <= 0.0)
             throw Error(cworks::validation_failed("treemap leaf '" + node.label +
@@ -279,12 +315,12 @@ double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids
     }
     double total = 0.0;
     for (const TreemapNode& child : node.children)
-        total += validate_treemap_node(child, ids, weights);
+        total += validate_treemap_node(child, ids, weights, depth + 1);
     if (node.value) {
         if (!std::isfinite(*node.value) || *node.value <= 0.0)
             throw Error(cworks::validation_failed("treemap branch '" + node.label +
                 "' has an invalid value"));
-        const double tolerance = std::max(1.0, total) * 1e-9;
+        const double tolerance = total * 1e-9; // both are positive
         if (std::abs(*node.value - total) > tolerance)
             throw Error(cworks::validation_failed("treemap branch '" + node.label +
                 "' value does not equal the sum of its children"));
@@ -292,9 +328,6 @@ double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids
     weights[&node] = total;
     return total;
 }
-
-/// The colour of a label on a tile or a band of a gauge.
-Color contrasting_text_color(Color fill, const Theme& theme) { return theme.text_on(fill); }
 
 /// Resolved continuous color measure per node (leaves and branches), the
 /// finite [min, max] actually present anywhere in the chart, and whether
@@ -352,13 +385,9 @@ TreemapColorModel resolve_treemap_colors(const TreemapChart& chart,
                                          const std::map<const TreemapNode*, double>& weights) {
     TreemapColorModel model;
     for (const TreemapNode& root : chart.roots) resolve_treemap_color_node(root, weights, model);
-    if (model.active && model.data_min == model.data_max) {
-        // Pad a degenerate range so the colormap still spans a visible
-        // interval (mirrors ColorEncoding::value_range for scatter/bubble
-        // color-by-value).
-        model.data_min -= 0.5;
-        model.data_max += 0.5;
-    }
+    if (model.active)
+        std::tie(model.data_min, model.data_max) =
+            widened_when_constant(model.data_min, model.data_max);
     return model;
 }
 
@@ -462,11 +491,7 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
         tile.stroke = theme.background;
         tile.stroke_width = 1.0;
         panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{rect, tile});
-        // Label contrast only matters once tiles carry data-driven colors
-        // (a diverging colormap spans both very light and very dark
-        // fills); the legacy palette path keeps the fixed theme color.
-        const Color label_color =
-            color_model.active ? contrasting_text_color(color, theme) : theme.text_color;
+        const Color label_color = theme.text_on(*tile.fill);
         const double available = rect.w - 10.0;
         if (rect.h >= label_font.size * 1.8 && available > 0.0 &&
             text.measure(node.label, label_font).width <= available) {
@@ -489,12 +514,7 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
     }
     RectF content{rect.x, rect.y + header, rect.w, rect.h - header};
     for (const auto& [child, child_rect] : layout_children(node.children, content, weights)) {
-        const auto position = std::find_if(node.children.begin(), node.children.end(),
-                                           [&](const TreemapNode& candidate) {
-                                               return &candidate == child;
-                                           });
-        const std::size_t child_index =
-            static_cast<std::size_t>(position - node.children.begin());
+        const auto child_index = static_cast<std::size_t>(child - node.children.data());
         draw_treemap_node(*child, child_rect,
                           diversify_children ? child_index : color_index, theme, text,
                           weights, color_scale, color_model, panel);
@@ -570,6 +590,12 @@ CalendarModel validate_calendar(const CalendarChart& chart) {
     CalendarModel model;
     for (const CalendarDay& entry : chart.days) {
         if (!std::isfinite(entry.value)) throw Error(cworks::validation_failed("calendar chart has a non-finite value"));
+        check_drawable({&entry.value, 1}, "calendar chart");
+        const double seconds = static_cast<double>(entry.day) * 86400.0;
+        if (seconds < kMinTimestamp || seconds > kMaxTimestamp)
+            throw Error(cworks::validation_failed(
+                "calendar chart: day " + std::to_string(entry.day) +
+                " (counted from 1970) is outside the years -9999 to 9999"));
         const auto [it, inserted] = model.values.emplace(entry.day, entry.value);
         if (!inserted)
             throw Error(cworks::validation_failed("calendar chart has more than one value for " +
@@ -582,13 +608,8 @@ CalendarModel validate_calendar(const CalendarChart& chart) {
         model.data_min = std::min(model.data_min, value);
         model.data_max = std::max(model.data_max, value);
     }
-    if (model.data_min == model.data_max) {
-        // Pad a degenerate range so the colormap still spans a visible
-        // interval (mirrors ColorEncoding::value_range for scatter/bubble
-        // color-by-value elsewhere in series.cpp).
-        model.data_min -= 0.5;
-        model.data_max += 0.5;
-    }
+    std::tie(model.data_min, model.data_max) =
+        widened_when_constant(model.data_min, model.data_max);
     return model;
 }
 
@@ -632,10 +653,13 @@ void validate_gauge(const GaugeChart& chart) {
     if (!std::isfinite(chart.minimum) || !std::isfinite(chart.maximum) ||
         chart.minimum >= chart.maximum)
         throw Error(cworks::validation_failed("gauge chart's min must be finite and less than max"));
+    for (const double end : {chart.minimum, chart.maximum})
+        check_drawable({&end, 1}, "gauge chart");
     for (const GaugeItem& item : chart.gauges) {
         if (item.label.empty()) throw Error(cworks::validation_failed("gauge chart has a gauge with no label"));
         if (!std::isfinite(item.value))
             throw Error(cworks::validation_failed("gauge '" + item.label + "' has a non-finite value"));
+        check_drawable({&item.value, 1}, "gauge chart");
     }
     for (const GaugeBand& band : chart.bands) {
         if (!std::isfinite(band.from) || !std::isfinite(band.to) || band.from > band.to)
@@ -644,10 +668,6 @@ void validate_gauge(const GaugeChart& chart) {
     for (double tick : chart.ticks)
         if (!std::isfinite(tick)) throw Error(cworks::validation_failed("gauge tick values must be finite"));
 }
-
-// contrasting_text_color is defined earlier in this
-// file (treemap's label-contrast switch); the gauge value label reuses
-// them directly rather than duplicating the formula.
 
 /// Point at `radius` px from `center`, at `angle_deg` measured clockwise
 /// from 12 o'clock — the scene's SectorItem convention (see scene.hpp).
@@ -674,10 +694,26 @@ void draw_gauge(const GaugeChart& chart, const GaugeItem& item, const RectF& cel
     const Font tick_font = theme.tick_font();
 
     constexpr double kMargin = 10.0;
+    constexpr double kSmallestDial = 30.0;
+    constexpr double kTickLabelGap = 12.0; // from the dial's rim to the labels
     const double text_block = label_font.size * 1.3 + value_font.size * 1.3 + 8.0;
     double radius = std::min(cell.w / 2.0 - kMargin, cell.h - 2.0 * kMargin - text_block);
     radius = std::min(radius, 90.0); // a calm, flat dial — never oversized
-    if (radius < 30.0) throw Error(cworks::validation_failed("figure is too small for the gauge chart"));
+    // The tick labels stand outside the dial and have to fit into the cell too.
+    const TextMeasurer& tm = default_text_measurer();
+    double labelled = radius;
+    for (const Tick& tick : ticks.ticks) {
+        const double fraction =
+            (tick.value - chart.minimum) / (chart.maximum - chart.minimum);
+        double sine = 0.0, cosine = 0.0;
+        ckplots::math::sincos_deg(kStartAngle + (kEndAngle - kStartAngle) * fraction, sine, cosine);
+        if (std::abs(sine) < 0.1) continue; // above the dial, not beside it
+        const double room = cell.w / 2.0 - 2.0 - tm.measure(tick.label, tick_font).width;
+        labelled = std::min(labelled, room / std::abs(sine) - kTickLabelGap);
+    }
+    const bool tick_labels = labelled >= kSmallestDial;
+    if (tick_labels) radius = labelled;
+    if (radius < kSmallestDial) throw Error(cworks::validation_failed("figure is too small for the gauge chart"));
 
     const Point center{cell.x + cell.w / 2.0, cell.y + kMargin + radius};
     const double band_thickness = std::clamp(radius * 0.22, 8.0, 20.0);
@@ -715,8 +751,25 @@ void draw_gauge(const GaugeChart& chart, const GaugeItem& item, const RectF& cel
         if (!band.label.empty()) {
             const Point pos = polar_point(center, (radius_inner + radius) / 2.0,
                                           (sector.start_angle + sector.end_angle) / 2.0);
-            add_text(panel.over, pos, band.label, tick_font,
-                     contrasting_text_color(band.color, theme), HAlign::Center, VAlign::Middle);
+            TextItem label{pos, band.label, tick_font, theme.text_on(band.color), HAlign::Center,
+                           VAlign::Middle, 0.0};
+            // A label larger than its piece of the ring stands on a plate of
+            // the ring's colour, so that all of it can be read.
+            const RectF box = text_bounds(label, tm, 1.0);
+            bool fits = true;
+            for (const Point corner : {Point{box.x, box.y}, Point{box.x + box.w, box.y},
+                                       Point{box.x, box.y + box.h},
+                                       Point{box.x + box.w, box.y + box.h}}) {
+                const double from_center =
+                    ckplots::math::hypot(corner.x - center.x, corner.y - center.y);
+                fits = fits && from_center >= radius_inner && from_center <= radius;
+            }
+            if (!fits) {
+                ShapeStyle plate;
+                plate.fill = band.color;
+                panel.over.push_back(text_halo(label, tm, 2.0, plate));
+            }
+            panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
         }
     }
 
@@ -729,8 +782,9 @@ void draw_gauge(const GaugeChart& chart, const GaugeItem& item, const RectF& cel
                                       polar_point(center, radius + 8.0, angle), tick_style});
         const HAlign align =
             angle < -15.0 ? HAlign::Right : (angle > 15.0 ? HAlign::Left : HAlign::Center);
-        add_text(panel.over, polar_point(center, radius + 12.0, angle), tick.label, tick_font,
-                 theme.muted_text_color, align, VAlign::Middle);
+        if (tick_labels)
+            add_text(panel.over, polar_point(center, radius + kTickLabelGap, angle), tick.label,
+                     tick_font, theme.muted_text_color, align, VAlign::Middle);
     }
 
     // Needle: a thin radial line clamped to [minimum, maximum], plus a
@@ -749,13 +803,16 @@ void draw_gauge(const GaugeChart& chart, const GaugeItem& item, const RectF& cel
     // The value readout always shows the true, unclamped number — only
     // the needle and arc position clamp to the domain.
     const std::string value_text =
-        (chart.value_format.empty() ? format_tick_value(item.value, 0.0)
+        (chart.value_format.empty() ? format_value(item.value)
                                     : format_with(chart.value_format, item.value)) +
         chart.unit;
-    add_text(panel.over, {center.x, center.y + 10.0}, value_text, value_font, theme.text_color,
+    const double text_room = cell.w - kMargin;
+    add_text(panel.over, {center.x, center.y + 10.0},
+             shorten_text(value_text, value_font, text_room, tm), value_font, theme.text_color,
              HAlign::Center, VAlign::Top);
-    add_text(panel.over, {center.x, center.y + 10.0 + value_font.size * 1.3}, item.label,
-             label_font, theme.muted_text_color, HAlign::Center, VAlign::Top);
+    add_text(panel.over, {center.x, center.y + 10.0 + value_font.size * 1.3},
+             shorten_text(item.label, label_font, text_room, tm), label_font,
+             theme.muted_text_color, HAlign::Center, VAlign::Top);
 }
 
 } // namespace
@@ -782,11 +839,10 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
     const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
 
     const double padding = std::max(16.0, theme.padding);
-    const double title_height = chart.title.empty() ? 0.0 : title_font.size * 2.0;
-    const double top = padding + title_height;
+    const ChartTitle title = fit_chart_title(fig, chart.title);
+    const double top = padding + title.height;
     const double available_height = fig.height() - top - padding;
     const double node_width = 14.0;
     const double node_gap = 12.0;
@@ -795,14 +851,17 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
     if (available_height <= 40.0 || right - left <= 80.0)
         throw Error(cworks::validation_failed("figure is too small for the sankey chart"));
 
-    // A crowded column shrinks the gap instead of failing, matching Mermaid's
-    // padding clamp; the clamped gap feeds the scale, packing, and slots below.
+    // A crowded column shrinks the gap instead of failing, and the gaps never
+    // take more than two thirds of the height: the flows are what the chart is
+    // about, and with no height left for them they would vanish. The gap feeds
+    // the scale, packing, and slots below.
     std::size_t widest_column = 1;
     for (const std::vector<int>& column : model.columns)
         widest_column = std::max(widest_column, column.size());
     const double gap =
         widest_column > 1
-            ? std::min(node_gap, available_height / static_cast<double>(widest_column - 1))
+            ? std::min(node_gap,
+                       available_height * 2.0 / 3.0 / static_cast<double>(widest_column - 1))
             : node_gap;
 
     double scale = std::numeric_limits<double>::infinity();
@@ -852,11 +911,27 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         });
         return order;
     };
-    const auto slot_offset = [&](const std::vector<std::size_t>& order, std::size_t link) {
+    // Where the slot of `link` starts among `links`, the ribbons at one node:
+    // below all that come before it in ordered_links(). Added up without
+    // sorting them, since this is asked for every ribbon in every pass and a
+    // node can have thousands.
+    const auto slot_offset = [&](const std::vector<std::size_t>& links, bool by_target,
+                                 std::size_t link) {
+        const auto partner_y = [&](std::size_t index) {
+            return y[static_cast<std::size_t>(by_target ? model.links[index].target
+                                                        : model.links[index].source)];
+        };
+        const double own_y = partner_y(link);
         double offset = 0.0;
-        for (const std::size_t candidate : order) {
-            if (candidate == link) break;
-            offset += model.links[candidate].value * scale;
+        bool earlier = true;
+        for (const std::size_t candidate : links) {
+            if (candidate == link) {
+                earlier = false;
+                continue;
+            }
+            const double other_y = partner_y(candidate);
+            if (other_y < own_y || (earlier && other_y == own_y))
+                offset += model.links[candidate].value * scale;
         }
         return offset;
     };
@@ -871,7 +946,6 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         const std::size_t index = static_cast<std::size_t>(node);
         const std::vector<std::size_t>& attached = by_incoming ? incoming[index] : outgoing[index];
         if (attached.empty()) return;
-        const std::vector<std::size_t> own = ordered_links(attached, !by_incoming);
         double sum = 0.0;
         double weight = 0.0;
         for (const std::size_t link : attached) {
@@ -880,12 +954,12 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
             const std::vector<std::size_t>& partner_links =
                 by_incoming ? outgoing[partner] : incoming[partner];
             const double partner_slot =
-                y[partner] + slot_offset(ordered_links(partner_links, by_incoming), link);
+                y[partner] + slot_offset(partner_links, by_incoming, link);
             const double span = static_cast<double>(
                 model.rank[static_cast<std::size_t>(model.links[link].target)] -
                 model.rank[static_cast<std::size_t>(model.links[link].source)]);
             const double link_weight = model.links[link].value * span;
-            sum += (partner_slot - slot_offset(own, link)) * link_weight;
+            sum += (partner_slot - slot_offset(attached, !by_incoming, link)) * link_weight;
             weight += link_weight;
         }
         y[index] += (sum / weight - y[index]) * alpha;
@@ -1021,17 +1095,22 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         double w = 0.0;
         double h = 0.0;
         std::size_t node = 0;
+        std::string text;
     };
     std::vector<NodeLabel> labels(node_count);
     for (std::size_t node = 0; node < node_count; ++node) {
         const bool sink = static_cast<std::size_t>(model.rank[node]) + 1 == model.columns.size();
-        const TextMetrics metrics = measurer.measure(chart.nodes[node].label, font);
-        labels[node] = {{sink ? x[node] - 6.0 : x[node] + node_width + 6.0,
-                         y[node] + height[node] / 2.0},
+        const double label_x = sink ? x[node] - 6.0 : x[node] + node_width + 6.0;
+        // From the node to the edge of the canvas it points at.
+        const double room = sink ? label_x - 4.0 : fig.width() - label_x - 4.0;
+        std::string label = shorten_text(chart.nodes[node].label, font, room, measurer);
+        const TextMetrics metrics = measurer.measure(label, font);
+        labels[node] = {{label_x, y[node] + height[node] / 2.0},
                         sink ? HAlign::Right : HAlign::Left,
                         metrics.width,
                         metrics.height,
-                        node};
+                        node,
+                        std::move(label)};
     }
     const auto label_left = [](const NodeLabel& label) {
         return label.align == HAlign::Right ? label.pos.x - label.w : label.pos.x;
@@ -1066,7 +1145,7 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         const double clamped =
             std::clamp(label.pos.y, label.h / 2.0, fig.height() - label.h / 2.0);
         TextItem item{{label.pos.x, clamped},
-                      chart.nodes[label.node].label,
+                      label.text,
                       font,
                       theme.text_color,
                       label.align,
@@ -1075,9 +1154,7 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         panel.over.push_back(text_halo(item, measurer, kLabelPad, halo));
         panel.over.emplace_back(std::in_place_type<TextItem>, std::move(item));
     }
-    if (!chart.title.empty())
-        add_text(panel.over, {fig.width() / 2.0, padding}, chart.title, title_font,
-                 theme.text_color, HAlign::Center, VAlign::Top);
+    add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
 }
@@ -1094,20 +1171,15 @@ Scene build_scene(const Figure& fig, const TreemapChart& chart) {
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
     const TextMeasurer& text = default_text_measurer();
-    const Font title_font = theme.title_font();
     const double padding = std::max(12.0, theme.padding);
-    const double title_height = chart.title.empty() ? 0.0 : title_font.size * 2.0;
-    RectF content{padding, padding + title_height, fig.width() - 2.0 * padding,
-                  fig.height() - 2.0 * padding - title_height};
+    const ChartTitle title = fit_chart_title(fig, chart.title);
+    RectF content{padding, padding + title.height, fig.width() - 2.0 * padding,
+                  fig.height() - 2.0 * padding - title.height};
     if (show_colorbar) content.w -= 56.0; // matches the axes colorbar reservation
     if (content.w <= 40.0 || content.h <= 40.0)
         throw Error(cworks::validation_failed("figure is too small for the treemap chart"));
     for (const auto& [root, rect] : layout_children(chart.roots, content, weights)) {
-        const auto position = std::find_if(chart.roots.begin(), chart.roots.end(),
-                                           [&](const TreemapNode& candidate) {
-                                               return &candidate == root;
-                                           });
-        const std::size_t color = static_cast<std::size_t>(position - chart.roots.begin());
+        const auto color = static_cast<std::size_t>(root - chart.roots.data());
         draw_treemap_node(*root, rect, color, theme, text, weights, chart.color_scale,
                           color_model, panel,
                           chart.roots.size() == 1 && !root->children.empty());
@@ -1115,9 +1187,7 @@ Scene build_scene(const Figure& fig, const TreemapChart& chart) {
     if (show_colorbar)
         append_colorbar_scale(panel.over, chart.color_scale, color_model.data_min,
                               color_model.data_max, content, theme);
-    if (!chart.title.empty())
-        add_text(panel.over, {fig.width() / 2.0, padding}, chart.title, title_font,
-                 theme.text_color, HAlign::Center, VAlign::Top);
+    add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
 }
@@ -1128,15 +1198,28 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
     const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
     const Font quadrant_font = theme.base_font();
     const double padding = std::max(16.0, theme.padding);
-    const double title_height = chart.title.empty() ? 0.0 : title_font.size * 2.0;
+    const ChartTitle title = fit_chart_title(fig, chart.title);
     const double left = padding + 58.0;
-    const double top = padding + title_height;
-    const double bottom = padding + font.size * 2.2;
+    const double top = padding + title.height;
     const double right = padding + 16.0;
-    const double size = std::min(fig.width() - left - right, fig.height() - top - bottom);
+    const TextMeasurer& measurer = default_text_measurer();
+    // Each end label has half of its side. The labels below the plot take a
+    // second line when they need one, and the plot gives way to it.
+    const auto side = [&](double below) {
+        return std::min(fig.width() - left - right,
+                        fig.height() - top - padding - font.size * 2.2 - below);
+    };
+    const auto end_label = [&](const std::string& text, double length) {
+        return fit_text(text, font, std::max(10.0, length / 2.0 - 4.0), kAxisLabelLines, measurer);
+    };
+    double second_line = 0.0;
+    for (const std::string* text : {&chart.x_axis.lower, &chart.x_axis.upper}) {
+        const TextBlock block = end_label(*text, side(0.0));
+        if (!block.empty()) second_line = std::max(second_line, block.height - block.line_height);
+    }
+    const double size = side(second_line);
     if (size <= 100.0) throw Error(cworks::validation_failed(
         "figure is too small for the quadrant chart"));
     const double x0 = left;
@@ -1152,7 +1235,6 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
     const std::string labels[4] = {chart.quadrants.top_right, chart.quadrants.top_left,
                                    chart.quadrants.bottom_left,
                                    chart.quadrants.bottom_right};
-    const TextMeasurer& measurer = default_text_measurer();
     std::vector<LabelPlacement> text_labels;
     for (std::size_t quadrant = 0; quadrant < 4; ++quadrant) {
         ShapeStyle fill;
@@ -1160,7 +1242,8 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
         panel.under.emplace_back(std::in_place_type<RectItem>, RectItem{cells[quadrant], fill});
         if (!labels[quadrant].empty()) {
             const RectF cell = cells[quadrant];
-            TextItem heading{{cell.x + cell.w / 2.0, cell.y + 6.0}, labels[quadrant],
+            TextItem heading{{cell.x + cell.w / 2.0, cell.y + 6.0},
+                             shorten_text(labels[quadrant], quadrant_font, cell.w - 12.0, measurer),
                              quadrant_font, theme.muted_text_color,
                              HAlign::Center, VAlign::Top};
             const RectF box = text_bounds(heading, measurer, 2.0);
@@ -1185,18 +1268,19 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
     panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{middle_x, y0}, {middle_x, y1}, midline});
     panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{x0, middle_y}, {x1, middle_y}, midline});
 
-    if (!chart.x_axis.lower.empty())
-        add_text(panel.over, {x0, y1 + 8.0}, chart.x_axis.lower, font,
-                 theme.text_color, HAlign::Left, VAlign::Top);
-    if (!chart.x_axis.upper.empty())
-        add_text(panel.over, {x1, y1 + 8.0}, chart.x_axis.upper, font,
-                 theme.text_color, HAlign::Right, VAlign::Top);
-    if (!chart.y_axis.lower.empty())
-        add_text(panel.over, {x0 - 16.0, y0 + size * 0.75}, chart.y_axis.lower,
-                 font, theme.text_color, HAlign::Center, VAlign::Middle, -90.0);
-    if (!chart.y_axis.upper.empty())
-        add_text(panel.over, {x0 - 16.0, y0 + size * 0.25}, chart.y_axis.upper,
-                 font, theme.text_color, HAlign::Center, VAlign::Middle, -90.0);
+    add_text_block(panel.over, end_label(chart.x_axis.lower, size), {x0, y1 + 8.0},
+                   theme.text_color, HAlign::Left, VAlign::Top);
+    add_text_block(panel.over, end_label(chart.x_axis.upper, size), {x1, y1 + 8.0},
+                   theme.text_color, HAlign::Right, VAlign::Top);
+    const auto beside = [&](const std::string& text, double y) {
+        const TextBlock block = end_label(text, size);
+        // The line next to the plot stays where a single one stands.
+        const double x = x0 - 16.0 - (block.height - block.line_height) / 2.0;
+        add_text_block(panel.over, block, {x, y}, theme.text_color, HAlign::Center,
+                       VAlign::Middle, -90.0);
+    };
+    beside(chart.y_axis.lower, y0 + size * 0.75);
+    beside(chart.y_axis.upper, y0 + size * 0.25);
 
     std::vector<LabelObstacle> obstacles;
     for (const SceneItem& item : panel.over)
@@ -1221,15 +1305,14 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
         obstacles.push_back({{position.x - outer, position.y - outer,
                               outer * 2.0, outer * 2.0}, 1.0, true});
         text_labels.push_back(point_label(
-            TextItem{position, point.label, font, theme.text_color, HAlign::Left, VAlign::Middle},
+            TextItem{position, shorten_text(point.label, font, size - 8.0, measurer), font,
+                     theme.text_color, HAlign::Left, VAlign::Middle},
             position, outer, {x0, y0, size, size}, measurer));
     }
     place_labels(text_labels, obstacles, measurer);
     for (LabelPlacement& label : text_labels)
         panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label.text));
-    if (!chart.title.empty())
-        add_text(panel.over, {fig.width() / 2.0, padding}, chart.title, title_font,
-                 theme.text_color, HAlign::Center, VAlign::Top);
+    add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
 }
@@ -1242,11 +1325,10 @@ Scene build_scene(const Figure& fig, const CalendarChart& chart) {
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
     const TextMeasurer& text = default_text_measurer();
-    const Font title_font = theme.title_font();
     const Font small_font = theme.tick_font();
     const double padding = std::max(16.0, theme.padding);
-    const double title_height = chart.title.empty() ? 0.0 : title_font.size * 2.0;
-    const double top = padding + title_height;
+    const ChartTitle title = fit_chart_title(fig, chart.title);
+    const double top = padding + title.height;
 
     double year_label_w = 0.0;
     for (const YearBand& band : bands)
@@ -1354,9 +1436,7 @@ Scene build_scene(const Figure& fig, const CalendarChart& chart) {
                               grid_extent, theme);
     }
 
-    if (!chart.title.empty())
-        add_text(panel.over, {fig.width() / 2.0, padding}, chart.title, title_font,
-                 theme.text_color, HAlign::Center, VAlign::Top);
+    add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
 }
@@ -1366,10 +1446,9 @@ Scene build_scene(const Figure& fig, const GaugeChart& chart) {
     Scene scene = base_scene(fig, chart.title);
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
-    const Font title_font = theme.title_font();
     const double padding = std::max(16.0, theme.padding);
-    const double title_height = chart.title.empty() ? 0.0 : title_font.size * 2.0;
-    const double top = padding + title_height;
+    const ChartTitle title = fit_chart_title(fig, chart.title);
+    const double top = padding + title.height;
     const RectF area{padding, top, fig.width() - 2.0 * padding, fig.height() - top - padding};
     if (area.w <= 60.0 || area.h <= 60.0)
         throw Error(cworks::validation_failed("figure is too small for the gauge chart"));
@@ -1383,13 +1462,16 @@ Scene build_scene(const Figure& fig, const GaugeChart& chart) {
 
     TickSet ticks;
     if (!chart.ticks.empty()) {
-        for (double value : chart.ticks) {
-            Tick tick;
-            tick.value = value;
-            tick.label = chart.value_format.empty() ? format_tick_value(value, 0.0)
-                                                     : format_with(chart.value_format, value);
-            ticks.ticks.push_back(std::move(tick));
-        }
+        std::vector<double> places; // one outside the scale has no place on it
+        for (const double value : chart.ticks)
+            if (value >= chart.minimum && value <= chart.maximum) places.push_back(value);
+        const std::vector<std::string> plain = value_labels(places);
+        for (std::size_t i = 0; i < places.size(); ++i)
+            ticks.ticks.push_back({places[i],
+                                   chart.value_format.empty()
+                                       ? plain[i]
+                                       : format_with(chart.value_format, places[i]),
+                                   false});
     } else {
         ticks = linear_ticks(chart.minimum, chart.maximum, 5, chart.value_format, false);
     }
@@ -1401,9 +1483,7 @@ Scene build_scene(const Figure& fig, const GaugeChart& chart) {
         draw_gauge(chart, chart.gauges[i], cell, theme, ticks, panel);
     }
 
-    if (!chart.title.empty())
-        add_text(panel.over, {fig.width() / 2.0, padding}, chart.title, title_font,
-                 theme.text_color, HAlign::Center, VAlign::Top);
+    add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
 }

@@ -24,6 +24,7 @@
 #include "cplot/text.hpp"
 #include "cplot/ticks.hpp"
 #include "format_c.hpp"
+#include "reach.hpp"
 
 namespace cplot {
 
@@ -110,27 +111,6 @@ void validate(const TableHeatmapChart& chart) {
             "table heatmap: the colour domain needs minimum < maximum"));
 }
 
-/// WCAG relative luminance of an opaque colour.
-double luminance(Color c) {
-    const auto channel = [](std::uint8_t v) {
-        const double s = v / 255.0;
-        return s <= 0.03928 ? s / 12.92 : ckplots::math::pow((s + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
-}
-
-double contrast(Color a, Color b) {
-    const double la = luminance(a);
-    const double lb = luminance(b);
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
-}
-
-/// The theme's text or background colour, whichever reads better on `fill`.
-Color text_on(Color fill, const Theme& theme) {
-    return contrast(fill, theme.text_color) >= contrast(fill, theme.background) ? theme.text_color
-                                                                               : theme.background;
-}
-
 /// Everything the drawing needs, in the chart's own coordinates (origin at
 /// the canvas' top left before centring).
 struct Layout {
@@ -214,6 +194,8 @@ Layout lay_out(const TableHeatmapChart& chart, const Theme& theme) {
         if (!chart.summary_column.empty()) note(row.summary);
     }
     if (!any_value) hi = 1.0;
+    const double ends[] = {lo, hi};
+    detail::check_drawable(ends, "table heatmap");
     layout.domain_min = chart.color_scale.minimum.value_or(lo);
     layout.domain_max = chart.color_scale.maximum.value_or(hi);
     if (!(layout.domain_min < layout.domain_max)) layout.domain_max = layout.domain_min + 1.0;
@@ -335,7 +317,7 @@ void draw_cell(PanelLayers& panel, const TableHeatmapChart& chart, const Layout&
                 std::in_place_type<TextItem>,
                 TextItem{{box.x + box.w / 2.0, box.y + box.h / 2.0},
                          format_table_heatmap_value(cell.value, chart.value_format), font,
-                         text_on(*fill.fill, theme), HAlign::Center, VAlign::Middle});
+                         theme.text_on(*fill.fill), HAlign::Center, VAlign::Middle});
         break;
     }
     case TableHeatmapCellState::Failed: {

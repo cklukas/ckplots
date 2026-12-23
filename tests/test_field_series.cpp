@@ -1,6 +1,7 @@
 // ckplots cplot — vector fields, colour grids and drawing into a given frame
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -284,4 +285,196 @@ TEST_CASE("clip_polyline keeps inside points and splits at every excursion") {
     CHECK(clip_polyline(std::vector<Point>{{3.0, 3.0}}, box).size() == 1u);
     CHECK(clip_polyline(std::vector<Point>{{30.0, 3.0}}, box).empty());
     CHECK(clip_polyline(std::vector<Point>{{-5.0, -1.0}, {15.0, -1.0}}, box).empty());
+}
+
+namespace {
+
+/// The outline of everything a quiver draws in a finished figure.
+RectF arrows_of(const Scene& scene) {
+    double left = 1e300, top = 1e300, right = -1e300, bottom = -1e300;
+    for (const PlacedItem& placed : collect_items(scene.root))
+        if (const auto* path = std::get_if<PathItem>(placed.item))
+            for (const SubPath& part : path->subpaths) {
+                std::vector<Point> points{part.start};
+                for (const PathSegment& segment : part.segments) points.push_back(segment.to);
+                for (const Point& p : points) {
+                    left = std::min(left, p.x);
+                    right = std::max(right, p.x);
+                    top = std::min(top, p.y);
+                    bottom = std::max(bottom, p.y);
+                }
+            }
+    return {left, top, right - left, bottom - top};
+}
+
+/// The plot area: the largest rectangle in the panel's background colour.
+RectF plot_of(const Scene& scene) {
+    RectF plot;
+    for (const PlacedItem& placed : collect_items(scene.root))
+        if (const auto* rect = std::get_if<RectItem>(placed.item))
+            if (rect->style.fill == Theme::print().plot_background &&
+                rect->rect.w * rect->rect.h > plot.w * plot.h)
+                plot = rect->rect;
+    return plot;
+}
+
+} // namespace
+
+TEST_CASE("quiver arrows at the ends of automatic axes are whole") {
+    // The arrows of the outermost samples reach past them by half their
+    // length; the axes make room for that, unless the caller fixed the range.
+    std::vector<double> x, y, u, v;
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < 4; ++col) {
+            x.push_back(col);
+            y.push_back(row);
+            u.push_back(1.0);
+            v.push_back(1.0);
+        }
+    Figure automatic;
+    automatic.axes().quiver(x, y, u, v).relative_length(1.0);
+    const Scene wide = automatic.build_scene();
+    const RectF plot = plot_of(wide), arrows = arrows_of(wide);
+    REQUIRE(plot.w > 0.0);
+    CHECK(arrows.x >= plot.x - 1e-6);
+    CHECK(arrows.x + arrows.w <= plot.x + plot.w + 1e-6);
+    CHECK(arrows.y >= plot.y - 1e-6);
+    CHECK(arrows.y + arrows.h <= plot.y + plot.h + 1e-6);
+
+    Figure fixed;
+    fixed.axes().quiver(x, y, u, v).relative_length(1.0);
+    fixed.axes().x_axis().range(0.0, 3.0);
+    fixed.axes().y_axis().range(0.0, 3.0);
+    const Scene tight = fixed.build_scene();
+    CHECK(arrows_of(tight).x < plot_of(tight).x);
+}
+
+TEST_CASE("quiver directions do not depend on the size of the vectors") {
+    // The direction is taken from a small step along the vector. A step in
+    // proportion to a huge or tiny vector used to overflow, or to vanish.
+    const Frame frame;
+    for (const double size : {1e-150, 1e-20, 1.0, 1e20, 1e149}) {
+        QuiverSeries field(std::vector<double>{5.0}, std::vector<double>{5.0},
+                           std::vector<double>{size}, std::vector<double>{size});
+        field.max_length(20.0).heads(false);
+        const std::vector<PathItem> paths = items<PathItem>(frame.draw(field));
+        REQUIRE(paths.size() == 1u);
+        REQUIRE(paths[0].subpaths.size() == 1u);
+        const SubPath& shaft = paths[0].subpaths[0];
+        CHECK(std::abs(shaft.segments[0].to.x - shaft.start.x - 20.0 / std::sqrt(2.0)) < 1e-6);
+        CHECK(std::abs(shaft.start.y - shaft.segments[0].to.y - 20.0 / std::sqrt(2.0)) < 1e-6);
+    }
+}
+
+TEST_CASE("quiver follows the missing-value policy") {
+    const Frame frame;
+    QuiverSeries field(std::vector<double>{1.0, 2.0}, std::vector<double>{1.0, 2.0},
+                       std::vector<double>{1.0, kNaN}, std::vector<double>{1.0, 1.0});
+    CHECK(!items<PathItem>(frame.draw(field)).empty());
+    field.missing(MissingPolicy::Error);
+    CHECK_THROWS_AS(frame.draw(field), Error);
+    field.missing(MissingPolicy::Interpolate);
+    CHECK_THROWS_AS(frame.draw(field), Error);
+}
+
+TEST_CASE("quiver heads point along the arrow and stay behind its tip") {
+    const Frame frame;
+    QuiverSeries field(std::vector<double>{5.0}, std::vector<double>{5.0},
+                       std::vector<double>{-1.0}, std::vector<double>{0.0});
+    field.max_length(20.0);
+    const std::vector<PathItem> paths = items<PathItem>(frame.draw(field));
+    REQUIRE(paths.size() == 2u);
+    const SubPath& head = paths[1].subpaths[0];
+    REQUIRE(head.segments.size() >= 2u);
+    CHECK(near(head.start.x, 50.0));
+    CHECK(near(head.segments[0].to.x, 55.0));
+    CHECK(near(head.segments[1].to.x, 55.0));
+    CHECK(near(head.segments[0].to.y + head.segments[1].to.y, 140.0));
+    CHECK(near(paths[0].subpaths[0].segments[0].to.x, 55.0));
+}
+
+TEST_CASE("cells on a logarithmic axis meet midway as drawn") {
+    // Between 1, 10 and 100 the edges are at the geometric middle: every cell
+    // is as wide as its neighbour, and the middle one centred on its value.
+    Scale x = Scale::log10(1.0, 100.0);
+    Scale y = Scale::linear(0.0, 1.0);
+    x.set_pixel_range(0.0, 200.0);
+    y.set_pixel_range(100.0, 0.0);
+    const std::vector<double> at{1.0, 10.0, 100.0}, row{0.5};
+    const std::vector<Color> cells{colors::black, colors::white, colors::black};
+    const Group group = draw_series(ColorGridSeries(at, row, cells, 1, 3), x, y,
+                                    RectF{0.0, 0.0, 200.0, 100.0}, Theme::print());
+    const std::vector<RectItem> drawn = items<RectItem>(group);
+    REQUIRE(drawn.size() == 3u);
+    CHECK(near(drawn[1].rect.x, 50.0));
+    CHECK(near(drawn[2].rect.x, 150.0));
+
+    // A figure's own range makes room for whole cells at both ends, which
+    // means less than the smallest value and never zero.
+    Figure figure;
+    figure.axes().color_grid(at, row, cells, 1, 3);
+    figure.axes().x_axis().log10();
+    const Scene scene = figure.build_scene();
+    std::vector<double> widths;
+    for (const PlacedItem& placed : collect_items(scene.root))
+        if (const auto* rect = std::get_if<RectItem>(placed.item))
+            if (rect->style.fill == colors::black || rect->style.fill == colors::white)
+                if (rect->rect.h > 100.0 && rect->rect.w < 0.5 * scene.width)
+                    widths.push_back(rect->rect.w);
+    REQUIRE(widths.size() == 3u);
+    CHECK(std::abs(widths[2] - (widths[0] - 1.0)) < 1.5); // the seam pixel aside
+}
+
+TEST_CASE("draw_series refuses what its scales have no place for") {
+    const std::vector<double> x{1.0, 2.0}, zero{0.0, 5.0};
+    Scale across = Scale::linear(0.0, 3.0), log = Scale::log10(1.0, 10.0);
+    across.set_pixel_range(0.0, 100.0);
+    log.set_pixel_range(100.0, 0.0);
+    const RectF plot{0.0, 0.0, 100.0, 100.0};
+    CHECK_THROWS_AS(draw_series(LineSeries(x, zero), across, log, plot, Theme::print()), Error);
+    CHECK_THROWS_AS(draw_series(ScatterSeries(x, zero), across, log, plot, Theme::print()), Error);
+    // Passed as missing, the value leaves a gap.
+    const std::vector<double> gap{kNaN, 5.0};
+    CHECK(items<CircleItem>(draw_series(ScatterSeries(x, gap), across, log, plot, Theme::print()))
+              .size() == 1u);
+
+    Scale names = Scale::category({"b", "a"});
+    names.set_pixel_range(0.0, 100.0);
+    Scale up = Scale::linear(0.0, 10.0);
+    up.set_pixel_range(100.0, 0.0);
+    const std::vector<double> values{4.0, 8.0};
+    const std::vector<RectItem> bars = items<RectItem>(draw_series(
+        BarSeries({"a", "b"}, values), names, up, plot, Theme::print()));
+    REQUIRE(bars.size() == 2u);
+    CHECK(bars[0].rect.x > 50.0); // "a" is the second name of the scale
+    CHECK(near(bars[0].rect.h, 40.0));
+    CHECK_THROWS_AS(draw_series(BarSeries({"a", "c"}, values), names, up, plot, Theme::print()),
+                    Error);
+    CHECK_THROWS_AS(Scale::log10(0.0, 10.0), Error);
+    CHECK_THROWS_AS(Scale::ln(-1.0, 10.0), Error);
+    CHECK_THROWS_AS(Scale::log2(1.0, 0.0), Error);
+}
+
+TEST_CASE("clip_polyline takes corners, edges and coordinates without a number") {
+    const RectF box{0.0, 0.0, 10.0, 10.0};
+    // Through two corners: both are on the border.
+    const auto corners = clip_polyline(std::vector<Point>{{-5.0, -5.0}, {15.0, 15.0}}, box);
+    REQUIRE(corners.size() == 1u);
+    CHECK(near(corners[0].front().x, 0.0));
+    CHECK(near(corners[0].back().x, 10.0));
+    // Along an edge.
+    const auto edge = clip_polyline(std::vector<Point>{{-5.0, 10.0}, {15.0, 10.0}}, box);
+    REQUIRE(edge.size() == 1u);
+    CHECK(near(edge[0].front().x, 0.0));
+    // A point that is none breaks the line; the parts on both sides stay.
+    const auto broken = clip_polyline(
+        std::vector<Point>{{1.0, 1.0}, {2.0, 2.0}, {kNaN, 3.0}, {4.0, 4.0}, {5.0, 5.0}}, box);
+    REQUIRE(broken.size() == 2u);
+    CHECK(broken[0].back().x == 2.0);
+    CHECK(broken[1].front().x == 4.0);
+    // Far outside on both sides: the crossing is still exact.
+    const auto far = clip_polyline(std::vector<Point>{{-1e300, 5.0}, {1e300, 5.0}}, box);
+    REQUIRE(far.size() == 1u);
+    CHECK(near(far[0].front().x, 0.0));
+    CHECK(near(far[0].back().x, 10.0));
 }

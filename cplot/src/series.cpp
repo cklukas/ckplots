@@ -11,18 +11,19 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
 #include <cworks/app_error.hpp>
 #include <cworks/format.hpp>
-#include <ckplots/math.hpp>
 #include <ckplots/math.hpp>
 
 #include "cplot/draw.hpp"
@@ -33,6 +34,7 @@
 #include "cplot/ticks.hpp"
 #include "format_c.hpp"
 #include "internal.hpp"
+#include "reach.hpp"
 
 namespace cplot {
 
@@ -173,7 +175,9 @@ ShapeStyle resolve_error_style(const ErrorBarStyle& es, const detail::GeomContex
 /// half-width `cap` are drawn only at ends that carry a real delta (0 = no
 /// end cap). The direction is already folded into `lo`/`hi` (a suppressed
 /// half arrives as 0). Ends are compared in data space so inverted pixel
-/// axes (value on a downward-mapped y) stay correct.
+/// axes (value on a downward-mapped y) stay correct. A lower end that a
+/// logarithmic axis has no place for runs off the axis, without a cap that
+/// would claim an end there.
 void emit_whisker(std::vector<SceneItem>& out, double cross_px, double value, double lo,
                   double hi, const Scale& val_axis, bool vertical, const ShapeStyle& style,
                   double cap) {
@@ -182,17 +186,18 @@ void emit_whisker(std::vector<SceneItem>& out, double cross_px, double value, do
     const bool has_lo = lo_end < value;
     const bool has_hi = hi_end > value;
     if (!has_lo && !has_hi) return;
+    const bool cap_lo = has_lo && val_axis.has_position(lo_end);
     const double p_lo = val_axis.map(lo_end);
     const double p_hi = val_axis.map(hi_end);
     if (vertical) {
         out.emplace_back(std::in_place_type<LineItem>, LineItem{{cross_px, p_lo}, {cross_px, p_hi}, style});
-        if (cap > 0.0 && has_lo)
+        if (cap > 0.0 && cap_lo)
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{cross_px - cap, p_lo}, {cross_px + cap, p_lo}, style});
         if (cap > 0.0 && has_hi)
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{cross_px - cap, p_hi}, {cross_px + cap, p_hi}, style});
     } else {
         out.emplace_back(std::in_place_type<LineItem>, LineItem{{p_lo, cross_px}, {p_hi, cross_px}, style});
-        if (cap > 0.0 && has_lo)
+        if (cap > 0.0 && cap_lo)
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{p_lo, cross_px - cap}, {p_lo, cross_px + cap}, style});
         if (cap > 0.0 && has_hi)
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{p_hi, cross_px - cap}, {p_hi, cross_px + cap}, style});
@@ -541,7 +546,13 @@ void emit_trendline(std::vector<SceneItem>& out, const std::vector<double>& x,
     style.dash = DashPattern{{6.0, 4.0}};
     style.cap = LineCap::Round;
     style.join = LineJoin::Round;
-    if (kind == FitKind::Linear) {
+    // A straight line stays one on axes that are themselves straight; on a
+    // logarithmic one it bends like every other function.
+    const auto straight = [](const Scale& scale) {
+        return scale.kind() == ScaleKind::Linear || scale.kind() == ScaleKind::DateTime ||
+               scale.kind() == ScaleKind::Category;
+    };
+    if (kind == FitKind::Linear && straight(ctx.x) && straight(ctx.y)) {
         const Point a{ctx.x.map(fit.x_lo), ctx.y.map(fit.eval(fit.x_lo))};
         const Point b{ctx.x.map(fit.x_hi), ctx.y.map(fit.eval(fit.x_hi))};
         out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{{a, b}, style});
@@ -592,27 +603,100 @@ Extent xy_extent_err(const std::vector<double>& x, const std::vector<double>& y,
     return e;
 }
 
+/// xy_extent_err() for a logarithmic axis: a whisker end at or below zero has
+/// no place there and needs none, since the whisker runs off the axis.
+Extent xy_log_extent(const std::vector<double>& x, const std::vector<double>& y,
+                     const ErrorDeltas& ey, const ErrorDeltas& ex = {}) {
+    Extent e;
+    for (std::size_t i = 0; i < x.size() && i < y.size(); ++i) {
+        if (is_missing(x[i]) || is_missing(y[i])) continue;
+        e.include(x[i], y[i]);
+        if (ey.has(i)) {
+            e.include(x[i], y[i] + ey.hi(i));
+            if (y[i] - ey.lo(i) > 0.0) e.include(x[i], y[i] - ey.lo(i));
+        }
+        if (ex.has(i)) {
+            e.include(x[i] + ex.hi(i), y[i]);
+            if (x[i] - ex.lo(i) > 0.0) e.include(x[i] - ex.lo(i), y[i]);
+        }
+    }
+    return e;
+}
+
 /// Extent of a category series drawn from a zero baseline (bars,
 /// lollipops) along `horizontal`'s value axis, widened by its error deltas.
+/// With `logarithmic`, without the baseline (see Series::log_extent).
 Extent category_value_extent(const std::vector<double>& values, const ErrorDeltas& err,
-                             bool horizontal) {
+                             bool horizontal, bool logarithmic) {
     Extent e;
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (is_missing(values[i])) continue;
         const double c = static_cast<double>(i) + 0.5;
-        const double vhi = values[i] + err.hi(i);
-        const double vlo = values[i] - err.lo(i);
-        if (horizontal) {
-            e.include(values[i], c);
-            e.include(0.0, c);
-            if (err.has(i)) { e.include(vhi, c); e.include(vlo, c); }
-        } else {
-            e.include(c, values[i]);
-            e.include(c, 0.0);
-            if (err.has(i)) { e.include(c, vhi); e.include(c, vlo); }
-        }
+        const auto include = [&](double v) { horizontal ? e.include(v, c) : e.include(c, v); };
+        include(values[i]);
+        if (!logarithmic) include(0.0);
+        if (!err.has(i)) continue;
+        include(values[i] + err.hi(i));
+        const double low = values[i] - err.lo(i);
+        if (!logarithmic || low > 0.0) include(low);
     }
     return e;
+}
+
+/// The smallest distance between two different values; 0 when there is none.
+double smallest_gap(std::vector<double> values) {
+    std::sort(values.begin(), values.end());
+    double gap = 0.0;
+    for (std::size_t i = 1; i < values.size(); ++i) {
+        const double next = values[i] - values[i - 1];
+        if (next > 0.0 && (gap == 0.0 || next < gap)) gap = next;
+    }
+    return gap;
+}
+
+/// Room for a column's body (a bar, a candle) beside the first and the last x
+/// position: a little more than half the smallest distance between two.
+void pad_for_columns(Extent& e, const std::vector<double>& x) {
+    if (!e.valid) return;
+    std::vector<double> places;
+    for (double v : x)
+        if (!is_missing(v)) places.push_back(v);
+    const double gap = smallest_gap(std::move(places));
+    const double pad = gap > 0.0 ? gap * 0.6 : 0.5;
+    e.x_lo -= pad;
+    e.x_hi += pad;
+}
+
+/// The automatic pixel width of columns at `x`: `share` of the smallest
+/// distance between two of them, within [least, most].
+double column_width(const std::vector<double>& x, const Scale& scale, double share, double least,
+                    double most) {
+    std::vector<double> places;
+    places.reserve(x.size());
+    for (double v : x)
+        if (!is_missing(v)) places.push_back(scale.map(v));
+    const double gap = smallest_gap(std::move(places));
+    return gap > 0.0 ? std::clamp(gap * share, least, most) : 8.0;
+}
+
+/// The columns whose centre lies on the axis.
+detail::ColumnMarks columns_on(const std::vector<double>& x, const Scale& scale, double width) {
+    detail::ColumnMarks marks;
+    const double lo = std::min(scale.pixel_lo(), scale.pixel_hi());
+    const double hi = std::max(scale.pixel_lo(), scale.pixel_hi());
+    // The centre of an end bar is on the axis' end up to rounding.
+    constexpr double kSlack = 1e-6;
+    for (double v : x) {
+        if (is_missing(v)) continue;
+        const double at = scale.map(v);
+        if (!(at >= lo - kSlack && at <= hi + kSlack)) continue;
+        if (!marks.any) marks.first = marks.last = at;
+        marks.any = true;
+        marks.first = std::min(marks.first, at);
+        marks.last = std::max(marks.last, at);
+    }
+    marks.half_width = width / 2.0;
+    return marks;
 }
 
 void check_sizes(std::size_t nx, std::size_t ny, const char* what) {
@@ -635,11 +719,7 @@ void check_trend_degree(FitKind kind, int degree) {
 }
 
 std::string format_number(double value, const std::string& format) {
-    // Single authority for the tick_format/value_format string channel:
-    // the "compact" keyword, printf/brace numeric conversions (C locale so
-    // a comma-radix process locale never corrupts "12.50" into "12,50"),
-    // and the safe format_tick_value fallback all live in format_with.
-    return detail::format_with(format, value);
+    return format.empty() ? detail::format_value(value) : detail::format_with(format, value);
 }
 
 /// Default up/down colors for OHLC/candlestick and waterfall charts.
@@ -657,14 +737,71 @@ std::string format_percent(double fraction) {
     return s;
 }
 
-/// Perceptual-luminance text colour so a label stays legible when drawn
-/// directly on a fill that can be either light or dark (funnel bars,
-/// heatmap cells, pie slices, bubble markers). Below the threshold the
-/// fill reads as "dark", so a light label is used; otherwise a dark one.
-Color contrast_text_color(Color fill, const Theme& theme) {
-    const int luminance =
-        static_cast<int>(0.299 * fill.r + 0.587 * fill.g + 0.114 * fill.b);
-    return luminance < 120 ? theme.background : theme.text_color;
+/// Which way a bar grows, and so where its value label stands.
+enum class BarEnd { Up, Down, Left, Right };
+
+/// How far the whisker of a bar runs past its end, and back over the bar.
+struct WhiskerReach {
+    double beyond = 0.0;
+    double before = 0.0;
+};
+
+/// The value label of a bar: just beyond its end and its whisker, or on the
+/// bar where the plot ends too soon after it. A bar too short to hold the
+/// label keeps it outside even then, where it is at least written on the
+/// backdrop its colour was chosen for.
+void emit_bar_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, double value,
+                    const RectF& bar, Color fill, BarEnd end, WhiskerReach whisker = {}) {
+    TextItem label;
+    label.text = detail::format_value(value);
+    label.font = ctx.theme.tick_font();
+    label.color = ctx.theme.muted_text_color;
+    const bool vertical = end == BarEnd::Up || end == BarEnd::Down;
+    // Positive along the axis on the screen: down and right.
+    const double outward = end == BarEnd::Down || end == BarEnd::Right ? 1.0 : -1.0;
+    const Scale& axis = vertical ? ctx.y : ctx.x;
+    const double start = vertical ? bar.y : bar.x;
+    const double length = vertical ? bar.h : bar.w;
+    const double tip = outward > 0.0 ? start + length : start;
+    const double plot_end = outward > 0.0 ? std::max(axis.pixel_lo(), axis.pixel_hi())
+                                          : std::min(axis.pixel_lo(), axis.pixel_hi());
+    const double room = outward * (plot_end - tip) - whisker.beyond;
+    const double text_w = label.font.size * static_cast<double>(label.text.size()) * 0.6;
+    const bool inside = vertical ? room < label.font.size + 6.0 &&
+                                       length - whisker.before >= label.font.size + 6.0
+                                 : room < text_w + 8.0 && length - whisker.before >= text_w + 4.0;
+    const double gap = vertical && !inside ? 3.0 : 4.0;
+    const double at = inside ? tip - outward * (whisker.before + gap)
+                             : tip + outward * (whisker.beyond + gap);
+    // The side of the text that faces the bar's end.
+    const bool text_after = (outward > 0.0) != inside;
+    if (vertical) {
+        label.pos = {bar.x + bar.w / 2.0, at};
+        label.halign = HAlign::Center;
+        label.valign = text_after ? VAlign::Top : VAlign::Bottom;
+    } else {
+        label.pos = {at, bar.y + bar.h / 2.0};
+        label.halign = text_after ? HAlign::Left : HAlign::Right;
+        label.valign = VAlign::Middle;
+    }
+    if (inside) label.color = ctx.theme.text_on(fill);
+    out.emplace_back(std::in_place_type<TextItem>, std::move(label));
+}
+
+/// The value label of one part of a stack: in its middle, since the next part
+/// begins at its end. A part too small for the text has none.
+void emit_segment_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, double value,
+                        const RectF& bar, Color fill) {
+    TextItem label;
+    label.text = detail::format_value(value);
+    label.font = ctx.theme.tick_font();
+    const TextMetrics size = default_text_measurer().measure(label.text, label.font);
+    if (size.width + 2.0 > bar.w || label.font.size + 2.0 > bar.h) return;
+    label.pos = {bar.x + bar.w / 2.0, bar.y + bar.h / 2.0};
+    label.halign = HAlign::Center;
+    label.valign = VAlign::Middle;
+    label.color = ctx.theme.text_on(fill);
+    out.emplace_back(std::in_place_type<TextItem>, std::move(label));
 }
 
 /// Extent of a marker drawn by emit_marker around its centre, in pixels:
@@ -682,13 +819,33 @@ double marker_extent(Marker marker, double size, double stroke_width) {
     return size;
 }
 
+/// True for a place on the drawn part of both axes, their ends included.
+bool within_axes(const detail::GeomContext& ctx, Point p) {
+    const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
+    const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
+    constexpr double kSlack = 1e-6; // the end of an axis, up to rounding
+    return p.x >= left - kSlack && p.x <= right + kSlack && p.y >= top - kSlack &&
+           p.y <= bottom + kSlack;
+}
+
+/// The list for a point symbol of radius `r` at `p`: the panel's own for one
+/// that stands inside the plot and reaches over its edge, else `out`.
+std::vector<SceneItem>& symbol_layer(std::vector<SceneItem>& out, const detail::GeomContext& ctx,
+                                     Point p, double r) {
+    if (ctx.edge_marks == nullptr || !within_axes(ctx, p)) return out;
+    const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
+    const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
+    const bool whole = p.x - r >= left && p.x + r <= right && p.y - r >= top && p.y + r <= bottom;
+    return whole ? out : *ctx.edge_marks;
+}
+
 /// Draw a marker and tell the panel where it is, so point labels keep off it.
 void emit_data_marker(std::vector<SceneItem>& out, const detail::GeomContext& ctx, Marker marker,
                       Point p, double size, Color color, double stroke_width) {
     if (marker == Marker::None) return;
-    detail::emit_marker(out, marker, p, size, color, stroke_width);
+    const double r = marker_extent(marker, size, stroke_width);
+    detail::emit_marker(symbol_layer(out, ctx, p, r), marker, p, size, color, stroke_width);
     if (ctx.marker_bounds != nullptr) {
-        const double r = marker_extent(marker, size, stroke_width);
         ctx.marker_bounds->push_back(RectF{p.x - r, p.y - r, 2.0 * r, 2.0 * r});
     }
 }
@@ -717,25 +874,32 @@ void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, 
 }
 
 /// Hand one point label to the panel's label placement. `clearance` is the
-/// extent of the point's marker, which the label keeps off.
+/// extent of the point's marker, which the label keeps off. A point outside
+/// the range of the axes is not drawn, and neither is its label.
 void request_point_label(const detail::GeomContext& ctx, Point anchor, std::string text,
                          double clearance, bool required) {
-    if (text.empty() || ctx.point_labels == nullptr) return;
+    if (text.empty() || ctx.point_labels == nullptr || !within_axes(ctx, anchor)) return;
     ctx.point_labels->push_back(
         detail::PointLabelRequest{std::move(text), anchor, clearance, required, ctx.bold});
 }
 
-/// Bubble point label: centered on the bubble (its "on-bubble identifier"
-/// mode, matching how bubble charts elsewhere always show an ID on the
-/// bubble itself), coloured for contrast against the bubble's own fill.
-void emit_bubble_label(std::vector<SceneItem>& out, Point p, std::string text, Color fill,
-                       const Theme& theme) {
+/// The label of a bubble: on it, in a colour that reads against its fill, or
+/// beside it when the bubble is too small to carry the text.
+void emit_bubble_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, Point p,
+                       double radius, std::string text, Color fill, bool required) {
     if (text.empty()) return;
     TextItem label;
     label.pos = p;
+    label.font = ctx.theme.tick_font();
+    const double half_line = label.font.size * 0.36; // of digits and capitals
+    const double half_width = default_text_measurer().measure(text, label.font).width / 2.0;
+    if (ctx.point_labels != nullptr &&
+        half_width * half_width + half_line * half_line > radius * radius) {
+        request_point_label(ctx, p, std::move(text), radius + 1.0, required);
+        return;
+    }
     label.text = std::move(text);
-    label.font = theme.tick_font();
-    label.color = contrast_text_color(fill, theme);
+    label.color = ctx.theme.text_on(fill);
     label.halign = HAlign::Center;
     label.valign = VAlign::Middle;
     out.emplace_back(std::in_place_type<TextItem>, std::move(label));
@@ -759,8 +923,7 @@ std::pair<double, double> ColorEncoding::value_range() const {
         }
     }
     if (!any) return {0.0, 1.0};
-    if (lo == hi) return {lo - 0.5, hi + 0.5}; // pad a degenerate range
-    return {lo, hi};
+    return detail::widened_when_constant(lo, hi); // pad a degenerate range
 }
 
 // -- Series ------------------------------------------------------------------
@@ -782,6 +945,7 @@ std::vector<LegendItemInfo> Series::legend_items(Color resolved_color,
 // -- Extent -----------------------------------------------------------------
 
 void Extent::include(double x, double y) {
+    if (!std::isfinite(x) || !std::isfinite(y)) return;
     if (!valid) {
         x_lo = x_hi = x;
         y_lo = y_hi = y;
@@ -1013,15 +1177,6 @@ LineSeries& LineSeries::set_data(std::vector<std::string> categories,
     if (categories.empty())
         throw Error(cworks::validation_failed(
             "categorical line series: needs at least one category"));
-    std::set<std::string> unique;
-    for (const std::string& category : categories) {
-        if (category.empty())
-            throw Error(cworks::validation_failed(
-                "categorical line series: category labels must not be empty"));
-        if (!unique.insert(category).second)
-            throw Error(cworks::validation_failed("categorical line series: duplicate category '" +
-                category + "'"));
-    }
     categories_ = std::move(categories);
     x_.resize(categories_.size());
     for (std::size_t i = 0; i < x_.size(); ++i)
@@ -1151,6 +1306,17 @@ Extent LineSeries::extent() const {
     return e;
 }
 
+Extent LineSeries::log_extent() const {
+    Extent e = xy_log_extent(x_, y_, err_y_.resolve(y_), err_x_.resolve(x_));
+    const auto include_edge = [&](const std::vector<double>& edge) {
+        for (std::size_t i = 0; i < edge.size() && i < x_.size(); ++i)
+            if (edge[i] > 0.0) e.include(x_[i], edge[i]);
+    };
+    include_edge(band_lo_);
+    include_edge(band_hi_);
+    return e;
+}
+
 std::vector<LegendItemInfo> LineSeries::legend_items(Color resolved_color,
                                                      const Theme& theme) const {
     std::vector<LegendItemInfo> items = Series::legend_items(resolved_color, theme);
@@ -1272,8 +1438,55 @@ std::vector<Point> monotone_spline(const std::vector<Point>& pts, int samples_pe
 
 } // namespace
 
+LineSeries LineSeries::placed_at(const std::vector<std::size_t>& slots) const {
+    std::vector<std::size_t> rows(categories_.size());
+    std::iota(rows.begin(), rows.end(), std::size_t{0});
+    std::sort(rows.begin(), rows.end(),
+              [&](std::size_t a, std::size_t b) { return slots[a] < slots[b]; });
+    const auto reordered = [&rows](const auto& from) {
+        auto to = from;
+        for (std::size_t i = 0; i < rows.size() && i < from.size(); ++i)
+            if (rows[i] < from.size()) to[i] = from[rows[i]];
+        return to;
+    };
+    LineSeries placed = *this;
+    placed.x_ = reordered(x_);
+    placed.y_ = reordered(y_);
+    std::vector<double>& positions = horizontal_ ? placed.y_ : placed.x_;
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        positions[i] = static_cast<double>(slots[rows[i]]) + 0.5;
+    placed.band_lo_ = reordered(band_lo_);
+    placed.band_hi_ = reordered(band_hi_);
+    // The amounts are resolved in this order first: a statistic of the series
+    // stays what it was, and a custom amount moves with its point.
+    const auto resolved = [&](const ErrorData& error, const std::vector<double>& values) {
+        if (error.empty()) return error;
+        const ErrorDeltas deltas = error.resolve(values);
+        return ErrorData::custom(reordered(deltas.lower), reordered(deltas.upper));
+    };
+    placed.err_y_ = resolved(err_y_, y_);
+    placed.err_x_ = resolved(err_x_, x_);
+    placed.point_label_names_ = reordered(point_label_names_);
+    placed.required_point_labels_ = reordered(required_point_labels_);
+    return placed;
+}
+
 void LineSeries::build_geometry(const detail::GeomContext& ctx,
                                 std::vector<SceneItem>& out) const {
+    if (const std::vector<std::size_t>* slots = horizontal_ ? ctx.y_slots : ctx.x_slots;
+        !categories_.empty() && slots != nullptr && slots->size() == categories_.size()) {
+        const auto in_place = [&] {
+            for (std::size_t i = 0; i < slots->size(); ++i)
+                if ((*slots)[i] != i) return false;
+            return true;
+        };
+        if (!in_place()) {
+            detail::GeomContext own = ctx;
+            own.x_slots = own.y_slots = nullptr;
+            placed_at(*slots).build_geometry(own, out);
+            return;
+        }
+    }
     const bool band_from_error =
         !err_y_.empty() &&
         (err_display_ == ErrorDisplay::Band || err_display_ == ErrorDisplay::BarsAndBand);
@@ -1346,10 +1559,11 @@ void LineSeries::build_geometry(const detail::GeomContext& ctx,
             continue;
         }
         std::vector<Point> line = smooth_ ? monotone_spline(run) : std::move(run);
-        if (ctx.clip == nullptr) {
+        if (ctx.clip == nullptr && detail::within_reach(line)) {
             stroke(std::move(line));
         } else {
-            for (std::vector<Point>& part : clip_polyline(line, *ctx.clip)) stroke(std::move(part));
+            const RectF window = ctx.clip != nullptr ? *ctx.clip : detail::kReach;
+            for (std::vector<Point>& part : clip_polyline(line, window)) stroke(std::move(part));
         }
     }
     if (marker_ != Marker::None) {
@@ -1497,6 +1711,10 @@ Extent ScatterSeries::extent() const {
     return xy_extent_err(x_, y_, err_y_.resolve(y_), err_x_.resolve(x_));
 }
 
+Extent ScatterSeries::log_extent() const {
+    return xy_log_extent(x_, y_, err_y_.resolve(y_), err_x_.resolve(x_));
+}
+
 std::vector<LegendItemInfo> ScatterSeries::legend_items(Color resolved_color,
                                                         const Theme& theme) const {
     std::vector<LegendItemInfo> items = Series::legend_items(resolved_color, theme);
@@ -1592,7 +1810,11 @@ BarSeries& BarSeries::value_error(std::span<const double> lower, std::span<const
 
 
 Extent BarSeries::extent() const {
-    return category_value_extent(values_, err_.resolve(values_), horizontal_);
+    return category_value_extent(values_, err_.resolve(values_), horizontal_, false);
+}
+
+Extent BarSeries::log_extent() const {
+    return category_value_extent(values_, err_.resolve(values_), horizontal_, true);
 }
 
 void BarSeries::build_geometry(const detail::GeomContext& ctx,
@@ -1606,6 +1828,7 @@ void BarSeries::build_geometry(const detail::GeomContext& ctx,
     const double group_width = band * 0.72;
     const double bar_width = group_width / static_cast<double>(ctx.bar_group_count);
     const double group_lo = -group_width / 2.0 + static_cast<double>(ctx.bar_group_index) * bar_width;
+    const ErrorDeltas deltas = err_.empty() ? ErrorDeltas{} : err_.resolve(values_);
 
     for (std::size_t i = 0; i < values_.size(); ++i) {
         double v = values_[i];
@@ -1625,50 +1848,32 @@ void BarSeries::build_geometry(const detail::GeomContext& ctx,
         }
         double base_value = 0.0;
         if (ctx.stack_base && i < ctx.stack_base->size()) base_value = (*ctx.stack_base)[i];
-        const double center = cat_scale.map_category(i);
+        const double center = horizontal_ ? ctx.y_center(i) : ctx.x_center(i);
         const double base = val_scale.map(base_value);
         const double end = val_scale.map(base_value + v);
-        if (horizontal_) {
-            const double y0 = center + group_lo;
-            out.emplace_back(std::in_place_type<RectItem>, RectItem{{std::min(base, end), y0, std::abs(end - base), bar_width},
-                                   style});
-        } else {
-            const double x0 = center + group_lo;
-            out.emplace_back(std::in_place_type<RectItem>, RectItem{{x0, std::min(base, end), bar_width, std::abs(end - base)},
-                                   style});
+        const double across = center + group_lo;
+        const RectF box = horizontal_
+                              ? RectF{std::min(base, end), across, std::abs(end - base), bar_width}
+                              : RectF{across, std::min(base, end), bar_width, std::abs(end - base)};
+        out.emplace_back(std::in_place_type<RectItem>, RectItem{box, style});
+        if (!value_labels_) continue;
+        if (stacked_) {
+            emit_segment_label(out, ctx, v, box, *style.fill);
+            continue;
         }
-        if (value_labels_) {
-            TextItem label;
-            label.text = detail::format_tick_value(v, 0.0);
-            label.font = ctx.theme.tick_font();
-            label.color = ctx.theme.muted_text_color;
-            if (horizontal_) {
-                const double plot_right = std::max(ctx.x.pixel_lo(), ctx.x.pixel_hi());
-                const double tip = std::max(base, end);
-                label.pos = {tip + 4.0, center + group_lo + bar_width / 2.0};
-                label.halign = HAlign::Left;
-                label.valign = VAlign::Middle;
-                if (tip + 8.0 + label.font.size * label.text.size() * 0.6 > plot_right) {
-                    // No room to the right: place the label inside the bar.
-                    label.pos.x = tip - 4.0;
-                    label.halign = HAlign::Right;
-                    label.color = ctx.theme.background;
-                }
-            } else {
-                const double plot_top = std::min(ctx.y.pixel_lo(), ctx.y.pixel_hi());
-                const double tip = std::min(base, end);
-                label.pos = {center + group_lo + bar_width / 2.0, tip - 3.0};
-                label.halign = HAlign::Center;
-                label.valign = VAlign::Bottom;
-                if (tip - label.font.size - 6.0 < plot_top) {
-                    // No headroom: place the label inside the bar.
-                    label.pos.y = tip + 4.0;
-                    label.valign = VAlign::Top;
-                    label.color = ctx.theme.background;
-                }
+        // Down or right on the screen; a bar without a length grows as the
+        // axis does.
+        const bool onward = end != base ? end > base : val_scale.pixel_hi() > val_scale.pixel_lo();
+        WhiskerReach whisker;
+        if (deltas.has(i))
+            for (const double limit : {v - deltas.lo(i), v + deltas.hi(i)}) {
+                const double past = (onward ? 1.0 : -1.0) * (val_scale.map(limit) - end);
+                (past > 0.0 ? whisker.beyond : whisker.before) = std::abs(past);
             }
-            out.emplace_back(std::in_place_type<TextItem>, std::move(label));
-        }
+        emit_bar_label(out, ctx, v, box, *style.fill,
+                       horizontal_ ? (onward ? BarEnd::Right : BarEnd::Left)
+                                   : (onward ? BarEnd::Down : BarEnd::Up),
+                       whisker);
     }
 
     // A plain bar's whiskers follow its own bars; a stack's wait for the
@@ -1693,12 +1898,15 @@ void BarSeries::emit_value_error(const detail::GeomContext& ctx,
     const double bar_width = group_width / static_cast<double>(ctx.bar_group_count);
     const double group_lo = -group_width / 2.0 + static_cast<double>(ctx.bar_group_index) * bar_width;
     const ErrorDeltas deltas = err_.resolve(values_);
-    const ShapeStyle estyle = resolve_error_style(err_style_, ctx);
+    ShapeStyle estyle = resolve_error_style(err_style_, ctx);
+    // In the colour of the bar, the half over the bar would not be seen.
+    if (!err_style_.color) estyle.stroke = ctx.theme.text_color;
     for (std::size_t i = 0; i < values_.size(); ++i) {
         if (is_missing(values_[i]) || !deltas.has(i)) continue;
         double end_value = values_[i];
         if (ctx.stack_base && i < ctx.stack_base->size()) end_value += (*ctx.stack_base)[i];
-        const double cross = cat_scale.map_category(i) + group_lo + bar_width / 2.0;
+        const double cross =
+            (horizontal_ ? ctx.y_center(i) : ctx.x_center(i)) + group_lo + bar_width / 2.0;
         emit_whisker(out, cross, end_value, deltas.lo(i), deltas.hi(i), val_scale,
                      /*vertical*/ !horizontal_, estyle, err_style_.cap);
     }
@@ -1853,7 +2061,7 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
             const auto it = std::find(rows.begin(), rows.end(), categories_[i]);
             slot = it != rows.end() ? static_cast<std::size_t>(it - rows.begin()) : 0;
         }
-        const double center = cat_scale.map_category(slot);
+        const double center = horizontal_ ? ctx.y_center(slot) : ctx.x_center(slot);
         const double a = val_scale.map(low_[i]);
         const double b = val_scale.map(high_[i]);
         const double lo = std::min(a, b);
@@ -1878,12 +2086,11 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
                 font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
                 const double text_w = default_text_measurer().measure(bar_labels_[i], font).width;
                 if (text_w + 6.0 <= extent_px) {
-                    const double lum = 0.2126 * fill_color.r + 0.7152 * fill_color.g + 0.0722 * fill_color.b;
                     TextItem label;
                     label.pos = {lo + extent_px / 2.0, center + group_lo + bar_width / 2.0};
                     label.text = bar_labels_[i];
                     label.font = font;
-                    label.color = lum > 140.0 ? Color{20, 20, 20, 1.0} : Color{250, 250, 250, 1.0};
+                    label.color = ctx.theme.text_on(fill_color);
                     label.halign = HAlign::Center;
                     label.valign = VAlign::Middle;
                     out.emplace_back(std::in_place_type<TextItem>, std::move(label));
@@ -1897,12 +2104,11 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
                 font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
                 const TextMetrics tm = default_text_measurer().measure(bar_labels_[i], font);
                 if (tm.width + 6.0 <= bar_width && tm.height + 4.0 <= extent_px) {
-                    const double lum = 0.2126 * fill_color.r + 0.7152 * fill_color.g + 0.0722 * fill_color.b;
                     TextItem label;
                     label.pos = {center + group_lo + bar_width / 2.0, lo + extent_px / 2.0};
                     label.text = bar_labels_[i];
                     label.font = font;
-                    label.color = lum > 140.0 ? Color{20, 20, 20, 1.0} : Color{250, 250, 250, 1.0};
+                    label.color = ctx.theme.text_on(fill_color);
                     label.halign = HAlign::Center;
                     label.valign = VAlign::Middle;
                     out.emplace_back(std::in_place_type<TextItem>, std::move(label));
@@ -2224,7 +2430,7 @@ void GanttSeries::build_geometry(const detail::GeomContext& ctx,
         if (is_missing(start_[i]) || is_missing(end_[i]))
             return std::numeric_limits<double>::quiet_NaN();
         const std::size_t slot = n - 1 - i;
-        return cat_scale.map_category(slot) + group_lo + bar_width / 2.0;
+        return ctx.y_center(slot) + group_lo + bar_width / 2.0;
     };
 
     // Emit in slot order (bottom slot first) so the scene-item sequence is
@@ -2239,7 +2445,7 @@ void GanttSeries::build_geometry(const detail::GeomContext& ctx,
             detail::reject_unsupported_interpolate(missing_, "gantt");
             continue;
         }
-        const double center = cat_scale.map_category(slot);
+        const double center = ctx.y_center(slot);
         const double a = val_scale.map(start_[i]);
         const double b = val_scale.map(end_[i]);
         const double lo = std::min(a, b);
@@ -2389,12 +2595,15 @@ LollipopSeries& LollipopSeries::value_error(std::span<const double> lower,
 }
 
 Extent LollipopSeries::extent() const {
-    return category_value_extent(values_, err_.resolve(values_), horizontal_);
+    return category_value_extent(values_, err_.resolve(values_), horizontal_, false);
+}
+
+Extent LollipopSeries::log_extent() const {
+    return category_value_extent(values_, err_.resolve(values_), horizontal_, true);
 }
 
 void LollipopSeries::build_geometry(const detail::GeomContext& ctx,
                                     std::vector<SceneItem>& out) const {
-    const Scale& cat_scale = horizontal_ ? ctx.y : ctx.x;
     const Scale& val_scale = horizontal_ ? ctx.x : ctx.y;
     ShapeStyle stem;
     stem.stroke = ctx.color;
@@ -2410,14 +2619,18 @@ void LollipopSeries::build_geometry(const detail::GeomContext& ctx,
             detail::reject_unsupported_interpolate(missing_, "lollipop");
             continue;
         }
-        const double center = cat_scale.map_category(i);
+        const double center = horizontal_ ? ctx.y_center(i) : ctx.x_center(i);
         const double tip = val_scale.map(values_[i]);
         if (horizontal_) {
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{base, center}, {tip, center}, stem});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{tip, center}, marker_size_, dot});
+            symbol_layer(out, ctx, {tip, center}, marker_size_)
+                .emplace_back(std::in_place_type<CircleItem>,
+                              CircleItem{{tip, center}, marker_size_, dot});
         } else {
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{center, base}, {center, tip}, stem});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{center, tip}, marker_size_, dot});
+            symbol_layer(out, ctx, {center, tip}, marker_size_)
+                .emplace_back(std::in_place_type<CircleItem>,
+                              CircleItem{{center, tip}, marker_size_, dot});
         }
     }
     // Whiskers over the dots, along the value axis through each dot.
@@ -2426,8 +2639,8 @@ void LollipopSeries::build_geometry(const detail::GeomContext& ctx,
         const ShapeStyle estyle = resolve_error_style(err_style_, ctx);
         for (std::size_t i = 0; i < values_.size(); ++i) {
             if (is_missing(values_[i]) || !deltas.has(i)) continue;
-            emit_whisker(out, cat_scale.map_category(i), values_[i], deltas.lo(i), deltas.hi(i),
-                         val_scale, /*vertical*/ !horizontal_, estyle, err_style_.cap);
+            emit_whisker(out, horizontal_ ? ctx.y_center(i) : ctx.x_center(i), values_[i],
+                         deltas.lo(i), deltas.hi(i), val_scale, /*vertical*/ !horizontal_, estyle, err_style_.cap);
         }
     }
 }
@@ -2489,7 +2702,6 @@ Extent DumbbellSeries::extent() const {
 
 void DumbbellSeries::build_geometry(const detail::GeomContext& ctx,
                                     std::vector<SceneItem>& out) const {
-    const Scale& cat_scale = horizontal_ ? ctx.y : ctx.x;
     const Scale& val_scale = horizontal_ ? ctx.x : ctx.y;
     const Color start_c = start_color_.value_or(ctx.theme.muted_text_color);
     const Color end_c = end_color_.value_or(ctx.color);
@@ -2502,6 +2714,10 @@ void DumbbellSeries::build_geometry(const detail::GeomContext& ctx,
     start_dot.fill = start_c;
     ShapeStyle end_dot;
     end_dot.fill = end_c;
+    const auto put_dot = [&](Point at, const ShapeStyle& style) {
+        symbol_layer(out, ctx, at, marker_size_)
+            .emplace_back(std::in_place_type<CircleItem>, CircleItem{at, marker_size_, style});
+    };
     for (std::size_t i = 0; i < start_.size(); ++i) {
         if (is_missing(start_[i]) || is_missing(end_[i])) {
             if (missing_ == MissingPolicy::Error)
@@ -2510,17 +2726,17 @@ void DumbbellSeries::build_geometry(const detail::GeomContext& ctx,
             detail::reject_unsupported_interpolate(missing_, "dumbbell");
             continue;
         }
-        const double center = cat_scale.map_category(i);
+        const double center = horizontal_ ? ctx.y_center(i) : ctx.x_center(i);
         const double a = val_scale.map(start_[i]);
         const double b = val_scale.map(end_[i]);
         if (horizontal_) {
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{a, center}, {b, center}, connector});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{a, center}, marker_size_, start_dot});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{b, center}, marker_size_, end_dot});
+            put_dot({a, center}, start_dot);
+            put_dot({b, center}, end_dot);
         } else {
             out.emplace_back(std::in_place_type<LineItem>, LineItem{{center, a}, {center, b}, connector});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{center, a}, marker_size_, start_dot});
-            out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{center, b}, marker_size_, end_dot});
+            put_dot({center, a}, start_dot);
+            put_dot({center, b}, end_dot);
         }
     }
 }
@@ -2645,8 +2861,6 @@ void PopulationPyramidSeries::build_geometry(const detail::GeomContext& ctx,
     // Joined: both halves share one centre line. Unjoined (mirrored
     // scale): each half grows from its own inner edge of the centre gap.
     const auto [base_left, base_right] = val_scale.center_edges();
-    const double plot_left = std::min(val_scale.pixel_lo(), val_scale.pixel_hi());
-    const double plot_right = std::max(val_scale.pixel_lo(), val_scale.pixel_hi());
 
     ShapeStyle left_style;
     left_style.fill = left_color_.value_or(ctx.color);
@@ -2666,37 +2880,14 @@ void PopulationPyramidSeries::build_geometry(const detail::GeomContext& ctx,
             v = 0.0;
         }
         const double base = left_side ? base_left : base_right;
-        const double center = cat_scale.map_category(i);
+        const double center = ctx.y_center(i);
         const double y0 = center - bar_h / 2.0;
         const double tip = val_scale.map(left_side ? -v : v);
-        out.emplace_back(std::in_place_type<RectItem>, RectItem{{std::min(base, tip), y0, std::abs(tip - base), bar_h}, style});
-        if (!value_labels_) return;
-        TextItem label;
-        label.text = detail::format_tick_value(v, 0.0);
-        label.font = ctx.theme.tick_font();
-        label.color = ctx.theme.muted_text_color;
-        label.valign = VAlign::Middle;
-        label.pos.y = center;
-        const double approx_w = label.font.size * static_cast<double>(label.text.size()) * 0.6;
-        if (left_side) {
-            label.pos.x = tip - 4.0;
-            label.halign = HAlign::Right;
-            if (tip - 8.0 - approx_w < plot_left) {
-                // No room to the left: place the label inside the bar.
-                label.pos.x = tip + 4.0;
-                label.halign = HAlign::Left;
-                label.color = ctx.theme.background;
-            }
-        } else {
-            label.pos.x = tip + 4.0;
-            label.halign = HAlign::Left;
-            if (tip + 8.0 + approx_w > plot_right) {
-                label.pos.x = tip - 4.0;
-                label.halign = HAlign::Right;
-                label.color = ctx.theme.background;
-            }
-        }
-        out.emplace_back(std::in_place_type<TextItem>, std::move(label));
+        const RectF box{std::min(base, tip), y0, std::abs(tip - base), bar_h};
+        out.emplace_back(std::in_place_type<RectItem>, RectItem{box, style});
+        if (value_labels_)
+            emit_bar_label(out, ctx, v, box, *style.fill,
+                           left_side ? BarEnd::Left : BarEnd::Right);
     };
 
     for (std::size_t i = 0; i < categories_.size(); ++i) {
@@ -2717,7 +2908,7 @@ void PopulationPyramidSeries::build_geometry(const detail::GeomContext& ctx,
             label.text = categories_[i];
             label.font = ctx.theme.tick_font();
             label.color = ctx.theme.text_color;
-            label.pos = {label_x, cat_scale.map_category(i)};
+            label.pos = {label_x, ctx.y_center(i)};
             label.halign = HAlign::Center;
             label.valign = VAlign::Middle;
             if (joined_) out.push_back(text_halo(label, measurer, 2.0, halo_style));
@@ -2796,7 +2987,7 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
     const double row_h = plot_h / static_cast<double>(n);
     const double bar_h = row_h * 0.74;
 
-    const Color label_color = contrast_text_color(ctx.color, ctx.theme);
+    const Color label_color = ctx.theme.text_on(ctx.color);
 
     for (std::size_t i = 0; i < n; ++i) {
         const double cy = plot_y + row_h * (static_cast<double>(i) + 0.5);
@@ -2827,7 +3018,7 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
                 const double reference = values_.front() > 0.0 ? values_.front() : max_value;
                 text = format_percent(values_[i] / reference);
             } else {
-                text = detail::format_tick_value(values_[i], 0.0);
+                text = detail::format_value(values_[i]);
             }
             TextItem value;
             value.pos = {cx, cy};
@@ -2870,46 +3061,31 @@ XBarSeries& XBarSeries::bar_width(double px) {
 }
 
 Extent XBarSeries::extent() const {
+    Extent e = log_extent();
+    if (e.valid) e.include(e.x_lo, 0.0);
+    pad_for_columns(e, x_);
+    return e;
+}
+
+Extent XBarSeries::log_extent() const {
     Extent e;
     for (std::size_t i = 0; i < x_.size(); ++i) {
         if (is_missing(x_[i]) || is_missing(heights_[i])) continue;
         e.include(x_[i], heights_[i]);
-        e.include(x_[i], 0.0);
-    }
-    // Pad x by half the smallest spacing so edge bars are not clipped.
-    if (e.valid) {
-        std::vector<double> xs;
-        for (double v : x_)
-            if (!is_missing(v)) xs.push_back(v);
-        std::sort(xs.begin(), xs.end());
-        double min_gap = 0.0;
-        for (std::size_t i = 1; i < xs.size(); ++i) {
-            const double gap = xs[i] - xs[i - 1];
-            if (gap > 0.0 && (min_gap == 0.0 || gap < min_gap)) min_gap = gap;
-        }
-        const double pad = min_gap > 0.0 ? min_gap * 0.6 : 0.5;
-        e.x_lo -= pad;
-        e.x_hi += pad;
     }
     return e;
 }
 
+detail::ColumnMarks XBarSeries::end_marks(const Scale& x, const Scale&, bool on_y) const {
+    if (on_y) return {};
+    const double width = bar_width_ > 0.0 ? bar_width_ : column_width(x_, x, 0.8, 1.0, 40.0);
+    return columns_on(x_, x, width);
+}
+
 void XBarSeries::build_geometry(const detail::GeomContext& ctx,
                                 std::vector<SceneItem>& out) const {
-    double width = bar_width_;
-    if (width <= 0.0) {
-        std::vector<double> px;
-        px.reserve(x_.size());
-        for (double v : x_)
-            if (!is_missing(v)) px.push_back(ctx.x.map(v));
-        std::sort(px.begin(), px.end());
-        double min_gap = 0.0;
-        for (std::size_t i = 1; i < px.size(); ++i) {
-            const double gap = px[i] - px[i - 1];
-            if (gap > 0.0 && (min_gap == 0.0 || gap < min_gap)) min_gap = gap;
-        }
-        width = min_gap > 0.0 ? std::clamp(min_gap * 0.8, 1.0, 40.0) : 8.0;
-    }
+    const double width =
+        bar_width_ > 0.0 ? bar_width_ : column_width(x_, ctx.x, 0.8, 1.0, 40.0);
 
     ShapeStyle style;
     style.fill = ctx.color.with_alpha(0.85);
@@ -3035,7 +3211,7 @@ void BoxPlotSeries::build_geometry(const detail::GeomContext& ctx,
     for (std::size_t i = 0; i < data_.size(); ++i) {
         const Stats s = compute_stats(data_[i]);
         if (!s.valid) continue;
-        const double cx = ctx.x.map_category(i);
+        const double cx = ctx.x_center(i);
         const double q1 = ctx.y.map(s.q1);
         const double q3 = ctx.y.map(s.q3);
         const double med = ctx.y.map(s.median);
@@ -3054,7 +3230,10 @@ void BoxPlotSeries::build_geometry(const detail::GeomContext& ctx,
         // outliers
         if (show_outliers_) {
             for (double o : s.outliers) {
-                out.emplace_back(std::in_place_type<CircleItem>, CircleItem{{cx, ctx.y.map(o)}, 2.4, outlier_style});
+                const Point at{cx, ctx.y.map(o)};
+                symbol_layer(out, ctx, at, 3.0)
+                    .emplace_back(std::in_place_type<CircleItem>,
+                                  CircleItem{at, 2.4, outlier_style});
             }
         }
     }
@@ -3129,6 +3308,12 @@ Extent AreaSeries::extent() const {
         e.y_lo = std::min(e.y_lo, baseline_);
         e.y_hi = std::max(e.y_hi, baseline_);
     }
+    return e;
+}
+
+Extent AreaSeries::log_extent() const {
+    Extent e = xy_log_extent(x_, y_, err_y_.resolve(y_));
+    if (e.valid && baseline_ > 0.0) e.include(e.x_lo, baseline_);
     return e;
 }
 
@@ -3372,10 +3557,7 @@ void HistogramSeries::compute() {
         }
         lo = sorted[trim];
         hi = sorted[n - 1 - trim];
-        if (lo == hi) {
-            lo -= 0.5;
-            hi += 0.5;
-        }
+        std::tie(lo, hi) = detail::widened_when_constant(lo, hi);
     }
 
     // Resolve the bin count/width over [lo, hi]. bin_width() picks a fixed
@@ -3383,29 +3565,42 @@ void HistogramSeries::compute() {
     // an explicit bins() (or bin_rule() applied to the full sample size)
     // picks a count and the width is an exact equal division of [lo, hi].
     // See the class comment for why edges are not rounded to "nice" values.
-    int bin_count;
+    // The count is compared as a double, before it becomes an integer: a tiny
+    // width over a wide range asks for more bins than any integer holds.
+    double wanted;
     double width;
     if (bin_width_ > 0.0) {
         width = bin_width_;
-        bin_count = std::max(1, static_cast<int>(std::ceil((hi - lo) / width)));
+        wanted = std::max(1.0, std::ceil((hi - lo) / width));
     } else {
-        bin_count = bins_ > 0 ? bins_ : histogram_bin_count(bin_rule_, clean.size());
-        width = (hi - lo) / bin_count;
+        wanted = bins_ > 0 ? bins_ : histogram_bin_count(bin_rule_, clean.size());
+        width = (hi - lo) / wanted;
     }
+    if (!(wanted <= static_cast<double>(kMaxHistogramBins)))
+        throw Error(cworks::validation_failed(
+            "histogram: " + detail::format_value(wanted) + " bins asked for, at most " +
+            std::to_string(kMaxHistogramBins) + " can be drawn; use fewer bins or a larger "
+            "bin_width"));
+    const auto bin_count = static_cast<std::size_t>(wanted);
 
     // Half-open bins [edge_i, edge_i+1) except the last, which is closed
     // ([edge_last-1, edge_last]) -- the maximum value lands in the last
     // bin instead of spilling into a phantom extra one. Values outside
     // [lo, hi] (an explicit range(), or the trimmed-for-sizing tails) are
     // clamped into the first/last bin rather than dropped.
-    edges_.resize(static_cast<std::size_t>(bin_count) + 1);
-    for (int i = 0; i <= bin_count; ++i) edges_[static_cast<std::size_t>(i)] = lo + i * width;
-    counts_.assign(static_cast<std::size_t>(bin_count), 0.0);
+    edges_.resize(bin_count + 1);
+    for (std::size_t i = 0; i <= bin_count; ++i)
+        edges_[i] = lo + static_cast<double>(i) * width;
+    counts_.assign(bin_count, 0.0);
+    const double last = static_cast<double>(bin_count - 1);
     for (double v : clean) {
-        auto idx = static_cast<long>((v - lo) / width);
-        if (idx < 0) idx = 0;
-        if (idx >= bin_count) idx = bin_count - 1; // right edge inclusive
-        counts_[static_cast<std::size_t>(idx)] += 1.0;
+        // The quotient only finds the neighbourhood: the edges as they are
+        // drawn decide which bin a value belongs to, so one that lies on an
+        // edge is counted to the right of it whatever the division rounded to.
+        auto bin = static_cast<std::size_t>(std::clamp((v - lo) / width, 0.0, last));
+        while (bin > 0 && v < edges_[bin]) --bin;
+        while (bin + 1 < bin_count && v >= edges_[bin + 1]) ++bin;
+        counts_[bin] += 1.0;
     }
 }
 
@@ -3416,6 +3611,16 @@ Extent HistogramSeries::extent() const {
     for (double c : counts_) max_count = std::max(max_count, c);
     e.include(edges_.front(), 0.0);
     e.include(edges_.back(), max_count);
+    return e;
+}
+
+Extent HistogramSeries::log_extent() const {
+    Extent e;
+    for (std::size_t i = 0; i < counts_.size(); ++i) {
+        if (!(counts_[i] > 0.0)) continue; // an empty bin draws nothing
+        e.include(edges_.front(), counts_[i]);
+        e.include(edges_.back(), counts_[i]);
+    }
     return e;
 }
 
@@ -3452,6 +3657,7 @@ Kde compute_kde(const std::vector<double>& raw, double bandwidth, int samples = 
     for (double v : raw)
         if (std::isfinite(v)) vals.push_back(v);
     if (vals.size() < 2) return kde;
+    detail::check_drawable(vals, "density estimate");
 
     double sum = 0;
     for (double v : vals) sum += v;
@@ -3471,9 +3677,12 @@ Kde compute_kde(const std::vector<double>& raw, double bandwidth, int samples = 
         // the whole density curve is sampled on, so every drawn point
         // inherits it. One deterministic pair of calls, once per estimate.
         h = 1.06 * sigma / ckplots::math::exp(ckplots::math::log(static_cast<double>(vals.size())) / 5.0);
-        if (h <= 0) {
-            const auto [mn, mx] = std::minmax_element(vals.begin(), vals.end());
-            h = std::max((*mx - *mn) / 10.0, 1e-9);
+        const auto [mn, mx] = std::minmax_element(vals.begin(), vals.end());
+        const double magnitude = std::max(std::abs(*mn), std::abs(*mx));
+        if (h <= magnitude * 1e-13) {
+            // No spread to take a width from: one that suits the values' own
+            // size, so that a constant sample is one plain bump over it.
+            h = std::max((*mx - *mn) / 10.0, magnitude > 0.0 ? magnitude * 0.05 : 0.05);
         }
     }
 
@@ -3484,29 +3693,9 @@ Kde compute_kde(const std::vector<double>& raw, double bandwidth, int samples = 
     const double norm =
         1.0 / (static_cast<double>(vals.size()) * h * std::sqrt(2.0 * 3.14159265358979323846));
 
-    // WHY THE KERNEL KEEPS libm, when the bandwidth above it does not.
-    //
-    // This is the one exponential in the file that runs per (grid sample x
-    // observation) rather than once: 160 samples over n values, so a violin
-    // of a thousand points evaluates it 160 000 times. Measured at -O2 on
-    // exactly this loop, std::exp costs 0.43 ms there and cworks::exp
-    // 13.9 ms — 32x, rising to 37x at n = 100 000 (40 ms against 1.49 s).
-    //
-    // What it would buy is nothing that can be seen. A kernel value is a
-    // density, a density becomes a polygon width or a y coordinate, and both
-    // are printed through the `%.2f` grid of SVG and PDF or quantized to one
-    // byte in 256 by the rasterizer — ten to fourteen orders of magnitude of
-    // margin over an ulp. That is measured, not assumed: perturbing every
-    // exponential in the library by one ulp (313 295 of them) moved no byte of
-    // any rendered golden, and this path needs a RELATIVE error near 1e-6
-    // before one does. For scale: libm and the deterministic kernel return
-    // different bits on 0.16% of the arguments this loop produces, and the
-    // difference is always the last one.
-    //
-    // The same trade as Scale::map (see scale.cpp), decided the same way and
-    // reversed by the same thing: a consumer that puts a discrete decision
-    // on a density — a contour level, an integer snap — or an output format
-    // without a coordinate grid in front of it.
+    // The one exponential in this file that runs per grid sample and value; it
+    // is the library's own all the same, so that a violin is the same shape on
+    // every platform.
     kde.xs.resize(static_cast<std::size_t>(samples));
     kde.ys.resize(static_cast<std::size_t>(samples));
     for (int i = 0; i < samples; ++i) {
@@ -3553,6 +3742,18 @@ Extent DensitySeries::extent() const {
     if (!kde.valid) return e;
     e.include(kde.xs.front(), 0.0);
     e.include(kde.xs.back(), kde.max_y);
+    return e;
+}
+
+Extent DensitySeries::log_extent() const {
+    const Kde kde = compute_kde(values_, bandwidth_);
+    Extent e;
+    if (!kde.valid) return e;
+    for (const double density : kde.ys) {
+        if (!(density > 0.0)) continue;
+        e.include(kde.xs.front(), density);
+        e.include(kde.xs.back(), density);
+    }
     return e;
 }
 
@@ -3629,7 +3830,7 @@ void ViolinSeries::build_geometry(const detail::GeomContext& ctx,
     for (std::size_t i = 0; i < data_.size(); ++i) {
         const Kde kde = compute_kde(data_[i], bandwidth_);
         if (!kde.valid) continue;
-        const double cx = ctx.x.map_category(i);
+        const double cx = ctx.x_center(i);
         // Mirrored outline: up the right side, down the left.
         std::vector<Point> poly;
         poly.reserve(kde.xs.size() * 2);
@@ -3708,6 +3909,8 @@ StepSeries& StepSeries::y_error(std::span<const double> lower, std::span<const d
 }
 
 Extent StepSeries::extent() const { return xy_extent_err(x_, y_, err_y_.resolve(y_)); }
+
+Extent StepSeries::log_extent() const { return xy_log_extent(x_, y_, err_y_.resolve(y_)); }
 
 void StepSeries::build_geometry(const detail::GeomContext& ctx,
                                 std::vector<SceneItem>& out) const {
@@ -3881,11 +4084,7 @@ std::pair<double, double> HeatmapSeries::finite_value_range() const {
         }
     }
     if (!valid) return {0.0, 1.0};
-    if (lo == hi) {
-        lo -= 0.5;
-        hi += 0.5;
-    }
-    return {lo, hi};
+    return detail::widened_when_constant(lo, hi);
 }
 
 Extent HeatmapSeries::extent() const {
@@ -3911,8 +4110,8 @@ void HeatmapSeries::build_geometry(const detail::GeomContext& ctx,
     for (std::size_t r = 0; r < rows_; ++r) {
         for (std::size_t c = 0; c < cols_; ++c) {
             const double value = vals[r * cols_ + c];
-            const double cx = ctx.x.map_category(c);
-            const double cy = ctx.y.map_category(r);
+            const double cx = ctx.x_center(c);
+            const double cy = ctx.y_center(r);
             const double w = square_cells_ ? cell : bw;
             const double h = square_cells_ ? cell : bh;
             ShapeStyle style = stroke;
@@ -3924,7 +4123,7 @@ void HeatmapSeries::build_geometry(const detail::GeomContext& ctx,
                 label.pos = {cx, cy};
                 label.text = format_number(value, value_format_);
                 label.font = ctx.theme.tick_font();
-                label.color = contrast_text_color(*style.fill, ctx.theme);
+                label.color = ctx.theme.text_on(*style.fill);
                 label.halign = HAlign::Center;
                 label.valign = VAlign::Middle;
                 out.emplace_back(std::in_place_type<TextItem>, std::move(label));
@@ -4000,8 +4199,9 @@ void StripSeries::build_geometry(const detail::GeomContext& ctx,
             static_cast<std::uint32_t>((i + 1) * 2654435761u + indices_[i] * 374761393u);
         const double unit = static_cast<double>(h % 10000u) / 9999.0;
         const double offset = (unit - 0.5) * 2.0 * jitter_ * band;
-        const Point p{ctx.x.map_category(indices_[i]) + offset, ctx.y.map(values_[i])};
-        detail::emit_marker(out, Marker::Circle, p, marker_size_, c, 1.0);
+        const Point p{ctx.x_center(indices_[i]) + offset, ctx.y.map(values_[i])};
+        detail::emit_marker(symbol_layer(out, ctx, p, marker_size_), Marker::Circle, p,
+                            marker_size_, c, 1.0);
     }
 }
 
@@ -4293,7 +4493,7 @@ void PieSeries::build_geometry(const detail::GeomContext& ctx,
             label.pos = {d.center.x + r_label * sine, d.center.y - r_label * cosine};
             label.text = std::move(text);
             label.font = ctx.theme.tick_font();
-            label.color = contrast_text_color(d.color, ctx.theme);
+            label.color = ctx.theme.text_on(d.color);
             label.halign = HAlign::Center;
             label.valign = VAlign::Middle;
             out.emplace_back(std::in_place_type<TextItem>, std::move(label));
@@ -4481,17 +4681,22 @@ void BubbleSeries::build_geometry(const detail::GeomContext& ctx,
         style.stroke = base;
         style.stroke_width = 1.0;
         const Point center{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
-        out.emplace_back(std::in_place_type<CircleItem>, CircleItem{center, radius_for(size_[i]), style});
+        const double radius = radius_for(size_[i]);
+        std::vector<SceneItem>& layer = symbol_layer(out, ctx, center, radius + 0.5);
+        layer.emplace_back(std::in_place_type<CircleItem>, CircleItem{center, radius, style});
+        if (ctx.marker_bounds != nullptr)
+            ctx.marker_bounds->push_back(
+                RectF{center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius});
         if (point_labels_) {
             std::string text = point_label_names_.empty()
                                    ? detail::format_tick_value(y_[i], 0.0)
                                    : (i < point_label_names_.size() ? point_label_names_[i]
                                                                     : std::string{});
-            // Contrast against the bubble's own (pre-alpha) fill colour --
-            // the resolved marker colour, not the theme's series colour --
-            // so the label stays legible whether color_by lightened or
-            // darkened this particular bubble.
-            emit_bubble_label(out, center, std::move(text), base, ctx.theme);
+            // Read against what is seen of the bubble: its translucent fill
+            // over the plot.
+            emit_bubble_label(layer, ctx, center, radius, std::move(text),
+                              composite(*style.fill, ctx.theme.plot_background),
+                              !point_label_names_.empty());
         }
     }
 }
@@ -4561,7 +4766,7 @@ OhlcSeries& OhlcSeries::wick_width(double px) {
     return *this;
 }
 
-Extent OhlcSeries::extent() const {
+Extent OhlcSeries::log_extent() const {
     Extent e;
     for (std::size_t i = 0; i < x_.size(); ++i) {
         if (is_missing(x_[i])) continue;
@@ -4570,22 +4775,19 @@ Extent OhlcSeries::extent() const {
         if (!is_missing(close_[i])) e.include(x_[i], close_[i]);
         if (!open_.empty() && !is_missing(open_[i])) e.include(x_[i], open_[i]);
     }
-    // Pad x by half the smallest spacing so edge bodies are not clipped.
-    if (e.valid) {
-        std::vector<double> xs;
-        for (double v : x_)
-            if (!is_missing(v)) xs.push_back(v);
-        std::sort(xs.begin(), xs.end());
-        double min_gap = 0.0;
-        for (std::size_t i = 1; i < xs.size(); ++i) {
-            const double gap = xs[i] - xs[i - 1];
-            if (gap > 0.0 && (min_gap == 0.0 || gap < min_gap)) min_gap = gap;
-        }
-        const double pad = min_gap > 0.0 ? min_gap * 0.6 : 0.5;
-        e.x_lo -= pad;
-        e.x_hi += pad;
-    }
     return e;
+}
+
+Extent OhlcSeries::extent() const {
+    Extent e = log_extent();
+    pad_for_columns(e, x_);
+    return e;
+}
+
+detail::ColumnMarks OhlcSeries::end_marks(const Scale& x, const Scale&, bool on_y) const {
+    if (on_y) return {};
+    return columns_on(x_, x, body_width_ > 0.0 ? body_width_
+                                               : column_width(x_, x, 0.7, 2.0, 24.0));
 }
 
 std::vector<LegendItemInfo> OhlcSeries::legend_items(Color resolved_color,
@@ -4606,21 +4808,8 @@ void OhlcSeries::build_geometry(const detail::GeomContext& ctx,
     const Color down = down_color_.value_or(kDownColor);
 
     // Automatic body width: 70% of the smallest x spacing, clamped.
-    double body_w = body_width_;
-    if (body_w <= 0.0) {
-        std::vector<double> px;
-        px.reserve(x_.size());
-        for (double v : x_) {
-            if (!is_missing(v)) px.push_back(ctx.x.map(v));
-        }
-        std::sort(px.begin(), px.end());
-        double min_gap = 0.0;
-        for (std::size_t i = 1; i < px.size(); ++i) {
-            const double gap = px[i] - px[i - 1];
-            if (gap > 0.0 && (min_gap == 0.0 || gap < min_gap)) min_gap = gap;
-        }
-        body_w = min_gap > 0.0 ? std::clamp(min_gap * 0.7, 2.0, 24.0) : 8.0;
-    }
+    const double body_w =
+        body_width_ > 0.0 ? body_width_ : column_width(x_, ctx.x, 0.7, 2.0, 24.0);
     const double wick_w =
         wick_width_ > 0.0 ? wick_width_ : std::max(1.0, ctx.stroke_width * 0.75);
 
@@ -4737,19 +4926,19 @@ void RadarSeries::build_geometry(const detail::GeomContext& ctx,
     const std::size_t n = categories_.size();
     if (n < 3 || ctx.polar_radius <= 0.0) return;
 
-    std::vector<Point> pts;
-    pts.reserve(n);
+    std::vector<Point> pts(n); // by spoke
     for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t spoke = ctx.x_slot(i);
         // 360/n degrees per spoke, matching build_radar_panel's grid
         // exactly — the series polygon has to sit on the spokes the panel
         // drew, and the only way to guarantee that is to compute the
         // direction the same way from the same units.
         double sine = 0.0;
         double cosine = 0.0;
-        ckplots::math::sincos_deg(360.0 * static_cast<double>(i) / static_cast<double>(n), sine,
+        ckplots::math::sincos_deg(360.0 * static_cast<double>(spoke) / static_cast<double>(n), sine,
                            cosine);
         const double r = std::clamp(ctx.y.map(values_[i]), 0.0, ctx.polar_radius);
-        pts.push_back({ctx.polar_center.x + r * sine, ctx.polar_center.y - r * cosine});
+        pts[spoke] = {ctx.polar_center.x + r * sine, ctx.polar_center.y - r * cosine};
     }
 
     if (filled_) {
@@ -4836,31 +5025,51 @@ WaterfallSeries& WaterfallSeries::value_labels(bool value) {
     return *this;
 }
 
-std::pair<double, double> WaterfallSeries::bar_span(std::size_t index) const {
+std::vector<std::pair<double, double>> WaterfallSeries::bar_spans() const {
+    std::vector<std::pair<double, double>> spans;
+    spans.reserve(values_.size());
     double running = 0.0;
-    for (std::size_t i = 0; i <= index && i < values_.size(); ++i) {
+    for (std::size_t i = 0; i < values_.size(); ++i) {
         if (totals_[i]) {
             // A total draws an absolute bar at the running value. A nonzero
             // value overrides it (useful for a "Start" baseline).
             if (values_[i] != 0.0) running = values_[i];
-            if (i == index) return {0.0, running};
+            spans.emplace_back(0.0, running);
             continue;
         }
         const double from = running;
         running += values_[i];
-        if (i == index) return {from, running};
+        spans.emplace_back(from, running);
     }
-    return {0.0, 0.0};
+    return spans;
+}
+
+std::pair<double, double> WaterfallSeries::bar_span(std::size_t index) const {
+    if (index >= values_.size()) return {0.0, 0.0};
+    return bar_spans()[index];
 }
 
 Extent WaterfallSeries::extent() const {
     Extent e;
-    for (std::size_t i = 0; i < values_.size(); ++i) {
-        const auto [lo, hi] = bar_span(i);
+    const std::vector<std::pair<double, double>> spans = bar_spans();
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const auto [lo, hi] = spans[i];
         const double c = static_cast<double>(i) + 0.5;
         e.include(c, lo);
         e.include(c, hi);
         e.include(c, 0.0);
+    }
+    return e;
+}
+
+Extent WaterfallSeries::log_extent() const {
+    Extent e;
+    const std::vector<std::pair<double, double>> spans = bar_spans();
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const auto [from, to] = spans[i];
+        const double c = static_cast<double>(i) + 0.5;
+        if (from != 0.0) e.include(c, from); // a bar from zero starts at the baseline
+        e.include(c, to);
     }
     return e;
 }
@@ -4881,9 +5090,10 @@ void WaterfallSeries::build_geometry(const detail::GeomContext& ctx,
 
     double prev_edge_x = 0.0, prev_edge_y = 0.0;
     bool have_prev = false;
-    for (std::size_t i = 0; i < values_.size(); ++i) {
-        const auto [from, to] = bar_span(i);
-        const double cx = ctx.x.map_category(i);
+    const std::vector<std::pair<double, double>> spans = bar_spans();
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const auto [from, to] = spans[i];
+        const double cx = ctx.x_center(i);
         const double y0 = ctx.y.map(from);
         const double y1 = ctx.y.map(to);
 
@@ -4901,24 +5111,9 @@ void WaterfallSeries::build_geometry(const detail::GeomContext& ctx,
         prev_edge_y = y1;
         have_prev = true;
 
-        if (value_labels_) {
-            const double v = totals_[i] ? to : values_[i];
-            TextItem label;
-            label.text = detail::format_tick_value(v, 0.0);
-            label.font = ctx.theme.tick_font();
-            label.color = ctx.theme.muted_text_color;
-            label.pos = {cx, top - 3.0};
-            label.halign = HAlign::Center;
-            label.valign = VAlign::Bottom;
-            const double plot_top = std::min(ctx.y.pixel_lo(), ctx.y.pixel_hi());
-            if (top - label.font.size - 6.0 < plot_top) {
-                // No headroom: place the label inside the bar.
-                label.pos.y = top + 4.0;
-                label.valign = VAlign::Top;
-                label.color = ctx.theme.background;
-            }
-            out.emplace_back(std::in_place_type<TextItem>, std::move(label));
-        }
+        if (value_labels_)
+            emit_bar_label(out, ctx, totals_[i] ? to : values_[i],
+                           RectF{cx - bar_w / 2.0, top, bar_w, h}, *style.fill, BarEnd::Up);
     }
 }
 
@@ -4940,6 +5135,16 @@ Extent ECDFSeries::extent() const {
     const auto [lo, hi] = std::minmax_element(clean.begin(), clean.end());
     e.include(*lo, 0.0);
     e.include(*hi, 1.0);
+    return e;
+}
+
+Extent ECDFSeries::log_extent() const {
+    Extent e = extent();
+    if (e.valid) { // the first step, which rises from zero
+        const auto finite = std::count_if(values_.begin(), values_.end(),
+                                          [](double v) { return std::isfinite(v); });
+        e.y_lo = 1.0 / static_cast<double>(finite);
+    }
     return e;
 }
 
@@ -5021,16 +5226,17 @@ ContourSeries& ContourSeries::set_data(std::span<const double> x,
             std::to_string(y.size()) + ", z " + std::to_string(z.size()) + " for " +
             std::to_string(rows) + "x" + std::to_string(cols) + ")"));
     }
-    for (std::size_t i = 1; i < x.size(); ++i) {
-        if (!(x[i] > x[i - 1]))
-            throw Error(cworks::validation_failed(
-                "contour: x coordinates must be strictly increasing"));
-    }
-    for (std::size_t i = 1; i < y.size(); ++i) {
-        if (!(y[i] > y[i - 1]))
-            throw Error(cworks::validation_failed(
-                "contour: y coordinates must be strictly increasing"));
-    }
+    const auto check_coordinates = [](std::span<const double> values, const char* axis) {
+        for (std::size_t i = 0; i < values.size(); ++i)
+            if (!std::isfinite(values[i]) || (i > 0 && !(values[i] > values[i - 1])))
+                throw Error(cworks::validation_failed(
+                    std::string("contour: ") + axis +
+                    " coordinates must be finite and strictly increasing"));
+        detail::check_drawable(values, "contour");
+    };
+    check_coordinates(x, "x");
+    check_coordinates(y, "y");
+    detail::check_drawable(z, "contour");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     z_.assign(z.begin(), z.end());
@@ -5040,12 +5246,18 @@ ContourSeries& ContourSeries::set_data(std::span<const double> x,
 }
 
 ContourSeries& ContourSeries::level_count(int count) {
-    if (count < 1) throw Error(cworks::validation_failed("contour: level_count must be >= 1"));
+    if (count < 1 || static_cast<std::uint64_t>(count) > kMaxContourLevels)
+        throw Error(cworks::validation_failed("contour: level_count must lie between 1 and " +
+                                              std::to_string(kMaxContourLevels)));
     level_count_ = count;
     return *this;
 }
 
 ContourSeries& ContourSeries::levels(std::span<const double> values) {
+    if (values.size() > kMaxContourLevels)
+        throw Error(cworks::validation_failed("contour: at most " +
+                                              std::to_string(kMaxContourLevels) +
+                                              " levels, got " + std::to_string(values.size())));
     for (std::size_t i = 1; i < values.size(); ++i) {
         if (!(values[i] > values[i - 1]))
             throw Error(cworks::validation_failed(
@@ -5115,8 +5327,7 @@ std::pair<double, double> ContourSeries::finite_z_range() const {
 std::pair<double, double> ContourSeries::colorbar_value_range() const {
     auto [lo, hi] = finite_z_range();
     if (!std::isfinite(lo) || !std::isfinite(hi)) return {0.0, 1.0};
-    if (lo == hi) return {lo - 0.5, hi + 0.5};
-    return {lo, hi};
+    return detail::widened_when_constant(lo, hi);
 }
 
 std::vector<double> ContourSeries::resolved_levels() const {
@@ -5136,8 +5347,9 @@ void ContourSeries::build_geometry(const detail::GeomContext& ctx,
                                    std::vector<SceneItem>& out) const {
     if (rows_ < 2 || cols_ < 2) return;
     const std::vector<double> levels = resolved_levels();
-    if (levels.empty()) return;
     const auto [zlo, zhi] = finite_z_range();
+    if (!(zlo <= zhi)) return; // no finite value
+    if (levels.empty() && !filled_) return;
 
     auto level_color = [&](double value) { return color_scale_.color(value, zlo, zhi); };
     auto z_at = [&](std::size_t r, std::size_t c) { return z_[r * cols_ + c]; };
@@ -5283,7 +5495,9 @@ void ContourSeries::build_geometry(const detail::GeomContext& ctx,
         }
         std::vector<bool> used(segments.size(), false);
         auto emit_chain = [&](std::size_t start) {
-            std::vector<long long> chain{segments[start].first, segments[start].second};
+            // Grows at both ends. In a vector every point put in front would
+            // move all others, and a long line took minutes.
+            std::deque<long long> chain{segments[start].first, segments[start].second};
             used[start] = true;
             for (int dir = 0; dir < 2; ++dir) {
                 for (;;) {
@@ -5302,7 +5516,7 @@ void ContourSeries::build_geometry(const detail::GeomContext& ctx,
                                                 ? segments[next].second
                                                 : segments[next].first;
                     if (dir == 0) chain.push_back(other);
-                    else chain.insert(chain.begin(), other);
+                    else chain.push_front(other);
                 }
             }
             PolylineItem item;

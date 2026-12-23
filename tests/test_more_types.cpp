@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #include <cworks/microtest.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string>
@@ -31,7 +32,8 @@ std::size_t count(const cplot::Scene& scene) {
 }
 
 /// The data marks of a single-panel chart, without the plot background
-/// under them: cplot nests each panel's marks as the one group inside it.
+/// under them: cplot nests them as the groups inside the panel, the marks cut
+/// to the plot first and the symbols on its edge after them.
 template <class Item>
 std::vector<const Item*> marks(const cplot::Scene& scene) {
     std::vector<const Item*> out;
@@ -41,8 +43,8 @@ std::vector<const Item*> marks(const cplot::Scene& scene) {
             if (!layer.is_group()) continue;
             for (const cplot::PlacedItem& placed : cplot::collect_items(layer.group()))
                 if (const auto* item = std::get_if<Item>(placed.item)) out.push_back(item);
-            return out;
         }
+        if (!out.empty()) return out;
     }
     return out;
 }
@@ -437,8 +439,11 @@ TEST_CASE("xychart log axes space decades evenly and refuse non-positive data") 
     const std::string log_x = "---\nconfig:\n  xyChart:\n    xAxis:\n      scale: log\n---\n";
     const cplot::Scene scene =
         render(log_x + "xychart-beta\n  scatter [(1, 1), (10, 1), (100, 1), (1000, 1)]\n");
-    const auto dots = marks<cplot::CircleItem>(scene);
+    auto dots = marks<cplot::CircleItem>(scene);
     REQUIRE(dots.size() == 4u);
+    // Those on the frame are drawn after the others.
+    const auto from_the_left = [](const auto* a, const auto* b) { return a->center.x < b->center.x; };
+    std::sort(dots.begin(), dots.end(), from_the_left);
     const double decade = dots[1]->center.x - dots[0]->center.x;
     CHECK(decade > 1.0);
     CHECK_APPROX_EPS(dots[2]->center.x - dots[1]->center.x, decade, 1e-6);
@@ -446,7 +451,8 @@ TEST_CASE("xychart log axes space decades evenly and refuse non-positive data") 
 
     const std::string log_y = "---\nconfig:\n  xyChart:\n    yAxis:\n      scale: log\n---\n";
     const cplot::Scene values = render(log_y + "xychart-beta\n  x-axis [a, b, c]\n  line [1, 10, 100]\n");
-    const auto points = marks<cplot::CircleItem>(values);
+    auto points = marks<cplot::CircleItem>(values);
+    std::sort(points.begin(), points.end(), from_the_left);
     REQUIRE(points.size() == 3u);
     CHECK_APPROX_EPS(points[0]->center.y - points[1]->center.y,
                      points[1]->center.y - points[2]->center.y, 1e-6);

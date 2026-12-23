@@ -44,7 +44,9 @@ concept TableSource = requires(const Table& table, const std::string& column) {
 enum class LegendPosition {
     Auto, ///< inside the plot when any series has a label, preferring the
           ///< top-right corner but relocating to another corner if the data
-          ///< reaches into it (see the corner search on the inside positions)
+          ///< reaches into it (see the corner search on the inside positions);
+          ///< beside the plot when the legend is too large for a corner, and
+          ///< for a pie or funnel
     None,
     TopLeft,     ///< inside the plot area, upper-left corner (relocates to a
                  ///< clear corner if the data reaches into this one)
@@ -440,6 +442,9 @@ public:
         return waterfall(table_traits<T>::labels(t, category_column), table_traits<T>::numbers(t, value_column));
     }
 
+    // Annotations stand at places on the primary axes. One whose place an
+    // explicit range() leaves out is not drawn; bands and arrows are cut to
+    // the plot.
     Axes& hline(double y, std::string label = {});
     Axes& vline(double x, std::string label = {});
     Axes& span_x(double lo, double hi, std::string label = {});

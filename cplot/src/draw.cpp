@@ -11,7 +11,9 @@
 
 #include "cplot/error.hpp"
 #include "cplot/text.hpp"
+#include "category_slots.hpp"
 #include "label_layout.hpp"
+#include "reach.hpp"
 
 namespace cplot {
 
@@ -19,12 +21,19 @@ namespace {
 
 /// The visible part of the segment a–b (Liang–Barsky); false when there is none.
 bool clip_segment(const Point& a, const Point& b, const RectF& rect, Point& from, Point& to) {
+    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) || !std::isfinite(b.y))
+        return false;
+    // From the nearer end: seen from a point very far away, everything inside
+    // the rectangle is within one rounding error of the other end.
+    if (std::max(std::abs(a.x), std::abs(a.y)) > std::max(std::abs(b.x), std::abs(b.y)) * 1e6)
+        return clip_segment(b, a, rect, to, from);
     const double dx = b.x - a.x;
     const double dy = b.y - a.y;
     const double p[4] = {-dx, dx, -dy, dy};
     const double q[4] = {a.x - rect.x, rect.x + rect.w - a.x, a.y - rect.y, rect.y + rect.h - a.y};
     double t0 = 0.0;
     double t1 = 1.0;
+    int enters = -1, leaves = -1; // the sides crossed there
     for (int i = 0; i < 4; ++i) {
         if (p[i] == 0.0) {
             if (q[i] < 0.0) return false; // parallel to this side, and outside it
@@ -33,16 +42,35 @@ bool clip_segment(const Point& a, const Point& b, const RectF& rect, Point& from
         const double t = q[i] / p[i];
         if (p[i] < 0.0) {
             if (t > t1) return false;
-            if (t > t0) t0 = t;
+            if (t > t0) {
+                t0 = t;
+                enters = i;
+            }
         } else {
             if (t < t0) return false;
-            if (t < t1) t1 = t;
+            if (t < t1) {
+                t1 = t;
+                leaves = i;
+            }
         }
     }
     // An end that lies inside is the given point itself, not a value computed
-    // back from it.
-    from = t0 == 0.0 ? a : Point{a.x + t0 * dx, a.y + t0 * dy};
-    to = t1 == 1.0 ? b : Point{a.x + t1 * dx, a.y + t1 * dy};
+    // back from it. A crossing lies on the side it crosses; along that side it
+    // is held to the rectangle, which rounding could put it outside of again.
+    const auto at = [&](double t, int side) {
+        Point p{std::clamp(a.x + t * dx, rect.x, rect.x + rect.w),
+                std::clamp(a.y + t * dy, rect.y, rect.y + rect.h)};
+        switch (side) {
+        case 0: p.x = rect.x; break;
+        case 1: p.x = rect.x + rect.w; break;
+        case 2: p.y = rect.y; break;
+        case 3: p.y = rect.y + rect.h; break;
+        default: break;
+        }
+        return p;
+    };
+    from = enters < 0 ? a : at(t0, enters);
+    to = leaves < 0 ? b : at(t1, leaves);
     return true;
 }
 
@@ -100,7 +128,11 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
                                                 : theme.series_color(color_index);
         ++color_index;
         if (!s->is_visible()) continue;
+        detail::check_places(*s, x, y);
+        const detail::SeriesSlots slots = detail::slots_on(*s, x, y);
         detail::GeomContext ctx{x, y, theme, color, s->stroke_width_or(theme.series_stroke_width)};
+        if (s->wants_category_x()) ctx.x_slots = &slots.x;
+        if (s->wants_category_y()) ctx.y_slots = &slots.y;
         ctx.clip = &plot;
         ctx.bold = s->is_bold();
         ctx.point_labels = &requests;
@@ -110,7 +142,9 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
             ctx.stroke_segments = &segments;
         }
         s->build_geometry(ctx, marks);
+        s->build_overlay_geometry(ctx, marks);
     }
+    detail::keep_within_reach(marks);
     group.add(std::move(marks));
     if (requests.empty()) return group;
 
