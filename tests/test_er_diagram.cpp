@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: MIT
 #include <cworks/microtest.hpp>
 
-#include <chrono>
 #include <string>
 #include <vector>
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "processor_time.hpp"
 #include "relation_probe.hpp"
 
 using probe::Drawing;
@@ -475,10 +475,10 @@ TEST_CASE("ER: hostile input is bounded") {
           repeated("A.", 50000) + "A", repeated("A[", 50000), "A" + repeated(":::a", 30000),
           "A ||--|| " + repeated("one or ", 30000), "A{" + repeated("x\"", 40000)})
     {
-        const auto started = std::chrono::steady_clock::now();
+        const double started = ckplots_test::processor_seconds();
         (void)cdiagram::check("erDiagram\n" + body + "\n");
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-        CHECK(elapsed.count() < 5.0);  // milliseconds; the margin is for a loaded machine
+        const double elapsed = ckplots_test::processor_seconds() - started;
+        CHECK(elapsed < 5.0);  // milliseconds; the margin is for a loaded machine
     }
     std::string deep = "erDiagram\n";
     for (int i = 0; i < 60; ++i) deep += "subgraph s" + std::to_string(i) + "\n";

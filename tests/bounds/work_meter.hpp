@@ -11,6 +11,8 @@
 #include <functional>
 #include <string>
 
+#include "processor_time.hpp"
+
 namespace ckplots_bounds {
 
 /// Bytes in use now, and the most there were since the last reset_peak().
@@ -18,8 +20,7 @@ std::size_t heap_in_use();
 std::size_t heap_peak();
 void reset_peak();
 
-/// Seconds of the processor this program has used so far.
-double processor_seconds();
+using ckplots_test::processor_seconds;
 
 struct Work {
     double seconds = 0.0;    ///< of the processor, so other programs do not count

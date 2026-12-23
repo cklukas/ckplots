@@ -6,7 +6,6 @@
 // has its room. Each case states the geometry it expects of the numbers; the
 // drawings made from them are checked in the tests of the diagram types.
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -18,6 +17,7 @@
 #include "canvas.hpp"
 #include "cdiagram/error.hpp"
 #include "dag_layout.hpp"
+#include "processor_time.hpp"
 
 using cdiagram::detail::clip_route;
 using cdiagram::detail::DagCluster;
@@ -765,10 +765,10 @@ TEST_CASE("routes with straight, stepped and linear corners stay on their way") 
 
 TEST_CASE("the largest graphs the layout accepts are laid out in time") {
     const auto milliseconds = [](DagGraph& graph) {
-        const auto start = std::chrono::steady_clock::now();
+        const double start = ckplots_test::processor_seconds();
         const DagResult result = layout_dag(graph, DagParams{});
         CHECK(result.width > 0.0);
-        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        return 1000.0 * (ckplots_test::processor_seconds() - start);
     };
     // Generous limits: this has to hold in a debug build under a sanitizer.
     {

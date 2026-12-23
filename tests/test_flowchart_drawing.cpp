@@ -7,7 +7,6 @@
 // nothing lies on top of anything else there.
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -17,6 +16,7 @@
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 #include "cworks/microtest.hpp"
+#include "processor_time.hpp"
 #include "scene_overlap.hpp"
 #include "scene_probe.hpp"
 
@@ -277,13 +277,13 @@ TEST_CASE("hostile flowcharts take linear time") {
     for (const char* piece : {"A[a( b [ ] & ", "A <-- B ", "A-->", "A[(x] & ", "A[\"`x\"] & ", "@", "a@", "A -- ==== ", "A@{ a: \"x", "A & ",
                               "[", "A((", "-", "=", ".", "A[/x] & "}) {
         const std::string source = "flowchart TD\n " + repeated(piece, 300000);
-        const auto start = std::chrono::steady_clock::now();
+        const double start = ckplots_test::processor_seconds();
         try {
             (void)cdiagram::render(source);
         } catch (const cdiagram::Error&) {
             // Refusing it is as good as drawing it.
         }
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        const double seconds = ckplots_test::processor_seconds() - start;
         microtest::check(seconds < 4.0, __FILE__, __LINE__, ("fast for " + std::string(piece)).c_str());
     }
 }

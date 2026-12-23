@@ -7,18 +7,6 @@
 #include <cstdlib>
 #include <new>
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#else
-#include <ctime>
-#endif
-
 namespace {
 
 std::atomic<std::size_t> in_use{0};
@@ -72,20 +60,5 @@ namespace ckplots_bounds {
 std::size_t heap_in_use() { return in_use.load(); }
 std::size_t heap_peak() { return peak.load(); }
 void reset_peak() { peak.store(in_use.load()); }
-
-double processor_seconds() {
-#if defined(_WIN32)
-    // std::clock() gives the time that has passed, in which other programs ran as well.
-    FILETIME created, ended, system, user;
-    if (GetProcessTimes(GetCurrentProcess(), &created, &ended, &system, &user) == 0) return 0.0;
-    const auto seconds = [](const FILETIME& time) { // counted in steps of 100 ns
-        return (static_cast<double>(time.dwHighDateTime) * 4294967296.0 +
-                static_cast<double>(time.dwLowDateTime)) * 1e-7;
-    };
-    return seconds(system) + seconds(user);
-#else
-    return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
-#endif
-}
 
 } // namespace ckplots_bounds

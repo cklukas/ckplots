@@ -1,12 +1,12 @@
 // ckplots cdiagram — splitting a source into statements takes linear time
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
-#include <chrono>
 #include <string>
 
 #include <cworks/microtest.hpp>
 
 #include "cdiagram/render.hpp"
+#include "processor_time.hpp"
 #include "source.hpp"
 
 using cdiagram::DiagramType;
@@ -20,10 +20,10 @@ TEST_CASE("quotes and brackets nobody closes do not make reading slow") {
                                   "a\"[x\"\n", "[\n(\n[\n)\n", "((((()\n", "title a\n"}) {
             std::string source = "header\n";
             while (source.size() < 300000) source += piece;
-            const auto start = std::chrono::steady_clock::now();
+            const double start = ckplots_test::processor_seconds();
             const Document document(source, type, {});
             const double seconds =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                ckplots_test::processor_seconds() - start;
             microtest::check(seconds < 4.0 && !document.statements().empty(), __FILE__, __LINE__,
                              ("fast for " + std::string(piece)).c_str());
         }

@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: MIT
 #include <cworks/microtest.hpp>
 
-#include <chrono>
 #include <string>
 #include <vector>
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 #include "class_model.hpp"
+#include "processor_time.hpp"
 #include "relation_probe.hpp"
 
 using probe::beside;
@@ -633,10 +633,10 @@ TEST_CASE("class: a picture is the same every time, and hostile input is bounded
           "A : " + repeated("(", 50000), "A : " + repeated("~a", 50000), repeated("A.", 50000) + "A",
           "namespace " + repeated("a.", 20000) + "a { class A }", repeated("`", 50000), repeated("A\"", 50000)})
     {
-        const auto started = std::chrono::steady_clock::now();
+        const double started = ckplots_test::processor_seconds();
         (void)cdiagram::check("classDiagram\n" + body + "\n");
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-        CHECK(elapsed.count() < 5.0);  // milliseconds; the margin is for a loaded machine
+        const double elapsed = ckplots_test::processor_seconds() - started;
+        CHECK(elapsed < 5.0);  // milliseconds; the margin is for a loaded machine
     }
     CHECK(drawn("classDiagram\n" + repeated("namespace a{", 60) + "class A\n").reports("24 deep"));
 }
