@@ -119,3 +119,43 @@ TEST_CASE("bounds: bends and repeated lines of text have one limit") {
              std::string("flowchart (line 246): too many connections pass too many ranks: more than 65536 bends and "
                          "repeated lines of text cannot be drawn"));
 }
+
+TEST_CASE("bounds: a state diagram that is too large says in which line") {
+    const std::string head = "stateDiagram-v2\n";
+    const std::string many_frames =
+        "more than 128 composite states, regions and states with notes beside them cannot be drawn";
+    const std::string many_nodes = "more than 1024 states and notes cannot be drawn (a transition between a composite "
+                                   "state and a state inside it counts as one more)";
+    const auto states = [](int count) { return repeated(count, [](int i) { return "s" + number(i) + "\n"; }); };
+    const auto notes = [](int count) {
+        return repeated(count, [](int i) { return "note right of s" + number(i) + " : x\n"; });
+    };
+    CHECK_EQ(refusal(head + notes(128)), std::string());
+    CHECK_EQ(refusal(head + notes(129)), "state (line 130): " + many_frames);
+    // The notes come after the frames, wherever they stand.
+    const auto composites = [](int count) {
+        return repeated(count, [](int i) { return "state c" + number(i) + " {\na" + number(i) + "\n}\n"; });
+    };
+    CHECK_EQ(refusal(head + notes(100) + composites(29)), "state (line 101): " + many_frames);
+    // The regions of a composite state are frames as well, and one of them alone is none.
+    const auto regions = [](int count) {
+        return repeated(count, [](int i) {
+            return "state c" + number(i) + " {\np" + number(i) + "\n--\nq" + number(i) + "\n}\n";
+        });
+    };
+    CHECK_EQ(refusal(head + regions(42)), std::string());
+    CHECK_EQ(refusal(head + regions(43)), "state (line 214): " + many_frames);
+
+    const std::string flat = head + "direction LR\n" + states(1000);
+    CHECK_EQ(refusal(flat + notes(24)), std::string());
+    CHECK_EQ(refusal(flat + notes(25)), "state (line 1027): " + many_nodes);
+    CHECK_EQ(refusal(head + states(1000) + repeated(25, [](int) { return std::string("note \"x\"\n"); })),
+             "state (line 1026): " + many_nodes);
+    CHECK_EQ(refusal(head + "state c {\n" + states(1000) + "}\n" +
+                     repeated(26, [](int i) { return "c --> s" + number(i) + "\n"; })),
+             "state (line 1028): " + many_nodes);
+    // A note that is no neighbour of its state is joined to it by a connection.
+    CHECK_EQ(refusal(head + "direction LR\n" + repeated(4096, [](int) { return std::string("a --> b\n"); }) +
+                     "note right of a : x\n"),
+             std::string("state (line 4099): more than 4096 connections cannot be drawn"));
+}

@@ -236,7 +236,9 @@ What is decided differently, or left open by Mermaid:
 - A name with spaces in it is reported, and drawn.
 
 A diagram has at most 1024 states and notes, 4096 transitions, and 128
-composite states, regions and states with notes beside them.
+composite states, regions and states with notes beside them. A transition
+between a composite state and a state inside it takes a place among the states
+as well.
 
 ## ZenUML
 
