@@ -48,12 +48,12 @@ constexpr std::size_t kMaxCells = 1000000;
 /// Pixels from one end to the other. Blocks inside blocks can grow with every
 /// level, and the search counts in whole numbers.
 constexpr double kMaxExtent = 1e7;
-constexpr long long kMaxSteps = 12000000;
+constexpr long long kMaxSteps = 16000000;
 /// After this much work the search heads for the goal and takes the first way
 /// it finds, whatever that crosses. It keeps clear of every box like any other,
 /// but it may make a detour. Where so many lines cross, none can be followed
 /// anyway; and to avoid some of the crossings is what takes the time.
-constexpr long long kPatientSteps = 6000000;
+constexpr long long kPatientSteps = 10000000;
 constexpr int kHaste = 3;
 /// Up to this much work the ways are looked for a second time, when all the
 /// others are known.
@@ -879,18 +879,21 @@ void Ortho::pack(int axis, int s) {
     std::vector<Item>& items = at(items_[axis], s);
     const std::size_t n = items.size();
     if (n == 0) return;
-    // How many of the items still to be placed should come before each.
+    // How many of the items still to be placed should come before each. What
+    // before() says of two of them takes one byte, for there can be millions
+    // of pairs; `order_of(i, j)` is for i < j.
     std::vector<int> soft(n, 0), hard(n, 0);
-    std::vector<std::vector<std::pair<int, bool>>> after(n);
+    std::vector<signed char> orders(n * (n - 1) / 2);
+    const auto order_of = [&](std::size_t i, std::size_t j) -> signed char& {
+        return orders[j * (j - 1) / 2 + i];
+    };
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = i + 1; j < n; ++j) {
             if (apart(items[i], items[j]) < 0.0) continue;
             const int order = before(items[i], items[j], axis);
             if (order == 0) continue;
-            const std::size_t first = order < 0 ? i : j, second = order < 0 ? j : i;
-            const bool must = order == 2 || order == -2;
-            after[first].push_back({static_cast<int>(second), must});
-            ++(must ? hard : soft)[second];
+            order_of(i, j) = static_cast<signed char>(order);
+            ++(order == 2 || order == -2 ? hard : soft)[order < 0 ? j : i];
         }
     std::vector<Item> placed;
     std::vector<char> done(n, 0);
@@ -902,7 +905,11 @@ void Ortho::pack(int axis, int s) {
             if (hard[best] == 0 && soft[best] == 0) break;
         }
         done[best] = 1;
-        for (const auto& [i, must] : after[best]) --(must ? hard : soft)[static_cast<std::size_t>(i)];
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i == best) continue;
+            const int order = i < best ? -order_of(i, best) : order_of(best, i);
+            if (order < 0) --(order == -2 ? hard : soft)[i];
+        }
         placed.push_back(items[best]);
     }
     items = std::move(placed);
