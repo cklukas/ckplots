@@ -292,6 +292,7 @@ Saturday, 0:00, and its successor starts on Monday.
 | --- | --- |
 | `text`, `id[text]`, `id(text)`, `id((text))`, `id)text(`, `id))text((`, `id{{text}}` | Every shape. |
 | `::icon(…)`, `:::class` | Reported: both come from the page around the diagram. |
+| A second node at the root's indentation, or left of it | Reported and drawn as a tree of its own. Mermaid refuses it: a mindmap has one root. |
 | `config.mindmap` | `colorBy` (`branch depth`), `maxNodeWidth` |
 
 The tree grows from left to right, where Mermaid spreads it around its root.

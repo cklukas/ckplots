@@ -110,6 +110,14 @@ Mindmap parse_mindmap(const Document& source, const RenderOptions& options) {
         while (!path.empty() && path.back().first >= line.indent) path.pop_back();
         node.parent = path.empty() ? -1 : path.back().second;
         node.depth = path.size();
+        // Which node this one belongs to is for the author to say. Until then
+        // it begins a tree of its own, so that nothing of the map is missing.
+        if (node.parent < 0 && !out.nodes.empty())
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line(kType, line.number,
+                             "a mindmap has one root, and '" + excerpt(node.text) +
+                                 "' is not indented under '" + excerpt(out.nodes.front().text) +
+                                 "' (drawn as a tree of its own; Mermaid refuses it)"));
         if (node.depth == 1)
             node.branch = branches++;
         else if (node.depth > 1)
