@@ -52,15 +52,16 @@ struct PlacedPointLabels {
     /// surroundings: about 3 for each label beside its mark, more for each
     /// leader, and most for each label without a place.
     double cost = 0.0;
-    /// Comparisons made to find it, at most kMostLabelWork.
+    /// The work done to find it, at most kMostLabelWork.
     std::size_t work = 0;
 };
 
-/// The labels of one panel that a place is looked for, and the comparisons
-/// made for all of them together: some tenths of a second. No picture has room
-/// for more labels than that.
+/// The labels of one panel that a place is looked for, and the work done for
+/// all of them together: about half a second. No picture has room for more
+/// labels than that. The unit is the comparison of two places far apart; one
+/// that takes longer counts for more (PointLabelSolver::conflict).
 inline constexpr std::size_t kMostPlacedLabels = 1000;
-inline constexpr std::size_t kMostLabelWork = 80'000'000;
+inline constexpr std::size_t kMostLabelWork = 120'000'000;
 
 /// Place the names of marks: the one placer of every chart that writes texts
 /// at points.

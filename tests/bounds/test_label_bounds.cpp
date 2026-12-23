@@ -184,3 +184,38 @@ TEST_CASE("bounds: thousands of names take part evenly, and the others are repor
     CHECK(first < 600.0);
     CHECK(last > 3400.0);
 }
+
+TEST_CASE("bounds: names in a crowd take no longer than the same work elsewhere") {
+    // To compare two names with connectors takes many times as long as to see
+    // that two names are far apart. The work counts what each takes, so that 25
+    // points in one corner are not slower than thousands that use the work up.
+    const auto quadrant = [](int count, double middle_x, double middle_y, double spread, int radius,
+                             const std::string& settings, const auto& name) {
+        std::string out = "---\nconfig:\n  quadrantChart: {" + settings + "}\n---\nquadrantChart\n";
+        for (int i = 0; i < count; ++i)
+            out += name(i) + ": [" +
+                   std::to_string(middle_x + spread * ((i * 377 % 1000) / 1000.0 - 0.5)) + ", " +
+                   std::to_string(middle_y + spread * ((i * 613 % 997) / 997.0 - 0.5)) +
+                   "] radius: " + std::to_string(radius) + "\n";
+        return out;
+    };
+    const std::string spread_out = quadrant(3000, 0.5, 0.5, 1.0, 5, "chartWidth: 560",
+                                            [](int i) { return numbered("p", i); });
+    std::vector<std::string> crowds;
+    for (const int every : {2, 3})
+        crowds.push_back(quadrant(25, 0.9, 0.05, 0.01, 10, "chartWidth: 300, chartHeight: 1000",
+                                  [every](int i) {
+                                      const int more = i % every == every - 1 ? 19 + i % 9 : 0;
+                                      return std::string(static_cast<std::size_t>(1 + more), 'W') +
+                                             std::to_string(i);
+                                  }));
+    // The best of some tries: a processor has faster and slower cores.
+    const auto least = [](const std::string& source) {
+        double out = kSeconds;
+        for (int turn = 0; turn < 3; ++turn)
+            out = std::min(out, work_of([&] { (void)cdiagram::render(source, {}); }).seconds);
+        return out;
+    };
+    const double usual = least(spread_out);
+    for (const std::string& crowd : crowds) CHECK(least(crowd) < 3.0 * usual);
+}
