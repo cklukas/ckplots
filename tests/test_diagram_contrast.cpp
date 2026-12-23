@@ -49,8 +49,12 @@ TEST_CASE("every text of every type of diagram reaches 4.5 : 1 in every mode") {
             std::ifstream in(path, std::ios::binary);
             const std::string source{std::istreambuf_iterator<char>(in),
                                      std::istreambuf_iterator<char>()};
-            const std::vector<chart_test::ReadText> texts =
-                chart_test::read_texts(cdiagram::render(source, options), page, {});
+            std::vector<chart_test::ReadText> texts;
+            try {
+                texts = chart_test::read_texts(cdiagram::render(source, options), page, {});
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "%s: %s\n", path.filename().string().c_str(), error.what());
+            }
             CHECK(!texts.empty());
             for (const chart_test::ReadText& read : texts) {
                 if (read.ratio < cplot::kReadableContrast)
