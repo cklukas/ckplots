@@ -35,6 +35,7 @@ constexpr Entry kTable[] = {
     {"flowchart-elk", DiagramType::Flowchart},
     {"sequenceDiagram", DiagramType::Sequence},
     {"classDiagram", DiagramType::Class},
+    {"classDiagram-v2", DiagramType::Class},
     {"stateDiagram", DiagramType::State},
     {"stateDiagram-v2", DiagramType::State},
     {"erDiagram", DiagramType::Er},

@@ -63,6 +63,9 @@ struct Tag {
 /// also keeps text full of `<` cheap to read.
 constexpr std::size_t kLongestTag = 400;
 
+/// The most style tags that may be open at once.
+constexpr std::size_t kDeepestNesting = 64;
+
 /// The tag that starts at `at`, a `<`. False when it is not one.
 bool read_tag(std::string_view text, std::size_t at, Tag& tag) {
     std::size_t i = at + 1;
@@ -395,6 +398,9 @@ private:
             return end;
         }
         if (std::optional<RunStyle> style = tag_style(tag, site_)) {
+            // Tags nested deeper than there are styles to set add nothing,
+            // and each costs a look at all of them.
+            if (open_.size() >= kDeepestNesting) return end;
             open_.push_back(tag.name);
             put(Atom::Kind::Open, tag.name, *style);
             return end;

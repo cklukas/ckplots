@@ -295,18 +295,6 @@ double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids
     return total;
 }
 
-/// Perceptual luma (ITU-R BT.601 weights, matching the funnel/pie label
-/// contrast switches elsewhere in series.cpp), scaled to [0, 1].
-double relative_luminance(Color color) {
-    return (0.299 * color.r + 0.587 * color.g + 0.114 * color.b) / 255.0;
-}
-
-/// Readable label color for text drawn over `fill`: light text on a dark
-/// tile, dark text on a light one.
-Color contrasting_text_color(Color fill, const Theme& theme) {
-    return relative_luminance(fill) < 0.5 ? theme.background : theme.text_color;
-}
-
 /// Resolved continuous color measure per node (leaves and branches), the
 /// finite [min, max] actually present anywhere in the chart, and whether
 /// any node resolved one at all. A branch's resolved value is the
@@ -473,11 +461,7 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
         tile.stroke = theme.background;
         tile.stroke_width = 1.0;
         panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{rect, tile});
-        // Label contrast only matters once tiles carry data-driven colors
-        // (a diverging colormap spans both very light and very dark
-        // fills); the legacy palette path keeps the fixed theme color.
-        const Color label_color =
-            color_model.active ? contrasting_text_color(color, theme) : theme.text_color;
+        const Color label_color = theme.text_on(*tile.fill);
         const double available = rect.w - 10.0;
         if (rect.h >= label_font.size * 1.8 && available > 0.0 &&
             text.measure(node.label, label_font).width <= available) {
@@ -656,10 +640,6 @@ void validate_gauge(const GaugeChart& chart) {
         if (!std::isfinite(tick)) throw Error(cworks::validation_failed("gauge tick values must be finite"));
 }
 
-// relative_luminance / contrasting_text_color are defined earlier in this
-// file (treemap's label-contrast switch); the gauge value label reuses
-// them directly rather than duplicating the formula.
-
 /// Point at `radius` px from `center`, at `angle_deg` measured clockwise
 /// from 12 o'clock — the scene's SectorItem convention (see scene.hpp).
 /// Deterministic trigonometry, for the reason given on on_circle there.
@@ -727,7 +707,7 @@ void draw_gauge(const GaugeChart& chart, const GaugeItem& item, const RectF& cel
             const Point pos = polar_point(center, (radius_inner + radius) / 2.0,
                                           (sector.start_angle + sector.end_angle) / 2.0);
             add_text(panel.over, pos, band.label, tick_font,
-                     contrasting_text_color(band.color, theme), HAlign::Center, VAlign::Middle);
+                     theme.text_on(band.color), HAlign::Center, VAlign::Middle);
         }
     }
 
