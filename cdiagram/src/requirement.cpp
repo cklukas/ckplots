@@ -140,6 +140,7 @@ private:
         if (read_click_statement(line, options_, kType, model_.links)) return true;
         if (starts_word(text, "direction")) {
             const std::string where = cworks::trim(text.substr(9));
+            once_(options_, kType, line.number, "direction");
             if (where == "TB" || where == "TD") model_.direction = FlowDir::Down;
             else if (where == "BT") model_.direction = FlowDir::Up;
             else if (where == "LR") model_.direction = FlowDir::Right;
@@ -272,6 +273,7 @@ private:
     const RenderOptions& options_;
     Model model_;
     std::map<std::string, std::size_t, std::less<>> index_;
+    OncePerDiagram once_;
     std::optional<std::size_t> block_; ///< the node whose braces are open
 };
 

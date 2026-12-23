@@ -78,13 +78,23 @@ std::vector<Field> parse_packet(const Document& source, const RenderOptions& opt
     for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
         const std::size_t colon = line.text.find(':');
         if (colon == std::string::npos) return false;
-        const auto range = read_range(cworks::trim(line.text.substr(0, colon)), next);
-        if (!range) return false;
+        const std::string bits = cworks::trim(line.text.substr(0, colon));
+        const auto range = read_range(bits, next);
+        if (!range) {
+            if (bits.empty() || bits.find_first_not_of("0123456789+- \t") != std::string::npos)
+                return false;
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line(kType, line.number,
+                             "'" + excerpt(bits) + "' names no bits: write the first and the last "
+                                 "one, or + and their number (ignored)"));
+            return true;
+        }
         const auto [first, last] = *range;
         if (last > kLastBit)
             throw Error(cworks::validation_failed(
                 at_line(kType, line.number, "bit positions must not exceed 65535")));
         const auto from = static_cast<std::size_t>(first), to = static_cast<std::size_t>(last);
+        const std::int64_t follows = next;
         if (taken.size() <= to) taken.resize(to + 1, false);
         for (std::size_t bit = from; bit <= to; ++bit)
             if (taken[bit]) {
@@ -94,6 +104,14 @@ std::vector<Field> parse_packet(const Document& source, const RenderOptions& opt
                                      ", which a field above already has (ignored)"));
                 return true;
             }
+        if (first != follows)
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line(kType, line.number,
+                             "'" + excerpt(line.text) + "' begins at bit " + std::to_string(first) +
+                                 (fields.empty() ? ", not at bit 0"
+                                                 : ", not at bit " + std::to_string(follows) +
+                                                       ", behind the field above") +
+                                 " (drawn as written; Mermaid refuses it)"));
         std::fill(taken.begin() + first, taken.begin() + last + 1, true);
         next = last + 1;
         fields.push_back({static_cast<int>(first), static_cast<int>(last),
