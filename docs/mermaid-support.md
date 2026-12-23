@@ -406,3 +406,74 @@ A commit without an `id` has no label; Mermaid makes one up at random.
 | `direction TB\|BT\|LR\|RL` | Yes. |
 | `style`, `classDef`, `class`, `:::class` | Yes. |
 | A relation to something that is not defined | Reported and drawn as an empty box. |
+
+## Block diagram
+
+| Syntax | Support |
+| --- | --- |
+| `block`, `block-beta` | Yes. |
+| `columns 3`, `columns auto` | Yes, in every composite block for itself; without it all blocks stand in one row. At most 1024. |
+| `a b c`, `a["Text"]`, `a:2` | Blocks in the order of the source; `:2` takes two columns. All columns of a grid are equally wide. |
+| `block … end`, `block:id:2 … end`, `block:id["Title"] … end` | Grids inside of blocks, up to 64 deep. |
+| `space`, `space:3` | Empty cells. |
+| A block wider than what is left of its row | Stays in that row and takes what is left, with a warning; the next one begins a new row. |
+| `(…)` `([…])` `[[…]]` `[(…)]` `((…))` `(((…)))` `>…]` `{…}` `{{…}}` `[/…/]` `[\…\]` `[/…\]` `[\…/]` `(-…-)` | The shapes of the flowchart. They fill their cells, except circles and diamonds. |
+| `id<["Text"]>(right)` | Block arrows: `right left up down x y`, and several of them, `(x, down)`. |
+| `-->` `---` `==>` `-.->` `~~~`, `--o` `--x` `<-->` `o--o` `x--x` | Yes, and chains, `a --> b --> c`. `~~~` draws nothing. |
+| `-- "text" -->`, `-->\|text\|` | Yes. |
+| A block that is named again | Has one place only, the first. In a connection it may get its text and shape there; a second place in the grid is reported. |
+| `style`, `classDef`, `class`, `:::class` | Yes, also for composite blocks, whose colour is thinned out as far as texts and lines on it need. |
+
+Connections run at right angles and around the blocks between their ends. Where
+that needs room, the gap between the blocks grows.
+
+## Architecture diagram
+
+| Syntax | Support |
+| --- | --- |
+| `architecture`, `architecture-beta` | Yes. |
+| `group id(icon)[Title] in parent` | Yes, nested, in any order; icon, title and parent are optional. |
+| `service id(icon)[Title] in parent`, `service id("text")[Title]` | Yes. |
+| `junction id in parent` | A dot at which lines end. |
+| Icons | `cloud database disk internet server`. Any other name, such as `logos:aws-s3`, is drawn as a placeholder, with a warning: this library loads no icon packs. |
+| `a:R -- L:b`, `-->`, `<--`, `<-->` | Yes, at the sides `L R T B`. |
+| `a:R -[Text]- L:b` | Yes. |
+| `a{group}:R` | The line ends at the border of the group around `a`. |
+| `align row a b c`, `align column a b` | Yes, in this order. |
+| `click id "https://…"` | Yes, for services and groups. |
+| `config.architecture` | `fontSize iconSize idealEdgeLengthMultiplier nodeSeparation padding seed` |
+
+The sides of a connection are statements about the places: `a:R -- L:b` puts
+`b` to the right of `a`, `a:R -- T:b` to the right and below. The layout keeps
+all of them, makes every group a rectangle with its own members and nobody
+else in it, and chooses the shortest lines among what is left. A statement
+that contradicts earlier ones is reported with its line, and its connection is
+led around. Mermaid does not say so.
+
+A line never touches a service or junction it does not belong to, and never
+shares a stretch with another line. Where two lines cross, the level one is
+interrupted. The same source always gives the same picture, so `randomize` is
+reported.
+
+## C4 diagram
+
+| Syntax | Support |
+| --- | --- |
+| `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | Yes. |
+| `Person`, `System`, `Container`, `Component`, with `Db`, `Queue` and `_Ext` | Yes, each with its kind, name, technology and description. |
+| `Boundary`, `Enterprise_Boundary`, `System_Boundary`, `Container_Boundary` | Yes, nested, with a dashed frame. |
+| `Deployment_Node`, `Node`, `Node_L`, `Node_R` | Yes, nested, with a solid frame; `Node_R` has its title at the right. |
+| `Rel`, `BiRel`, `Rel_Back` | An arrowhead at the end, at both, or at the start. |
+| `Rel_U`, `Rel_D`, `Rel_L`, `Rel_R` and their long names | The side at which the line leaves. The places follow the order of the statements, as in Mermaid; a direction that does not agree with them is reported. |
+| `RelIndex(index, …)` | Yes. The index has no effect, as in Mermaid. |
+| `C4Dynamic` | Numbers the relations in the order of the source. |
+| Parameters by name, `$techn="C++"` | Yes, for all of them. `$link` puts a link over the element. |
+| `$sprite`, `$tags`, `$legendText`, `$legendSprite`, `$shadowing`, `$shape` | Reported. |
+| `UpdateElementStyle` | `$bgColor`, `$fontColor`, `$borderColor`, `$techn`, for boundaries too. |
+| `UpdateRelStyle` | `$textColor`, `$lineColor`, `$offsetX`, `$offsetY`. A label moves as far as nothing is in its way and it stays closest to its own line. |
+| `UpdateLayoutConfig` | `$c4ShapeInRow` (4), `$c4BoundaryInRow` (2). |
+| `config.c4` | `c4BoundaryInRow c4ShapeInRow wrap` |
+| `AddElementTag`, `AddRelTag`, `Lay_D` and other macros of C4-PlantUML | Reported; Mermaid has none of them either. |
+
+The lines run at right angles and around the elements, so no label or line
+lies on an element, whatever the offsets say.

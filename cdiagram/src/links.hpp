@@ -41,6 +41,7 @@ struct LinkDirective {
     std::string title;
     std::string target;
     bool callback = false;
+    std::size_t line = 0;  ///< of the source, where read_click_statement read it
 };
 
 /// Element ref -> link, filled during parse and consulted at draw time.
