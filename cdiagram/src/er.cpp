@@ -38,6 +38,7 @@ using Row = std::array<Label, kColumns>;
 
 /// An entity as its texts, measured.
 struct EntityBox {
+    StyleProps style;
     Label title;
     std::vector<Row> rows;
     std::array<double, kColumns> widths{};
@@ -84,8 +85,8 @@ public:
             BoxGraph::Frame frame;
             frame.key = group.id;
             frame.parent = group.parent;
-            frame.title = make_label(group.title, site(group.line), {font_});
-            frame.style = model_.group_styles.resolve(group.id);
+            frame.style = model_.group_styles.resolve(group.id, false);
+            frame.title = make_label(group.title, site(group.line), {styled_font(frame.style, font_)});
             frame.dir = group.dir;
             frame.line = group.line;
             graph.frames.push_back(std::move(frame));
@@ -117,17 +118,21 @@ private:
 
     EntityBox measure(const er::Entity& entity, DagNodeSize smallest) const {
         EntityBox box;
+        box.style = model_.styles.resolve(entity.name);
+        const Font font = styled_font(box.style, font_);
         // A name may be a Markdown text; what stands in an alias is read as a
         // label of any other node.
         const std::string& title = entity.alias ? *entity.alias : entity.name;
-        box.title = make_label(title, site(entity.line), {bold_, kNameWrap});
+        box.title = make_label(title, site(entity.line), {styled_font(box.style, bold_), kNameWrap});
         for (const er::Attribute& attribute : entity.attributes) {
-            const auto cell = [&](const std::string& text, const Font& font, double wrap = 0.0) {
+            const auto cell = [&](const std::string& text, double wrap = 0.0) {
                 return make_label(text, site(attribute.line), {font, wrap}, kFreeText);
             };
-            box.rows.push_back({cell(uml::with_generics(attribute.type, "&lt;", "&gt;"), font_),
-                                cell(attribute.name, font_), cell(attribute.keys, bold_),
-                                cell(attribute.comment, font_, kCommentWrap)});
+            box.rows.push_back({cell(uml::with_generics(attribute.type, "&lt;", "&gt;")),
+                                cell(attribute.name),
+                                make_label(attribute.keys, site(attribute.line),
+                                           {font.with_weight(cplot::FontWeight::Bold)}, kFreeText),
+                                cell(attribute.comment, kCommentWrap)});
             for (std::size_t c = 0; c < kColumns; ++c)
                 box.widths[c] = std::max(box.widths[c], box.rows.back()[c].width());
         }
@@ -143,7 +148,7 @@ private:
     }
 
     void draw_entity(Canvas& canvas, const er::Entity& entity, const EntityBox& box, const RectF& at) const {
-        const StyleProps props = model_.styles.resolve(entity.name);
+        const StyleProps& props = box.style;
         ShapeStyle outline;
         outline.fill = colors_.entity_fill;
         outline.stroke = props.stroke.value_or(colors_.entity_stroke);

@@ -34,6 +34,7 @@ constexpr double kEndLabelWrap = 120.0;
 
 /// A class as its texts, measured.
 struct ClassBox {
+    StyleProps style;
     std::vector<Label> head;  ///< annotations, then the name
     std::vector<Label> attributes;
     std::vector<Label> methods;
@@ -81,8 +82,8 @@ public:
             BoxGraph::Frame frame;
             frame.key = space.path;
             frame.parent = space.parent;
-            frame.title = make_label(space.label, site(space.line), {font_});
-            frame.style = model_.space_styles.resolve(space.path);
+            frame.style = model_.space_styles.resolve(space.path, false);
+            frame.title = make_label(space.label, site(space.line), {styled_font(frame.style, font_)});
             frame.line = space.line;
             graph.frames.push_back(std::move(frame));
         }
@@ -107,9 +108,11 @@ private:
 
     ClassBox measure(const uml::Class& one, bool hide_empty) const {
         ClassBox box;
+        box.style = model_.styles.resolve(one.name);
+        const Font font = styled_font(box.style, font_);
         for (const std::string& annotation : one.annotations)
-            box.head.push_back(make_label("«" + annotation + "»", site(one.line), {font_, kNameWrap}, kFreeText));
-        const LabelStyle name_style{bold_, kNameWrap};
+            box.head.push_back(make_label("«" + annotation + "»", site(one.line), {font, kNameWrap}, kFreeText));
+        const LabelStyle name_style{styled_font(box.style, bold_), kNameWrap};
         if (one.label) {
             box.head.push_back(make_label(*one.label, site(one.line), name_style));
         } else {
@@ -125,7 +128,7 @@ private:
                         run.style.underline = run.style.underline || member.is_static;
                         run.style.italic = run.style.italic || member.is_abstract;
                     }
-                to.push_back(Label(text, {font_, kMemberWrap}));
+                to.push_back(Label(text, {font, kMemberWrap}));
             }
         };
         members(one.attributes, box.attributes);
@@ -187,7 +190,7 @@ private:
     }
 
     void draw_class(Canvas& canvas, const uml::Class& one, const ClassBox& box, const RectF& at) const {
-        const StyleProps props = model_.styles.resolve(one.name);
+        const StyleProps& props = box.style;
         ShapeStyle outline;
         outline.fill = props.fill.value_or(colors_.entity_fill);
         outline.stroke = props.stroke.value_or(colors_.node_stroke);

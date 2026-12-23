@@ -285,6 +285,43 @@ TEST_CASE("an edge spans as many ranks as it asks for") {
     CHECK(result.centers[2].y - result.centers[0].y >= 2.0 * one);
 }
 
+TEST_CASE("lines that meet a frame at its corner do so next to each other") {
+    // Both lie to the right of the frame they lead to.
+    for (const FlowDir dir : kDirections) {
+        DagGraph graph;
+        graph.nodes = {kBox, kBox, kBox, kBox, kBox};
+        graph.node_cluster = {-1, -1, -1, -1, 0};
+        graph.clusters = {framed()};
+        for (int i = 0; i < 4; ++i) graph.edges.push_back(labelled(i, DagEnd::on_cluster(0)));
+        const DagResult result = laid_out(graph, dir);
+        const bool across_x = dir == FlowDir::Down || dir == FlowDir::Up;
+        std::vector<double> tips;
+        for (const std::vector<Point>& route : result.routes)
+            tips.push_back(across_x ? route.back().x : route.back().y);
+        std::sort(tips.begin(), tips.end());
+        for (std::size_t i = 1; i < tips.size(); ++i) CHECK(tips[i] - tips[i - 1] > 8.0);
+    }
+}
+
+TEST_CASE("the direction of each cluster is known before the layout") {
+    // 0 and 1 in the first cluster, 2 in one inside the second, 3 outside.
+    DagGraph graph;
+    graph.nodes = {kBox, kBox, kBox, kBox};
+    graph.node_cluster = {0, 0, 2, -1};
+    graph.clusters = {framed(-1, FlowDir::Right), framed(-1, FlowDir::Left), framed(1, std::nullopt)};
+    graph.edges = {labelled(0, 1), labelled(3, DagEnd::on_cluster(0)), labelled(3, DagEnd::on_cluster(1))};
+    using Directions = std::vector<FlowDir>;
+    // Links to a cluster as a whole leave it its direction, which what lies
+    // in it takes over.
+    CHECK(cdiagram::detail::cluster_directions(graph, FlowDir::Down) ==
+          (Directions{FlowDir::Right, FlowDir::Left, FlowDir::Left}));
+    // A link out of what lies in it takes it away.
+    graph.edges.push_back(labelled(2, 3));
+    CHECK(cdiagram::detail::cluster_directions(graph, FlowDir::Down) ==
+          (Directions{FlowDir::Right, FlowDir::Down, FlowDir::Down}));
+    CHECK(cdiagram::detail::cluster_directions(DagGraph{}, FlowDir::Down).empty());
+}
+
 TEST_CASE("a cluster nothing leaves keeps its own direction") {
     // 0 --> 1 inside the cluster, 2 --> the cluster as a whole.
     for (const FlowDir outside : kDirections)

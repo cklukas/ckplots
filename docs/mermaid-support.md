@@ -45,6 +45,93 @@ title is named after its type. The ids are made from the content, so the same
 source gives the same file, and two different pictures in one page do not
 share an id.
 
+## Flowchart
+
+Header: `flowchart` or `graph`, with `TB`, `TD`, `BT`, `LR` or `RL` (also `v`,
+`^`, `>`, `<`). Statements end at a line end or at `;`.
+
+| Construct | Support |
+|---|---|
+| Node ids with letters of any script, digits, `-`, `.`, `_`, `/`, `:`, `#`, `&` … | yes |
+| `end` as the id of a node | drawn, with a warning: Mermaid reads it as the end of a subgraph |
+| `[ ]` `( )` `([ ])` `[[ ]]` `[( )]` `(( ))` `((( )))` `(- -)` `> ]` `{ }` `{{ }}` `[/ /]` `[\ \]` `[/ \]` `[\ /]` | yes |
+| Texts in quotes, over several lines, with entities, HTML line breaks and styles, Markdown strings | yes |
+| A text that begins with a slash and has no quotes, `[/etc/hosts]` | drawn as a rectangle, with a warning |
+| `A@{ shape: …, label: … }` | every shape name and alias of Mermaid's table, plus `ellipse`; an unknown name is drawn as a rectangle, with a warning |
+| `@{ icon: … }`, `@{ img: … }` with `form`, `pos`, `w`, `h` | a labelled placeholder of that size, with a warning: no icons are shipped and no files are loaded |
+| A label for a shape without room for one (`sm-circ`, `fr-circ`, `f-circ`, `cross-circ`, `fork`, `hourglass`, `bolt`) | not drawn, as in Mermaid, with a note |
+| Links `-->` `---` `-.->` `-.-` `==>` `===` `~~~`, with `o`, `x`, `<` and `>` at either end | yes |
+| Link texts <code>-->&#124;text&#124;</code> and `-- text -->` | yes |
+| Longer links (`---->`, `-...->`, `====>`) | yes, up to ten ranks |
+| Chains `A --> B --> C` and lists `A & B --> C & D` | yes |
+| `A---oB` | a link with a circle at `B`, as in Mermaid, with a note; `A-->output` is not affected |
+| Link ids `A e1@--> B`, and `e1@{ curve: … }` | yes |
+| `animate`, `animation` on a link | no effect in a still picture, with one warning |
+| `subgraph id [Title]`, `subgraph Title`, nested, linked, styled | yes |
+| `direction` in a subgraph | yes, by Mermaid's rule: a subgraph with a node that is linked to the outside follows the direction around it |
+| An empty subgraph; `id@{ view: collapsed }` | a box with the title |
+| `classDef` (several names, `default`), `class`, `:::`, `style`, `linkStyle` (numbers, `default`, `interpolate`) | yes, with `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`, `font-size`, `font-weight`, `font-style` |
+| `click` with a link, a tooltip and a target | yes, also on a subgraph |
+| `click` with a callback | warning: a picture runs no code |
+| Curves `linear`, `step`, `stepBefore`, `stepAfter` | yes |
+| Curves `basis`, `bumpX`, `bumpY`, `cardinal`, `catmullRom`, `monotoneX`, `monotoneY`, `natural` | all drawn with rounded corners |
+
+`config.flowchart` has an effect with `nodeSpacing`, `rankSpacing`, `curve`,
+`padding`, `diagramPadding`, `wrappingWidth`, `subGraphTitleMargin` and
+`inheritDir`. `config.themeVariables` has one with `primaryColor`, `mainBkg`,
+`primaryBorderColor`, `nodeBorder`, `primaryTextColor`, `nodeTextColor`,
+`lineColor`, `defaultLinkColor`, `textColor`, `clusterBkg`, `clusterBorder` and
+`titleColor`. Other keys, among them `defaultRenderer`, `layout` and `look`,
+are reported: there is one renderer. Keys about the web page a diagram stands
+in, such as `htmlLabels` and `useMaxWidth`, mean nothing here and are read
+without a word.
+
+A placeholder, a link nobody can follow or a word nobody can read never
+disappears silently: `check` reports each with its line.
+
+## Class diagram
+
+| Syntax | Support |
+| --- | --- |
+| `class Name`, `Name`, `` `Any name!` ``, `my-class`, `App.Core`, `std::string`, Unicode | Yes. |
+| `class Name["Label"]`, `Name~T~`, `Name~Map~K, List~V~~~` | Yes; `~…~` is drawn as `<…>`, nested as well. The type parameters are no part of the name. |
+| `class Name { members }`, `Name : member` | Yes; the body may stand on one line. A member with parentheses is a method. |
+| `+` `-` `#` `~` in front of a member, `$` and `*` behind it | Drawn; a static member is underlined, an abstract one is italic. |
+| `method(args) Type`, `method(args) : Type`, `method()$ Type`, `method() Type$` | Drawn as `method(args) : Type`. |
+| `<<annotation>>` in the body, on a line of its own, behind the class | Yes, several of them as well. |
+| `namespace A { … }`, `namespace A["Label"]`, `namespace A.B.C`, nested blocks | Frames, nested up to 24 deep. `class.hierarchicalNamespaces: false` draws each by itself under its full name. |
+| `<\|--` `*--` `o--` `<--` `--` and the same with `..`, in both directions, with a mark at both ends | Yes, any combination of marks. |
+| `A ()-- B`, `A --() B` | A ring on the class, one for each relation. |
+| `A "1" --> "0..*" B : label` | Each text at its own end. |
+| `A --> A` | A loop at the side of the box. |
+| `note "text"`, `note for Name "text"` | Yes; a note about a class hangs on it by a dotted line. |
+| `direction TB\|BT\|LR\|RL` | For the whole diagram; in a namespace it is reported. |
+| `link Name "…"`, `click Name href "…"` | See [Links](#links). `callback` and `click Name call …` are reported. |
+| `style`, `classDef`, `cssClass`, `:::name`, `classDef default` | Yes, for classes; `style` and `cssClass` for namespaces as well. |
+| `config.class` | `diagramPadding hideEmptyMembersBox hierarchicalNamespaces nodeSpacing padding rankSpacing` |
+
+`A --oB` is a line to a class `oB`; write `A --o B` for an aggregation.
+
+## Entity-relationship diagram
+
+| Syntax | Support |
+| --- | --- |
+| `NAME`, `LINE-ITEM`, `"Any **name**"`, Unicode | Yes. |
+| `p[Person]`, `a["Customer Account"]` | The text in brackets is drawn, the name stays the one relations use. |
+| `NAME { type name PK, FK "comment" }` | A table of type, name, keys (`PK`, `FK`, `UK`) and comment. |
+| Types such as `string(99)`, `decimal(10, 2)`, `int[]`, `string?`, `List~int~` | Yes. |
+| `\|\|` `\|o` `}o` `}\|` in either spelling, on either side | Crow's feet: only one, zero or one, zero or more, one or more. |
+| `one or zero`, `zero or one`, `one or more`, `one or many`, `many(1)`, `1+`, `zero or more`, `zero or many`, `many(0)`, `0+`, `only one`, `1`, `one`, `many` | The same in words. |
+| `--`, `to` | An identifying relation, a solid line. |
+| `..`, `.-`, `-.`, `optionally to` | A non-identifying one, a dashed line. |
+| `A \|\|--\|\| B`, `A \|\|--\|\| B : label`, `: "label"` | The label is optional here; Mermaid asks for one. |
+| `A \|\|--o{ A : label` | A loop at the side of the entity. |
+| `subgraph id [title] … end`, nested, with its own `direction`; relations to and from it | Yes. |
+| `direction TB\|BT\|LR\|RL` | Yes. |
+| `style`, `classDef`, `class`, `:::name`, `classDef default` | Yes; `fill` colours the title's band of an entity with attributes, and the whole box of one without. |
+| `click NAME "https://…"` | See [Links](#links). |
+| `config.er` | `diagramPadding entityPadding layoutDirection minEntityHeight minEntityWidth nodeSpacing rankSpacing` |
+
 ## Sequence diagram
 
 | Syntax | Support |

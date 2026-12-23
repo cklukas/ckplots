@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="349.36" height="296.6" viewBox="0 0 349.36 296.6" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
+<svg xmlns="http://www.w3.org/2000/svg" width="349.36" height="296.8" viewBox="0 0 349.36 296.8" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
   <metadata>cdiagram</metadata>
-  <path d="M 28 110.2 L 214.7 110.2 C 218.01 110.2 220.7 112.89 220.7 116.2 L 220.7 180.4 C 220.7 183.71 218.01 186.4 214.7 186.4 L 28 186.4 C 24.69 186.4 22 183.71 22 180.4 L 22 116.2 C 22 112.89 24.69 110.2 28 110.2 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
-  <text x="117.45" y="122.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Core Pipeline</text>
-  <polyline points="156.02,56.2 156.02,65.2 155.32,71.1 153.2,76.49 149.67,81.37 144.73,85.75 138.38,89.62 130.61,92.99 121.43,95.85 110.85,98.2 100.26,100.55 91.08,103.41 83.32,106.78 79.67,109" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polyline points="78.44,109.75 76.97,110.65 72.02,115.03 68.5,119.91 66.38,125.3 65.67,131.2 65.67,131.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="65.67,140.2 61.67,130.2 69.67,130.2" fill="#33333A"/>
-  <polyline points="186.02,56.2 186.02,65.2 186.85,71.1 189.33,76.49 193.48,81.37 199.27,85.75 206.73,89.62 215.84,92.99 226.6,95.85 239.03,98.2 251.45,100.55 262.22,103.41 271.33,106.78 278.78,110.65 284.58,115.03 288.72,119.91 291.2,125.3 292.03,131.2 292.03,131.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="292.03,140.2 288.03,130.2 296.03,130.2" fill="#33333A"/>
-  <polyline points="171.02,56.2 171.02,131.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="171.02,140.2 167.02,130.2 175.02,130.2" fill="#33333A"/>
-  <polyline points="65.67,174.4 65.67,183.4 66.38,187.58 68.5,191.43 72.02,194.93 76.97,198.1 83.32,200.93 91.08,203.43 100.26,205.58 110.85,207.4 121.43,209.22 130.61,211.38 138.38,213.87 144.73,216.7 149.67,219.87 153.2,223.38 155.32,227.22 156.02,231.4 156.02,231.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="156.02,240.4 152.02,230.4 160.02,230.4" fill="#33333A"/>
-  <polyline points="171.02,174.4 171.02,231.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="171.02,240.4 167.02,230.4 175.02,230.4" fill="#33333A"/>
-  <polyline points="292.03,174.4 292.03,183.4 291.22,187.58 288.79,191.42 284.75,194.91 279.08,198.06 271.8,200.87 262.89,203.34 252.37,205.47 240.23,207.25 237.82,207.55 225.68,209.33 215.16,211.46 206.26,213.93 198.97,216.74 193.31,219.89 189.26,223.38 186.83,227.22 186.02,231.4 186.02,231.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="186.02,240.4 182.02,230.4 190.02,230.4" fill="#33333A"/>
+  <path d="M 28 110.2 L 214.7 110.2 C 218.01 110.2 220.7 112.89 220.7 116.2 L 220.7 180.6 C 220.7 183.91 218.01 186.6 214.7 186.6 L 28 186.6 C 24.69 186.6 22 183.91 22 180.6 L 22 116.2 C 22 112.89 24.69 110.2 28 110.2 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
+  <text x="115.14" y="125.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Core Pipeline</text>
+  <polyline points="156.02,56.2 156.02,65.2 155.32,71.12 153.2,76.52 149.67,81.42 144.73,85.81 138.38,89.7 130.61,93.07 121.43,95.94 110.85,98.3 100.26,100.66 91.08,103.53 83.32,106.9 76.97,110.78 76.5,111.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polyline points="76.12,111.53 72.02,115.18 68.5,120.08 66.38,125.48 65.67,131.4 65.67,131.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="65.67,140.4 61.67,130.4 69.67,130.4" fill="#33333A"/>
+  <polyline points="186.02,56.2 186.02,65.2 186.85,71.12 189.33,76.52 193.48,81.42 199.27,85.81 206.73,89.7 215.84,93.07 226.6,95.94 239.03,98.3 251.45,100.66 262.22,103.53 271.33,106.9 278.78,110.78 284.58,115.18 288.72,120.08 291.2,125.48 292.03,131.4 292.03,131.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="292.03,140.4 288.03,130.4 296.03,130.4" fill="#33333A"/>
+  <polyline points="171.02,56.2 171.02,131.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="171.02,140.4 167.02,130.4 175.02,130.4" fill="#33333A"/>
+  <polyline points="65.67,174.6 65.67,183.6 66.38,187.78 68.5,191.62 72.02,195.13 76.97,198.3 83.32,201.13 91.08,203.62 100.26,205.78 110.85,207.6 121.43,209.42 130.61,211.58 138.38,214.07 144.73,216.9 149.67,220.07 153.2,223.58 155.32,227.42 156.02,231.6 156.02,231.6" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="156.02,240.6 152.02,230.6 160.02,230.6" fill="#33333A"/>
+  <polyline points="171.02,174.6 171.02,231.6" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="171.02,240.6 167.02,230.6 175.02,230.6" fill="#33333A"/>
+  <polyline points="292.03,174.6 292.03,183.6 291.22,187.78 288.79,191.62 284.75,195.11 279.08,198.26 271.8,201.07 262.89,203.54 252.37,205.67 240.23,207.45 237.82,207.75 225.68,209.53 215.16,211.66 206.26,214.13 198.97,216.94 193.31,220.09 189.26,223.58 186.83,227.42 186.02,231.6 186.02,231.6" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="186.02,240.6 182.02,230.6 190.02,230.6" fill="#33333A"/>
   <rect x="138.68" y="22" width="64.69" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
   <text x="171.02" y="41.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Ingest</text>
-  <rect x="34" y="140.2" width="63.34" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="65.67" y="160.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Parse</text>
-  <rect x="256.7" y="140.2" width="70.66" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="292.03" y="160.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Metrics</text>
-  <rect x="133.34" y="140.2" width="75.36" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="171.02" y="160.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Validate</text>
-  <rect x="137.02" y="240.4" width="68.01" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="171.02" y="260.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Report</text>
+  <rect x="34" y="140.4" width="63.34" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="65.67" y="160.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Parse</text>
+  <rect x="256.7" y="140.4" width="70.66" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="292.03" y="160.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Metrics</text>
+  <rect x="133.34" y="140.4" width="75.36" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="171.02" y="160.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Validate</text>
+  <rect x="137.02" y="240.6" width="68.01" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="171.02" y="260.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Report</text>
 </svg>

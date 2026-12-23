@@ -116,6 +116,10 @@ double spacing(const FrontMatter& matter, std::string_view key, double fallback,
 /// The words of `direction`; nothing for anything else.
 std::optional<FlowDir> parse_direction(std::string_view word);
 
+/// The font of an element with a style: `usual`, with the author's size, weight
+/// and slant where he gives them.
+Font styled_font(const StyleProps& style, Font usual);
+
 /// Text for a box the author may have coloured: the author's own colour, else
 /// one that can be read on the author's fill, else `usual`.
 Color text_color(const StyleProps& style, Color usual, const DiagramStyle& colors);

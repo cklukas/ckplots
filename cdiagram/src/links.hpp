@@ -71,11 +71,6 @@ bool read_click_statement(const SourceLine& line, const RenderOptions& options,
 const LinkDirective* find_link(const LinkTable& links,
                                std::initializer_list<std::string_view> refs);
 
-/// Parse a class-diagram `link <ref> "url" ["tt"]` or `callback <ref> "name"
-/// ["tt"]` statement. Returns false for any other line (including `link …@…`,
-/// which is sequence syntax).
-bool parse_class_link_statement(std::string_view line, std::string& ref, LinkDirective& out);
-
 /// Parse a sequence-diagram `link <actor>: <label> @ <url>` or
 /// `links <actor>: {"label":"url", …}` statement (the first pair only — the
 /// library assigns at most one link per element and renders no popup menu).

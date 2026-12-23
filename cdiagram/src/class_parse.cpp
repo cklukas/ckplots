@@ -547,7 +547,7 @@ private:
             return true;
         }
         if (word == "style") {
-            const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_);
+            const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
             for (const std::string& name : names) refer(name, "style").props = props;
         } else {
             for (const std::string& name : names)
@@ -562,8 +562,10 @@ private:
         cursor.advance(cursor.rest().size());
         // Two sheets, one for the classes and one for the frames, and the
         // definitions are the same in both; the problems are reported once.
-        parse_style_statement(statement, model_.styles, options_, document_.type_name(), line_);
-        parse_style_statement(statement, model_.space_styles, RenderOptions{}, document_.type_name(), line_);
+        parse_style_statement(statement, model_.styles, options_, document_.type_name(), line_, "class",
+                              StyleVocabulary::WithFont);
+        parse_style_statement(statement, model_.space_styles, RenderOptions{}, document_.type_name(), line_, "class",
+                              StyleVocabulary::WithFont);
         return true;
     }
 
@@ -625,6 +627,8 @@ private:
         if (!open_spaces_.empty())
             warn(space_lines_.back(), "the namespace is never closed with '}'");
         for (const Reference& reference : references_) settle(reference);
+        model_.styles.report_undefined(options_, document_.type_name());
+        model_.space_styles.report_undefined(options_, document_.type_name());
         for (const auto& [ring, holder] : hanging_)
             model_.interfaces[ring].space = model_.classes[holder].space;
         for (const auto& [name, line] : glued_) {
@@ -650,7 +654,7 @@ private:
         }
         StyleSheet& sheet = is_class ? model_.styles : model_.space_styles;
         if (reference.props) sheet.style(reference.name, *reference.props);
-        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class);
+        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
         if (reference.note) model_.notes[*reference.note].target = static_cast<int>(found->second);
         if (reference.link && !model_.links.emplace(reference.name, *reference.link).second)
             warn(reference.line, "class '" + reference.name + "' already has a link (kept the first)");

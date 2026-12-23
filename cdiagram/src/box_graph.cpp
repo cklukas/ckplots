@@ -299,6 +299,13 @@ std::optional<FlowDir> parse_direction(std::string_view word) {
     return std::nullopt;
 }
 
+Font styled_font(const StyleProps& style, Font usual) {
+    if (style.font_size) usual.size = *style.font_size;
+    if (style.bold) usual.weight = *style.bold ? cplot::FontWeight::Bold : cplot::FontWeight::Normal;
+    if (style.italic) usual.style = *style.italic ? cplot::FontStyle::Italic : cplot::FontStyle::Normal;
+    return usual;
+}
+
 Color text_color(const StyleProps& style, Color usual, const DiagramStyle& colors) {
     if (style.text) return *style.text;
     return style.fill ? text_on(*style.fill, colors) : usual;

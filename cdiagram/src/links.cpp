@@ -167,28 +167,6 @@ const LinkDirective* find_link(const LinkTable& links,
     return nullptr;
 }
 
-bool parse_class_link_statement(std::string_view line, std::string& ref, LinkDirective& out) {
-    line = trim(line);
-    std::size_t i = 0;
-    const std::string kw = read_word(line, i);
-    const bool is_link = kw == "link";
-    const bool is_callback = kw == "callback";
-    if (!is_link && !is_callback) return false;
-    skip_spaces(line, i);
-    ref = read_word(line, i);
-    if (ref.empty()) return false;
-    // `link Actor: … @ …` is sequence syntax, not a class link.
-    if (!ref.empty() && ref.back() == ':') return false;
-    skip_spaces(line, i);
-    out = LinkDirective{};
-    if (is_callback) {
-        out.callback = true;
-        return true;
-    }
-    if (i >= line.size()) return false;
-    return read_url_tail(line, i, out);
-}
-
 bool parse_sequence_link_statement(std::string_view line, std::string& ref, LinkDirective& out) {
     line = trim(line);
     std::size_t i = 0;

@@ -500,7 +500,7 @@ private:
             return true;
         }
         if (word == "style") {
-            const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_);
+            const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
             for (const std::string& name : names) refer(name, "style").props = props;
         } else {
             for (const std::string& name : names)
@@ -515,8 +515,10 @@ private:
         cursor.advance(cursor.rest().size());
         // One sheet for the entities and one for the frames; the problems of
         // the definition are reported once.
-        parse_style_statement(statement, model_.styles, options_, document_.type_name(), line_);
-        parse_style_statement(statement, model_.group_styles, RenderOptions{}, document_.type_name(), line_);
+        parse_style_statement(statement, model_.styles, options_, document_.type_name(), line_, "class",
+                              StyleVocabulary::WithFont);
+        parse_style_statement(statement, model_.group_styles, RenderOptions{}, document_.type_name(), line_, "class",
+                              StyleVocabulary::WithFont);
         return true;
     }
 
@@ -546,6 +548,8 @@ private:
         if (!open_groups_.empty()) warn(group_lines_.back(), "the subgraph is never closed with 'end'");
         bind_ends();
         for (const Reference& reference : references_) settle(reference);
+        model_.styles.report_undefined(options_, document_.type_name());
+        model_.group_styles.report_undefined(options_, document_.type_name());
         if (model_.entities.empty()) throw Error(cworks::validation_failed("erDiagram: no entities"));
     }
 
@@ -586,7 +590,7 @@ private:
         }
         StyleSheet& sheet = is_entity ? model_.styles : model_.group_styles;
         if (reference.props) sheet.style(reference.name, *reference.props);
-        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class);
+        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
         if (reference.link && !model_.links.emplace(reference.name, *reference.link).second)
             warn(reference.line, "entity '" + reference.name + "' already has a link (kept the first)");
     }
