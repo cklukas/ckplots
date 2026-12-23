@@ -424,6 +424,8 @@ std::vector<std::pair<const TreemapNode*, RectF>> layout_children(
     return result;
 }
 
+constexpr double kSmallestTileFont = 8.0;
+
 void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_index,
                        const Theme& theme, const TextMeasurer& text,
                        const std::map<const TreemapNode*, double>& weights,
@@ -451,23 +453,35 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
                                         color_model.data_max)
                     : color_scale.missing;
     } else {
-        color = chart_color(theme, color_index);
+        color = node.fill.value_or(chart_color(theme, color_index));
     }
     const Font label_font = theme.base_font();
 
     if (node.children.empty()) {
         ShapeStyle tile;
-        tile.fill = color.with_alpha(0.72);
+        tile.fill = node.fill && !color_model.active ? color : color.with_alpha(0.72);
         tile.stroke = theme.background;
         tile.stroke_width = 1.0;
         panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{rect, tile});
-        const Color label_color = theme.text_on(*tile.fill);
+        const Color label_color = node.text_color.value_or(theme.text_on(*tile.fill));
         const double available = rect.w - 10.0;
-        if (rect.h >= label_font.size * 1.8 && available > 0.0 &&
-            text.measure(node.label, label_font).width <= available) {
-            add_text(panel.over, {rect.x + rect.w / 2.0, rect.y + rect.h / 2.0},
-                     node.label, label_font, label_color, HAlign::Center,
-                     VAlign::Middle);
+        // A label too wide for its tile is set smaller before it is left out.
+        Font font = label_font;
+        while (font.size > kSmallestTileFont &&
+               text.measure(node.label, font).width > available)
+            font.size -= 1.0;
+        if (rect.h >= font.size * 1.8 && available > 0.0 &&
+            text.measure(node.label, font).width <= available) {
+            const Font small = font.with_size(std::max(kSmallestTileFont, font.size - 2.0));
+            const bool captioned = !node.caption.empty() && rect.h >= font.size * 3.0 &&
+                                   text.measure(node.caption, small).width <= available;
+            const Point middle{rect.x + rect.w / 2.0, rect.y + rect.h / 2.0};
+            const double up = captioned ? small.size * 0.7 : 0.0;
+            add_text(panel.over, {middle.x, middle.y - up}, node.label, font, label_color,
+                     HAlign::Center, VAlign::Middle);
+            if (captioned)
+                add_text(panel.over, {middle.x, middle.y + font.size * 0.7}, node.caption, small,
+                         label_color, HAlign::Center, VAlign::Middle);
         }
         return;
     }
@@ -479,8 +493,14 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
     double header = 0.0;
     if (rect.h >= 42.0 && text.measure(node.label, label_font).width <= rect.w - 10.0) {
         header = label_font.size * 1.55;
+        const Color header_color = node.text_color.value_or(theme.text_color);
         add_text(panel.over, {rect.x + 5.0, rect.y + 3.0}, node.label, label_font,
-                 theme.text_color, HAlign::Left, VAlign::Top);
+                 header_color, HAlign::Left, VAlign::Top);
+        if (!node.caption.empty() &&
+            text.measure(node.label, label_font).width +
+                    text.measure(node.caption, label_font).width <= rect.w - 24.0)
+            add_text(panel.over, {rect.x + rect.w - 5.0, rect.y + 3.0}, node.caption, label_font,
+                     header_color, HAlign::Right, VAlign::Top);
     }
     RectF content{rect.x, rect.y + header, rect.w, rect.h - header};
     for (const auto& [child, child_rect] : layout_children(node.children, content, weights)) {
@@ -497,8 +517,10 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
 }
 
 void validate_quadrant(const QuadrantChart& chart) {
-    if (chart.points.empty()) throw Error(cworks::validation_failed(
-        "quadrant chart has no points"));
+    if (chart.points.empty() && chart.quadrants.top_right.empty() &&
+        chart.quadrants.top_left.empty() && chart.quadrants.bottom_left.empty() &&
+        chart.quadrants.bottom_right.empty())
+        throw Error(cworks::validation_failed("quadrant chart has no points"));
     std::set<std::string> ids;
     for (const QuadrantPoint& point : chart.points) {
         if (point.id.empty()) throw Error(cworks::validation_failed(
@@ -990,7 +1012,8 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
             case SankeyLinkColor::Target: style.fill = target_color.with_alpha(kRibbonAlpha); break;
             case SankeyLinkColor::Default:
             case SankeyLinkColor::Gradient:
-                style.fill = theme.muted_text_color.with_alpha(kRibbonAlpha);
+                style.fill =
+                    chart.ribbon_color.value_or(theme.muted_text_color).with_alpha(kRibbonAlpha);
                 break;
             }
             panel.marks.emplace_back(std::in_place_type<PolygonItem>, PolygonItem{ribbon_polygon(source_top, target_top, ribbon_height), style});
@@ -1156,6 +1179,10 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
                              HAlign::Center, VAlign::Top};
             const RectF box = text_bounds(heading, measurer, 2.0);
             LabelPlacement placement{heading, cell, {}};
+            // Nothing else stands in the quadrants of a chart without points.
+            if (chart.points.empty())
+                placement.positions.push_back(
+                    {cell.x + cell.w / 2.0, cell.y + (cell.h - box.h) / 2.0});
             // Keep headings in their own quadrant. Prefer the usual top centre,
             // then other inset edges; they participate in the same collision
             // search as point labels so they cannot silently mask a data point.
