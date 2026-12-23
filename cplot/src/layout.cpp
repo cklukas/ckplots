@@ -2750,11 +2750,26 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     };
 
     // Ring grid at radial tick values, spokes, and tick labels.
-    const TickSet r_ticks = r_scale.ticks(5, "", false);
+    TickSet r_ticks = r_scale.ticks(5, "", false);
+    if (const int rings = radars.front()->ring_count(); rings > 0) {
+        r_ticks = {};
+        r_ticks.step = (hi - lo) / rings;
+        for (int i = 0; i <= rings; ++i) {
+            // The last ring is the range's end itself, not a sum near it.
+            const double value = i == rings ? hi : lo + r_ticks.step * i;
+            r_ticks.ticks.push_back({value, detail::format_tick_value(value, 0.0)});
+        }
+    }
+    const bool circles = radars.front()->grid_shape() == RadarGrid::Circle;
     const ShapeStyle grid_style = stroke_style(theme.grid_color, theme.grid_stroke_width);
     for (const auto& t : r_ticks.ticks) {
         if (t.value <= lo || t.value > hi) continue;
         const double r = r_scale.map(t.value);
+        if (circles) {
+            panel.under.emplace_back(std::in_place_type<CircleItem>,
+                                     CircleItem{center, r, grid_style});
+            continue;
+        }
         std::vector<Point> ring;
         ring.reserve(n);
         for (std::size_t i = 0; i < n; ++i) ring.push_back(spoke_point(i, r));
@@ -3216,6 +3231,8 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
 
     scene.meta_title =
         !fig.metadata().title.empty() ? fig.metadata().title : fig.axes().title_text();
+    scene.meta_label = "Chart";
+    scene.meta_role_description = "chart";
     scene.meta_description = !fig.metadata().description.empty() ? fig.metadata().description
                                                                  : fig.metadata().alt_text;
     scene.meta_extra = fig.metadata().extra;

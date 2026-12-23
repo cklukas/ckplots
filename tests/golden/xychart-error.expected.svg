@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460">
-  <title>Runs per configuration (mean, SD)</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460" role="img" aria-roledescription="XY chart" aria-labelledby="ck-8a00392bbb4c-title">
+  <title id="ck-8a00392bbb4c-title">Runs per configuration (mean, SD)</title>
   <metadata>cdiagram</metadata>
   <defs>
     <clipPath id="clip-0"><rect x="48.39" y="42.75" width="699.61" height="385.75"/></clipPath>

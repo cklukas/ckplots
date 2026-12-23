@@ -94,7 +94,7 @@ Block parse_block(const std::string& token) {
 
 } // namespace
 
-cplot::Scene build_block(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_block(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const std::vector<SourceLine> lines = significant_lines(source);

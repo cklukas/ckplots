@@ -1,0 +1,322 @@
+# Mermaid support
+
+What ckplots reads of Mermaid's syntax, diagram by diagram, and where it
+decides differently. What has no effect is reported with its line number
+through `RenderOptions::diagnostics`; what cannot be drawn correctly is refused
+with an error that names the line.
+
+## In every diagram
+
+| Syntax | Support |
+| --- | --- |
+| Front matter | `title`, `displayMode`, and `config` with the keys named below. Any other key is reported, except those that only concern the browser (`securityLevel`, `startOnLoad`, `useMaxWidth` and the like). |
+| `%%{init: …}%%`, `%%{initialize: …}%%`, `%%{config: …}%%`, `%%{wrap}%%` | Merged into `config`, later ones over earlier ones. |
+| `%% comment` | Left out, wherever it stands. |
+| `title` | Drawn above the diagram; the `title` of the front matter is used when the diagram has none. |
+| `accTitle: …`, `accDescr: …`, `accDescr { … }` | Written into the SVG as `<title>` and `<desc>`. |
+| Unknown statement | Reported with its line number, never dropped in silence and never drawn as a node. |
+
+### Text
+
+| Syntax | Support |
+| --- | --- |
+| `<br>`, `<br/>`, `<br />`, `\n` | A new line. |
+| `&amp;`, `&#35;`, `&#x23;`, `#quot;`, `#35;` | The character: the names of HTML 4, and those of HTML 5 for ASCII punctuation (`#semi;`, `#lpar;`). An unknown name stays as it is written, and so does a number that is no character to show (`#1;`). |
+| `<b> <strong> <i> <em> <u> <ins> <s> <strike> <del> <sub> <sup> <code>`, `<span style="…">`, `<font color="…">` | Drawn in that style. |
+| Any other HTML element | Its text is drawn, its tags are not, with a warning. |
+| Markdown strings, `` "`**bold** _italic_`" `` | Drawn; the lines of the source are kept, long ones wrap. |
+| `fa:fa-name` | Left out with a warning: a picture has no icon font. |
+| Wrapping | At the width given for each type below. A longer word stays whole and widens its box, up to three times that width; in cards and columns of fixed width it is broken. Chinese, Japanese and Korean text breaks between characters. |
+
+### Links
+
+`click id "https://…" "tooltip" _blank`, and `click id href …`, put a link over
+the element. A call of a script (`click id call f()`) is reported: a picture
+runs none. An address that would run a script, such as `javascript:…`, is left
+out with a warning.
+
+### The SVG
+
+The root element has `role="img"`, or `role="graphics-document document"` when
+the picture contains links, which a reader must be able to reach. It has
+`aria-roledescription` with the type of the diagram, and `aria-labelledby` and
+`aria-describedby` pointing to its title and description. A diagram without a
+title is named after its type. The ids are made from the content, so the same
+source gives the same file, and two different pictures in one page do not
+share an id.
+
+## Flowchart
+
+Header: `flowchart` or `graph`, with `TB`, `TD`, `BT`, `LR` or `RL` (also `v`,
+`^`, `>`, `<`). Statements end at a line end or at `;`.
+
+| Construct | Support |
+|---|---|
+| Node ids with letters of any script, digits, `-`, `.`, `_`, `/`, `:`, `#`, `&` … | yes |
+| `end` as the id of a node | drawn, with a warning: Mermaid reads it as the end of a subgraph |
+| `[ ]` `( )` `([ ])` `[[ ]]` `[( )]` `(( ))` `((( )))` `(- -)` `> ]` `{ }` `{{ }}` `[/ /]` `[\ \]` `[/ \]` `[\ /]` | yes |
+| Texts in quotes, over several lines, with entities, HTML line breaks and styles, Markdown strings | yes |
+| A text that begins with a slash and has no quotes, `[/etc/hosts]` | drawn as a rectangle, with a warning |
+| `A@{ shape: …, label: … }` | every shape name and alias of Mermaid's table, plus `ellipse`; an unknown name is drawn as a rectangle, with a warning |
+| `@{ icon: … }`, `@{ img: … }` with `form`, `pos`, `w`, `h` | a labelled placeholder of that size, with a warning: no icons are shipped and no files are loaded |
+| A label for a shape without room for one (`sm-circ`, `fr-circ`, `f-circ`, `cross-circ`, `fork`, `hourglass`, `bolt`) | not drawn, as in Mermaid, with a note |
+| Links `-->` `---` `-.->` `-.-` `==>` `===` `~~~`, with `o`, `x`, `<` and `>` at either end | yes |
+| Link texts <code>-->&#124;text&#124;</code> and `-- text -->` | yes |
+| Longer links (`---->`, `-...->`, `====>`) | yes, up to ten ranks |
+| Chains `A --> B --> C` and lists `A & B --> C & D` | yes |
+| `A---oB` | a link with a circle at `B`, as in Mermaid, with a note; `A-->output` is not affected |
+| Link ids `A e1@--> B`, and `e1@{ curve: … }` | yes |
+| `animate`, `animation` on a link | no effect in a still picture, with one warning |
+| `subgraph id [Title]`, `subgraph Title`, nested, linked, styled | yes |
+| `direction` in a subgraph | yes, by Mermaid's rule: a subgraph with a node that is linked to the outside follows the direction around it |
+| An empty subgraph; `id@{ view: collapsed }` | a box with the title |
+| `classDef` (several names, `default`), `class`, `:::`, `style`, `linkStyle` (numbers, `default`, `interpolate`) | yes, with `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`, `font-size`, `font-weight`, `font-style` |
+| `click` with a link, a tooltip and a target | yes, also on a subgraph |
+| `click` with a callback | warning: a picture runs no code |
+| Curves `linear`, `step`, `stepBefore`, `stepAfter` | yes |
+| Curves `basis`, `bumpX`, `bumpY`, `cardinal`, `catmullRom`, `monotoneX`, `monotoneY`, `natural` | all drawn with rounded corners |
+
+`config.flowchart` has an effect with `nodeSpacing`, `rankSpacing`, `curve`,
+`padding`, `diagramPadding`, `wrappingWidth`, `subGraphTitleMargin` and
+`inheritDir`. `config.themeVariables` has one with `primaryColor`, `mainBkg`,
+`primaryBorderColor`, `nodeBorder`, `primaryTextColor`, `nodeTextColor`,
+`lineColor`, `defaultLinkColor`, `textColor`, `clusterBkg`, `clusterBorder` and
+`titleColor`. Other keys, among them `defaultRenderer`, `layout` and `look`,
+are reported: there is one renderer. Keys about the web page a diagram stands
+in, such as `htmlLabels` and `useMaxWidth`, mean nothing here and are read
+without a word.
+
+A placeholder, a link nobody can follow or a word nobody can read never
+disappears silently: `check` reports each with its line.
+
+## Sequence diagram
+
+| Syntax | Support |
+| --- | --- |
+| `participant`, `actor`, `as` | Yes, and `participant A@{ "type": "database" }` with `boundary`, `control`, `entity`, `database`, `collections`, `queue`. |
+| `create`, `destroy` | Yes. |
+| `box colour name … end` | Yes, with any CSS colour or `transparent`. |
+| `->` `-->` `->>` `-->>` `-x` `--x` `-)` `--)` `<<->>` `<<-->>` | Yes, and the half arrows such as `-\|\` and `--//`. |
+| `()` at either end of an arrow | Yes, a circle on the lifeline. |
+| `activate`, `deactivate`, `+`, `-` | Yes, nested as well. |
+| `Note left of`, `right of`, `over A,B` | Yes. |
+| `loop`, `alt`/`else`, `opt`, `par`/`and`, `par_over`, `critical`/`option`, `break`, `rect colour` | Yes, nested as well. |
+| `autonumber`, `autonumber 10 5`, `autonumber off` | Yes. |
+| `wrap:`, `nowrap:`, `%%{wrap}%%` | Yes; a wrapped text is at least `sequence.width` wide. |
+| `link`, `links` | The first link of a participant; the others are reported, because a picture has no menu. |
+| `properties`, `details` | Reported. |
+| `config.sequence` | `actorMargin height hideUnusedParticipants messageAlign mirrorActors noteAlign showSequenceNumbers width wrap` |
+
+Texts never lie on each other: a long message moves its lifelines apart.
+Participants stand on top only; `mirrorActors: true` repeats them at the
+bottom, which Mermaid does by default.
+
+## ZenUML
+
+| Syntax | Support |
+| --- | --- |
+| `A`, `A as Label`, `<<stereotype>> A`, `group Name { A B }` | Participants, in the order they are named or first used. |
+| `@Actor A`, `@Boundary`, `@Control`, `@Entity`, `@Database`, `@Queue` | Drawn with that symbol. Any other annotation, such as `@Lambda`, is reported and drawn as a box. |
+| `A.method(…)`, `A->B.method(…)`, `method(…)` | A call; with `{ … }`, everything inside is done by the callee. |
+| `A->B: text` | An asynchronous message. |
+| `new A(…)`, `a = new A(…)` | Creates the participant at that point. |
+| `x = A.m()`, `Type x = A.m()`, `return x`, `@return`, `@reply` | A dashed message back. |
+| `if`/`else if`/`else`, `while`, `for`, `forEach`, `loop`, `opt`, `par`, `try`/`catch`/`finally`, `critical` | Frames, nested as well. |
+| `// comment` | Drawn in italics over the message or frame after it. |
+| `@Starter(A)` | The caller of what no participant calls; without it such a call comes in from the left edge. |
+
+## Pie
+
+| Syntax | Support |
+| --- | --- |
+| `showData`, `title` | On the first line or on lines of their own. `showData` writes the numbers as they are given. |
+| `"Label" : value` | Slices clockwise from the top, in the order of the source. |
+| Negative value, no value at all | An error. |
+| `config.pie` | `donutHole` (0 to 0.9), `legendPosition` (`top bottom left right`) |
+
+## Radar
+
+| Syntax | Support |
+| --- | --- |
+| `axis a, b["Label"]` | Several on a line and several lines. |
+| `curve a["Label"]{1, 2, 3}`, `curve a{x: 1, y: 2}` | Yes. A curve with too few values, or a value for an axis that does not exist, is an error. |
+| `min`, `max`, `ticks`, `graticule circle\|polygon`, `showLegend` | Yes. |
+
+## Quadrant chart
+
+| Syntax | Support |
+| --- | --- |
+| `x-axis a --> b`, `y-axis a --> b`, `quadrant-1` to `quadrant-4` | Yes, quoted or not. Without points the texts stand in the middle of their quadrants. |
+| `Name: [x, y]` | A coordinate outside 0 to 1 is an error. |
+| `radius`, `color`, `stroke-color`, `stroke-width`, `classDef`, `:::class` | Yes. An unknown property or class is reported. |
+
+## XY chart
+
+| Syntax | Support |
+| --- | --- |
+| `x-axis`, `y-axis` with a title, a range `a --> b`, or both; `x-axis [a, b]` | Yes. |
+| `bar`, `line`, with a name and with labels `[540 "text", 65]` | Yes. On bars the labels are reported, as Mermaid has none either. |
+| A range that does not begin at zero | Bars stand on the lower end of the range. |
+| `horizontal` | Yes. |
+| A series with another number of values than there are categories | An error. |
+
+A legend is drawn only with `showLegend: true`. More about axes, scatter
+series, error bars and the legend is in [Syntax extensions](syntax-extensions.md).
+
+## Sankey
+
+| Syntax | Support |
+| --- | --- |
+| `source,target,value` | With `"quoted, fields"`, `""` for a quote, and empty lines. |
+| A flow of 0 | Reported and not drawn; a negative one is an error. |
+| `config.sankey` | `height linkColor nodeAlignment nodeColors prefix showValues suffix width` |
+
+`linkColor` is `source`, `target`, `gradient` or a colour. Without it the
+ribbons are grey, not a gradient as in Mermaid, so that they stay readable
+where they cross.
+
+## Treemap
+
+| Syntax | Support |
+| --- | --- |
+| `"Branch"`, `"Leaf": value`, `"Leaf", value` | Nested by indentation. |
+| `:::class`, `classDef` | `fill` and `color`; other properties are reported. |
+| A leaf without a value, or with 0 | Reported and not drawn; a negative or unreadable value is an error. |
+| `config.treemap` | `showValues`, `valueFormat` (`$ , .2f % $0,0` and combinations of them) |
+
+## Packet
+
+| Syntax | Support |
+| --- | --- |
+| `0-15: "Name"`, `16: "Name"`, `+8: "Name"` | A field that crosses the end of a row goes on in the next one. |
+| Reversed or overlapping bits | Reported and not drawn. |
+| `config.packet` | `bitOrder` (`ascending descending`), `bitWidth bitsPerRow rowHeight showBits` |
+
+Fields grow until each name fits: the bits become wider first, then the rows
+higher. A name too long for a field of a few bits stands upright.
+
+## Gantt
+
+| Syntax | Support |
+| --- | --- |
+| `dateFormat` | All documented tokens: `YYYY YY Q M MM MMM MMMM D DD Do DDD DDDD X x H HH h hh a A m mm s ss S SS SSS Z ZZ`, and `[text]` for literal text. English month names. |
+| Start | A date, `after id1 id2 …`, or nothing: the task follows the one before it. |
+| End | A date, a duration, or `until id1 id2 …`. |
+| Durations | `ms s m h d w M y`, with decimals. |
+| Tags | `active`, `done`, `crit`, `milestone`, `vert`, in any combination. |
+| Order | `after` and `until` may name tasks that come later. |
+| `excludes`, `includes` | Dates, days of the week, `weekends`; several, separated by commas or spaces. |
+| `weekend` | `friday` or `saturday`. |
+| `inclusiveEndDates` | Yes. |
+| `section`, `title`, `accTitle`, `accDescr`, comments | Yes. A section without tasks is not drawn and gives a warning. |
+| `axisFormat` | All directives of d3-time-format, English names. |
+| `tickInterval` | `millisecond second minute hour day week month`, with a count. |
+| `weekday`, `topAxis` | Yes. |
+| `displayMode: compact` | Yes, in the front matter or in `config.gantt`. |
+| `click id href "…"` | A link over the task and its name. |
+| `click id call f()` | Reported; an exported picture runs no script. |
+| `todayMarker` | `off` is accepted. Any other value is reported and today is not marked, because the same source always gives the same picture. |
+| `config.gantt` | `axisFormat barGap barHeight displayMode fontSize leftPadding numberSectionStyles rightPadding sectionFontSize tickInterval topAxis topPadding useWidth weekday` |
+| `config.themeVariables` | `activeTaskBkgColor activeTaskBorderColor altSectionBkgColor critBkgColor critBorderColor doneTaskBkgColor doneTaskBorderColor excludeBkgColor gridColor sectionBkgColor sectionBkgColor2 taskBkgColor taskBorderColor taskTextOutsideColor vertLineColor` |
+
+### Time
+
+Dates are calendar dates from year 1 to year 9999 (Gregorian throughout),
+without a time zone: every day has 24 hours, whatever clocks do where the
+picture is made. An offset read by `Z` or `ZZ` is applied.
+
+A `dateFormat` without a year takes the year 2000, one without a day the first
+of the month, and one with only a time of day 1 January 2000. What the source
+did not say is not shown: such a chart has `day 2` on its axis, not a date.
+
+A month or a year is a calendar month or year. One month after 31 January is
+the last day of February.
+
+### Excluded days
+
+As in Mermaid, excluded days lengthen a task that is given a duration of a day
+or more. The day it starts on is not checked. A duration below one day, an end
+date and `until` are taken as written; Mermaid lengthens tasks with an end date
+in other formats than `YYYY-MM-DD`, ckplots does not.
+
+A bar ends with its last working day. What follows the task begins on the next
+one: with weekends excluded, a task that ends on Friday evening is drawn up to
+Saturday, 0:00, and its successor starts on Monday.
+
+### What is refused
+
+- a date that does not exist, such as 31 February;
+- a start or an end that is neither a date nor anything else in the table;
+- a first task without a start, an end before the start, a negative duration;
+- an `after` or `until` with an unknown id, and tasks that wait for each other;
+- a task that never ends because no day is left to work on;
+- a time outside the years 1 to 9999, and more than 10,000 tasks.
+
+### What is read with a warning
+
+- a date that does not follow the `dateFormat` but is an ISO 8601 date;
+- a number without a unit, or with one that does not exist: no length, as in
+  Mermaid;
+- an id used twice: `after` and `until` mean the last one;
+- an `id, 3d`, which has no start: the task follows the one before it;
+- a tag behind the id;
+- text behind a `;` or behind `gantt`: every statement needs its own line.
+
+## Timeline
+
+| Syntax | Support |
+| --- | --- |
+| `period : event : event`, `: event` on the next line | Yes. A colon separates when white space follows it, so `10:30` stays whole. |
+| `section` | Yes. One without periods is reported and not drawn. |
+| `timeline LR`, `timeline TD` | Yes. |
+| `config.timeline` | `disableMulticolor` |
+
+## User journey
+
+| Syntax | Support |
+| --- | --- |
+| `Task: score: person, person` | A score outside 1 to 5 is reported and drawn as the nearest. A line without a score is reported. |
+| `section` | Yes. One without tasks is reported and not drawn. |
+
+## Kanban
+
+| Syntax | Support |
+| --- | --- |
+| `id[Column]`, `[Column]`, `Column`, and tasks indented under it | Yes. |
+| `@{ ticket: …, assigned: …, priority: … }` | Drawn on the card. `priority` is `Very High`, `High`, `Low` or `Very Low`, or `Medium`; another word is reported. Other keys are reported. |
+| `config.kanban` | `sectionWidth ticketBaseUrl` (with `#TICKET#` where the ticket goes) |
+
+## Mindmap
+
+| Syntax | Support |
+| --- | --- |
+| `text`, `id[text]`, `id(text)`, `id((text))`, `id)text(`, `id))text((`, `id{{text}}` | Every shape. |
+| `::icon(…)`, `:::class` | Reported: both come from the page around the diagram. |
+| `config.mindmap` | `colorBy` (`branch depth`), `maxNodeWidth` |
+
+The tree grows from left to right, where Mermaid spreads it around its root.
+
+## gitGraph
+
+| Syntax | Support |
+| --- | --- |
+| `gitGraph`, `gitGraph LR:`, `TB:`, `BT:` | Yes. |
+| `commit id: "…" tag: "…" type: NORMAL\|REVERSE\|HIGHLIGHT` | In any order, with several tags. A message (`msg:`) is reported: Mermaid does not draw it either. |
+| `branch name order: n`, `checkout`, `switch`, quoted names | Yes. |
+| `merge name id: … tag: … type: …` | Yes. |
+| `cherry-pick id: "…" parent: "…" tag: "…"` | Yes; a picked merge needs its parent. |
+| A command git would refuse | Reported and without effect: an unknown branch, a branch merged into itself, a commit picked from its own branch. |
+| `config.gitGraph` | `mainBranchName mainBranchOrder parallelCommits rotateCommitLabel showBranches showCommitLabel` |
+
+A commit without an `id` has no label; Mermaid makes one up at random.
+
+## Requirement diagram
+
+| Syntax | Support |
+| --- | --- |
+| `requirement`, `functionalRequirement`, `interfaceRequirement`, `performanceRequirement`, `physicalRequirement`, `designConstraint`, `element` | Yes, with quoted names. |
+| `id`, `text`, `risk`, `verifymethod`; `type`, `docref` | Drawn. A value SysML does not have is reported, and so is an unknown field. |
+| `a - satisfies -> b`, `b <- satisfies - a` | `contains copies derives satisfies verifies refines traces`. |
+| `direction TB\|BT\|LR\|RL` | Yes. |
+| `style`, `classDef`, `class`, `:::class` | Yes. |
+| A relation to something that is not defined | Reported and drawn as an empty box. |

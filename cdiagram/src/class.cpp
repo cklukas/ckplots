@@ -107,7 +107,7 @@ Marker right_marker(const std::string& m) {
     return Marker::None;
 }
 
-CModel parse_class(std::string_view source, const RenderOptions& options) {
+CModel parse_class(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {
         "class", "classDef", "style", "cssClass", "callback",
@@ -264,7 +264,7 @@ Point unit(Point a, Point b) {
 
 } // namespace
 
-cplot::Scene build_class(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_class(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     CModel model = parse_class(source, options);
@@ -287,7 +287,11 @@ cplot::Scene build_class(std::string_view source, const RenderOptions& options) 
         sizes[i] = node.size;
     }
     std::vector<DagEdge> edges;
-    for (const CRel& r : model.rels) edges.push_back({r.from, r.to});
+    for (const CRel& r : model.rels) {
+        DagEdge edge{r.from, r.to};
+        if (!r.label.empty()) edge.label = {text_width(r.label, font), font.size * 1.35};
+        edges.push_back(edge);
+    }
 
     DagParams params;
     params.dir = FlowDir::Down;
@@ -299,8 +303,8 @@ cplot::Scene build_class(std::string_view source, const RenderOptions& options) 
     canvas.width = layout.width + 2.0 * margin;
     canvas.height = layout.height + 2.0 * margin;
     const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    const auto shift_rect = [&](RectF r) { return RectF{r.x + margin, r.y + margin, r.w, r.h}; };
     const Color line_color = sty.entity_stroke;
-    LabelLayout labels;
 
     // Relationships (behind classes).
     for (std::size_t k = 0; k < model.rels.size(); ++k) {
@@ -308,6 +312,7 @@ cplot::Scene build_class(std::string_view source, const RenderOptions& options) 
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
+        const RectF label_rect = shift_rect(layout.label_rects[k]);
         const DagNodeSize sf = sizes[static_cast<std::size_t>(r.from)];
         const DagNodeSize st = sizes[static_cast<std::size_t>(r.to)];
         route = clip_route(route, shift(layout.centers[static_cast<std::size_t>(r.from)]),
@@ -334,13 +339,13 @@ cplot::Scene build_class(std::string_view source, const RenderOptions& options) 
         ls.stroke = line_color;
         ls.stroke_width = 1.3;
         if (r.dashed) ls.dash = cplot::DashPattern{{5.0, 3.0}};
-        canvas.polyline(route, ls);
+        canvas.polyline_around(route, {label_rect}, ls);
         draw_marker(canvas, r.from_marker, route.front(), unit(route.front(), route[1]),
                     line_color, sty.label_mask);
         draw_marker(canvas, r.to_marker, route.back(),
                     unit(route.back(), route[route.size() - 2]), line_color,
                     sty.label_mask);
-        labels.add(route, r.label, font);
+        canvas.text_in(label_rect, r.label, font, sty.muted);
     }
 
     // Classes.
@@ -383,7 +388,6 @@ cplot::Scene build_class(std::string_view source, const RenderOptions& options) 
             y += line_h;
         }
     }
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     return canvas.bake();
 }

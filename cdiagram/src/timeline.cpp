@@ -2,21 +2,27 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Timeline (`timeline`): time periods along a horizontal axis, each with
-// its events stacked above. Pure geometry — deterministic.
+// Timeline (`timeline`): periods in a row along a line, each with its events
+// under it in the order they are written, the first on top. `timeline TD`
+// turns it: the line runs down and the events stand beside their period.
+// Pure geometry, deterministic.
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
-#include "frontmatter.hpp"
 #include "canvas.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "frontmatter.hpp"
+#include "label.hpp"
 #include "links.hpp"
 #include "source.hpp"
 #include "style.hpp"
@@ -25,221 +31,329 @@ namespace cdiagram::detail {
 
 namespace {
 
+constexpr const char* kType = "timeline";
+constexpr double kWrapWidth = 150.0; ///< of a period's name and of its events
+constexpr double kMargin = 24.0;
+constexpr double kCardPad = 8.0;
+constexpr double kCardGap = 8.0;
+constexpr double kDotRadius = 5.0;
+
+struct Text {
+    std::string source;
+    std::size_t line = 0;
+};
+
 struct Period {
-    std::string label;
-    std::vector<std::string> events;
+    Text name;
+    std::vector<Text> events;
     int section = -1;  ///< index into the section list (-1 = ungrouped)
 };
 
-std::vector<std::string> split_colon(const std::string& s) {
+struct Timeline {
+    std::vector<Period> periods;
+    std::vector<Text> sections;
+    LinkTable links;  ///< event text -> hyperlink (click …)
+    bool downward = false;
+};
+
+/// The parts of a line between its colons. A colon separates when white space
+/// or the end of the line follows it, so that `10:30` and an address stay whole.
+std::vector<std::string> split_events(const std::string& line) {
     std::vector<std::string> out;
-    std::string cur;
-    for (const char c : s) {
-        if (c == ':') {
-            out.push_back(cworks::trim(cur));
-            cur.clear();
-        } else {
-            cur.push_back(c);
-        }
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= line.size(); ++i) {
+        const bool separates =
+            i == line.size() ||
+            (line[i] == ':' && (i + 1 == line.size() || line[i + 1] == ' ' || line[i + 1] == '\t'));
+        if (!separates) continue;
+        out.push_back(cworks::trim(line.substr(start, i - start)));
+        start = i + 1;
     }
-    out.push_back(cworks::trim(cur));
     return out;
 }
 
+Timeline parse_timeline(const Document& source, const RenderOptions& options) {
+    static const std::vector<std::string> kKnown = {"title", "section", "click"};
+    Timeline out;
+    const SourceLine& header = significant_lines(source).front();
+    const std::string direction = cworks::trim(header.text.substr(std::string_view(kType).size()));
+    if (direction == "TD" || direction == "TB")
+        out.downward = true;
+    else if (!direction.empty() && direction != "LR")
+        diagnose_unsupported(options, kType, header.number, direction, "expects LR or TD");
+
+    for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
+        if (read_click_statement(line, options, kType, out.links)) return true;
+        if (starts_word(line.text, "section")) {
+            out.sections.push_back({cworks::trim(line.text.substr(7)), line.number});
+            return true;
+        }
+        // Styling statements belong to other types; a period would be made of
+        // their properties.
+        if (starts_word(line.text, "classDef") || starts_word(line.text, "style")) return false;
+        const std::vector<std::string> parts = split_events(line.text);
+        // `: event` goes on with the period above it.
+        if (parts.front().empty() && out.periods.empty()) return false;
+        if (!parts.front().empty()) {
+            Period period;
+            period.name = {parts.front(), line.number};
+            period.section = static_cast<int>(out.sections.size()) - 1;
+            out.periods.push_back(std::move(period));
+        }
+        for (std::size_t i = 1; i < parts.size(); ++i)
+            if (!parts[i].empty()) out.periods.back().events.push_back({parts[i], line.number});
+        return true;
+    });
+    if (out.periods.empty()) throw Error(cworks::validation_failed("timeline: no periods"));
+    return out;
+}
+
+/// The timeline measured: what both directions draw.
+class Layout {
+public:
+    Layout(const Timeline& timeline, bool multicolor, const RenderOptions& options)
+        : timeline_(timeline), multicolor_(multicolor), options_(options),
+          style_(style_for(options)), font_(options.theme.base_font()) {
+        const Font bold = font_.with_weight(cplot::FontWeight::Bold);
+        for (const Period& period : timeline_.periods) {
+            names_.push_back(label(period.name, bold, kWrapWidth));
+            events_.emplace_back();
+            for (const Text& event : period.events)
+                events_.back().push_back(label(event, font_, kWrapWidth));
+        }
+        canvas_.background = style_.page;
+    }
+
+    cplot::Scene build() {
+        if (timeline_.downward)
+            downward();
+        else
+            rightward();
+        return canvas_.bake();
+    }
+
+private:
+    Label label(const Text& text, const Font& font, double width) const {
+        return make_label(text.source, {&options_, kType, text.line},
+                          {font, width, LongWords::Keep, 0.0}, kFreeText);
+    }
+
+    /// Periods of a section wear its colour; without sections each has one of
+    /// its own.
+    Color color_of(std::size_t period) const {
+        if (!multicolor_) return style_.series(0);
+        const int section = timeline_.periods[period].section;
+        return style_.series(section >= 0 ? static_cast<std::size_t>(section) : period);
+    }
+
+    static double card_height(const Label& event) { return event.height() + 2.0 * kCardPad; }
+
+    void draw_card(const RectF& box, std::size_t period, std::size_t event) {
+        const Color color = color_of(period);
+        ShapeStyle card;
+        card.fill = color.with_alpha(0.16);
+        card.stroke = color;
+        card.stroke_width = 1.0;
+        canvas_.rounded_rect(box, 6.0, card);
+        const Label& text = events_[period][event];
+        text.draw(canvas_, {box.x + box.w / 2.0, box.y + box.h / 2.0}, style_.text);
+        // Events are counted across all periods, in the order of the source.
+        if (options_.regions != nullptr)
+            options_.regions->push_back({"#" + std::to_string(ordinal_), 0 /* HitRole::Node */, box});
+        ++ordinal_;
+        const Text& source = timeline_.periods[period].events[event];
+        if (const LinkDirective* link = find_link(timeline_.links, {source.source, text.text()}))
+            canvas_.add_link(box, link->href, link->title, link->target);
+    }
+
+    void draw_dot(Point center, std::size_t period) {
+        ShapeStyle dot;
+        dot.fill = color_of(period);
+        canvas_.circle(center, kDotRadius, dot);
+    }
+
+    void draw_axis(Point from, Point to) {
+        ShapeStyle axis;
+        axis.stroke = style_.edge;
+        axis.stroke_width = 2.0;
+        canvas_.line(from, to, axis);
+    }
+
+    void draw_section(const RectF& box, std::size_t section, const Label& name) {
+        const Color color = style_.series(multicolor_ ? section : 0);
+        ShapeStyle band;
+        band.fill = color.with_alpha(0.16);
+        band.stroke = color;
+        band.stroke_width = 1.0;
+        canvas_.rounded_rect(box, 4.0, band);
+        name.draw(canvas_, {box.x + box.w / 2.0, box.y + box.h / 2.0}, style_.text);
+    }
+
+    /// The periods of each section that has any, first and last: they always
+    /// follow each other.
+    struct Span {
+        std::size_t section, first, last;
+    };
+    std::vector<Span> spans() const {
+        std::vector<Span> out;
+        for (std::size_t i = 0; i < timeline_.periods.size(); ++i) {
+            const int section = timeline_.periods[i].section;
+            if (section < 0) continue;
+            if (!out.empty() && out.back().section == static_cast<std::size_t>(section))
+                out.back().last = i;
+            else
+                out.push_back({static_cast<std::size_t>(section), i, i});
+        }
+        for (std::size_t s = 0; s < timeline_.sections.size(); ++s)
+            if (std::none_of(out.begin(), out.end(), [&](const Span& x) { return x.section == s; }))
+                diagnose(options_, cworks::Diagnostic::Severity::Warning,
+                         at_line(kType, timeline_.sections[s].line,
+                                 "the section '" + excerpt(timeline_.sections[s].source) +
+                                     "' has no periods and is not drawn"));
+        return out;
+    }
+
+    void rightward() {
+        constexpr double kColumnGap = 24.0;
+        const std::size_t count = names_.size();
+        std::vector<double> width(count);
+        double names_h = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            width[i] = names_[i].width();
+            for (const Label& event : events_[i])
+                width[i] = std::max(width[i], event.width() + 2.0 * kCardPad);
+            names_h = std::max(names_h, names_[i].height());
+        }
+        // A section is at least as wide as the longest word of its name.
+        const std::vector<Span> sections = spans();
+        std::vector<Label> titles;
+        double band_h = 0.0;
+        for (const Span& span : sections) {
+            double inside = kColumnGap * static_cast<double>(span.last - span.first);
+            for (std::size_t i = span.first; i <= span.last; ++i) inside += width[i];
+            titles.push_back(label(timeline_.sections[span.section], font_,
+                                   std::max(inside - 12.0, kWrapWidth)));
+            const double missing = titles.back().width() + 12.0 - inside;
+            const double each = missing / static_cast<double>(span.last - span.first + 1);
+            for (std::size_t i = span.first; missing > 0.0 && i <= span.last; ++i) width[i] += each;
+            band_h = std::max(band_h, titles.back().height() + 6.0);
+        }
+
+        std::vector<double> left(count);
+        double x = kMargin;
+        for (std::size_t i = 0; i < count; ++i) {
+            left[i] = x;
+            x += width[i] + kColumnGap;
+        }
+        canvas_.width = x - kColumnGap + kMargin;
+        double y = kMargin;
+        for (std::size_t s = 0; s < sections.size(); ++s) {
+            const double from = left[sections[s].first];
+            const double to = left[sections[s].last] + width[sections[s].last];
+            draw_section({from, y, to - from, band_h}, sections[s].section, titles[s]);
+        }
+        if (!sections.empty()) y += band_h + 10.0;
+        const double axis_y = y + names_h + 12.0;
+        draw_axis({kMargin, axis_y}, {canvas_.width - kMargin, axis_y});
+        double bottom = axis_y + kDotRadius;
+        for (std::size_t i = 0; i < count; ++i) {
+            const double middle = left[i] + width[i] / 2.0;
+            names_[i].draw(canvas_, {middle, y + names_h}, style_.text, HAlign::Center,
+                           VAlign::Bottom);
+            draw_dot({middle, axis_y}, i);
+            double top = axis_y + 16.0;
+            for (std::size_t e = 0; e < events_[i].size(); ++e) {
+                const double h = card_height(events_[i][e]);
+                draw_card({left[i], top, width[i], h}, i, e);
+                top += h + kCardGap;
+                bottom = std::max(bottom, top - kCardGap);
+            }
+        }
+        canvas_.height = bottom + kMargin;
+    }
+
+    void downward() {
+        constexpr double kRowGap = 18.0;
+        const std::size_t count = names_.size();
+        double names_w = 0.0, events_w = 0.0;
+        for (std::size_t i = 0; i < count; ++i) {
+            names_w = std::max(names_w, names_[i].width());
+            for (const Label& event : events_[i])
+                events_w = std::max(events_w, event.width() + 2.0 * kCardPad);
+        }
+        const std::vector<Span> sections = spans();
+        std::vector<Label> titles;
+        for (const Span& span : sections) {
+            titles.push_back(label(timeline_.sections[span.section], font_, 2.0 * kWrapWidth));
+            events_w = std::max(events_w, titles.back().width() + 12.0 - names_w - 40.0);
+        }
+        const double axis_x = kMargin + names_w + 20.0;
+        canvas_.width = axis_x + 20.0 + events_w + kMargin;
+
+        double y = kMargin;
+        struct Stretch {
+            double top, bottom;
+        };
+        std::vector<Stretch> line; // the axis, interrupted by the sections
+        std::vector<Point> dots(count);
+        std::vector<double> tops(count);
+        std::size_t next = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (next < sections.size() && sections[next].first == i) {
+                const double h = titles[next].height() + 6.0;
+                draw_section({kMargin, y, canvas_.width - 2.0 * kMargin, h}, sections[next].section,
+                             titles[next]);
+                y += h + 10.0;
+                ++next;
+                line.push_back({y, y});
+            } else if (line.empty()) {
+                line.push_back({y, y});
+            }
+            double events_h = 0.0;
+            for (const Label& event : events_[i]) events_h += card_height(event) + kCardGap;
+            const double h = std::max(names_[i].height(), events_h - kCardGap);
+            const double first = events_[i].empty() ? names_[i].height() : card_height(events_[i][0]);
+            // The name stands beside its first event.
+            const double middle = y + std::max(first, names_[i].height()) / 2.0;
+            dots[i] = {axis_x, middle};
+            tops[i] = events_[i].empty() ? y : middle - first / 2.0;
+            y = std::max(y + h, tops[i] + events_h - kCardGap);
+            line.back().bottom = y;
+            y += kRowGap;
+        }
+        for (const Stretch& stretch : line) draw_axis({axis_x, stretch.top}, {axis_x, stretch.bottom});
+        for (std::size_t i = 0; i < count; ++i) {
+            names_[i].draw(canvas_, {axis_x - 20.0, dots[i].y}, style_.text, HAlign::Right,
+                           VAlign::Middle);
+            draw_dot(dots[i], i);
+            double top = tops[i];
+            for (std::size_t e = 0; e < events_[i].size(); ++e) {
+                const double h = card_height(events_[i][e]);
+                draw_card({axis_x + 20.0, top, events_w, h}, i, e);
+                top += h + kCardGap;
+            }
+        }
+        canvas_.height = y - kRowGap + kMargin;
+    }
+
+    const Timeline& timeline_;
+    const bool multicolor_;
+    const RenderOptions& options_;
+    const DiagramStyle style_;
+    const Font font_;
+    std::vector<Label> names_;                ///< of the periods
+    std::vector<std::vector<Label>> events_;  ///< by period
+    std::size_t ordinal_ = 0;
+    Canvas canvas_;
+};
+
 } // namespace
 
-cplot::Scene build_timeline(std::string_view source, const RenderOptions& options) {
-    const cplot::Theme& theme = options.theme;
-    const DiagramStyle sty = style_for(options);
-    const FrontMatter matter(source, options, "timeline");
+cplot::Scene build_timeline(const Document& source, const RenderOptions& options) {
+    const FrontMatter matter(source, options, kType);
     const bool multicolor = !matter.boolean("disableMulticolor").value_or(false);
-    const std::vector<SourceLine> lines = significant_lines(source);
-    // Keywords that are legal timeline statements (for did-you-mean hints).
-    static const std::vector<std::string> kKnown = {"timeline", "title", "section", "click"};
-    // Directives that are valid Mermaid in OTHER diagram types but never
-    // begin a timeline period. Without this guard the period catch-all below
-    // fabricated a bogus period from e.g. `classDef important fill:#f00`
-    // (label "classDef important fill", event "#f00").
-    static const std::vector<std::string> kForeign = {
-        "classDef",   "class",    "style",      "cssClass",        "callback",
-        "link",       "note",     "state",      "participant",
-        "actor",      "subgraph", "direction",  "graph",           "flowchart",
-        "gantt",      "pie",      "journey",    "kanban",          "mindmap",
-        "sequenceDiagram", "erDiagram", "gitGraph", "quadrantChart", "requirement"};
-    std::string title;
-    std::vector<Period> periods;
-    std::vector<std::string> sections;
-    LinkTable links;  ///< event text -> hyperlink (click …)
-    int section = -1;
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& line = lines[li].text;
-        const std::size_t number = lines[li].number;
-        if (line.rfind("title ", 0) == 0) {
-            title = cworks::trim(line.substr(6));
-            continue;
-        }
-        // Interaction: `click <event> "url" ["tip"] [_target]` attaches a
-        // hyperlink to the matching event card. JS callback forms carry no URL
-        // and cannot be exported, so they are reported, not linked.
-        if (is_click_statement(line)) {
-            std::string ref;
-            LinkDirective link;
-            if (parse_click_statement(line, ref, link) && !link.callback) {
-                if (!links.emplace(ref, std::move(link)).second)
-                    diagnose(options, cworks::Diagnostic::Severity::Warning,
-                             at_line("timeline", number,
-                                     "event '" + ref + "' already has a link (kept the first)"));
-            } else {
-                diagnose_unsupported(options, "timeline", number, "click",
-                                     "callbacks are not rendered in a static export");
-            }
-            continue;
-        }
-        const std::string keyword = line.substr(0, line.find_first_of(" \t:"));
-        if (keyword == "section") {
-            sections.push_back(cworks::trim(line.substr(7)));
-            section = static_cast<int>(sections.size()) - 1;
-            continue;
-        }
-        if (std::find(kForeign.begin(), kForeign.end(), keyword) != kForeign.end()) {
-            // A directive borrowed from another diagram type: report it
-            // rather than fabricating a spurious period from it.
-            diagnose_unrecognized(options, "timeline", number, keyword, kKnown);
-            continue;
-        }
-        const std::vector<std::string> parts = split_colon(line);
-        if (parts.empty() || parts[0].empty()) {
-            // No usable period label (e.g. a line starting with ':') — the
-            // charter forbids silently dropping input, so flag it.
-            diagnose_unrecognized(options, "timeline", number, keyword, kKnown);
-            continue;
-        }
-        Period p;
-        p.section = section;
-        p.label = parts[0];
-        for (std::size_t i = 1; i < parts.size(); ++i)
-            if (!parts[i].empty()) p.events.push_back(parts[i]);
-        periods.push_back(std::move(p));
-    }
-    if (periods.empty()) throw Error(cworks::validation_failed("timeline: no periods"));
-
-    const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
-    const Font period_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
-    const double line_h = font.size * 1.35;
-    const double card_pad = 8.0, card_gap = 8.0, col_gap = 24.0;
-    const double margin = 24.0;
-    const double title_h = title.empty() ? 0.0 : title_font.size * 1.9;
-
-    // Column widths and the tallest event stack.
-    std::vector<double> col_w(periods.size());
-    std::size_t max_events = 0;
-    for (std::size_t i = 0; i < periods.size(); ++i) {
-        double w = text_width(periods[i].label, period_font);
-        for (const std::string& e : periods[i].events)
-            w = std::max(w, text_width(e, font) + 2.0 * card_pad);
-        col_w[i] = w;
-        max_events = std::max(max_events, periods[i].events.size());
-    }
-    const double card_h = line_h + 2.0 * card_pad;
-    const double events_h = static_cast<double>(max_events) * (card_h + card_gap);
-    const double baseline_y = margin + title_h + events_h + 20.0;
-    const double period_label_y = baseline_y + 14.0;
-
-    double total_w = margin;
-    std::vector<double> col_x(periods.size());
-    for (std::size_t i = 0; i < periods.size(); ++i) {
-        col_x[i] = total_w + col_w[i] / 2.0;
-        total_w += col_w[i] + col_gap;
-    }
-    total_w += margin - col_gap;
-
-    // Sections add a labelled band row under the period labels; periods in
-    // a section share its colour.
-    const double section_row_h = sections.empty() ? 0.0 : line_h + 12.0;
-    Canvas canvas;
-    canvas.background = sty.page;
-    canvas.width = total_w;
-    canvas.height = period_label_y + line_h + section_row_h + margin;
-    canvas.title = title;
-
-    if (!title.empty())
-        canvas.text({canvas.width / 2.0, margin}, title, title_font, sty.text,
-                    HAlign::Center, VAlign::Top);
-
-    // Axis.
-    ShapeStyle axis;
-    axis.stroke = sty.edge;
-    axis.stroke_width = 2.0;
-    canvas.line({margin, baseline_y}, {canvas.width - margin, baseline_y}, axis);
-
-    // Section bands, spanning each section's period columns.
-    for (std::size_t si = 0; si < sections.size(); ++si) {
-        double x0 = 0.0, x1 = 0.0;
-        bool any = false;
-        for (std::size_t i = 0; i < periods.size(); ++i) {
-            if (periods[i].section != static_cast<int>(si)) continue;
-            const double left = col_x[i] - col_w[i] / 2.0;
-            const double right = col_x[i] + col_w[i] / 2.0;
-            if (!any) {
-                x0 = left;
-                x1 = right;
-                any = true;
-            } else {
-                x0 = std::min(x0, left);
-                x1 = std::max(x1, right);
-            }
-        }
-        if (!any) continue;  // a section with no periods frames nothing
-        const Color col = sty.series(multicolor ? si : 0);
-        const double band_y = period_label_y + line_h + 6.0;
-        ShapeStyle band;
-        band.fill = col.with_alpha(0.16);
-        band.stroke = col;
-        band.stroke_width = 1.0;
-        canvas.rounded_rect(RectF{x0, band_y, x1 - x0, line_h + 4.0}, 4.0, band);
-        canvas.text({(x0 + x1) / 2.0, band_y + (line_h + 4.0) / 2.0}, sections[si], font,
-                    sty.text, HAlign::Center, VAlign::Middle);
-    }
-
-    std::size_t event_ordinal = 0;
-    for (std::size_t i = 0; i < periods.size(); ++i) {
-        // Periods in a section wear the section's colour.
-        const Color col = sty.series(
-            multicolor ? (periods[i].section >= 0 ? static_cast<std::size_t>(periods[i].section)
-                                                  : i)
-                       : 0);
-        const double cx = col_x[i];
-        // Marker + period label.
-        ShapeStyle dot;
-        dot.fill = col;
-        canvas.circle({cx, baseline_y}, 5.0, dot);
-        canvas.text({cx, period_label_y}, periods[i].label, period_font, sty.text,
-                    HAlign::Center, VAlign::Top);
-        // Event cards stacked upward from just above the axis. They are
-        // counted across every period, because document order runs period by
-        // period and that is the order the model holds them in.
-        double y = baseline_y - 18.0 - card_h;
-        for (const std::string& e : periods[i].events) {
-            ShapeStyle card;
-            card.fill = col.with_alpha(0.16);
-            card.stroke = col;
-            card.stroke_width = 1.0;
-            const RectF box{cx - col_w[i] / 2.0, y, col_w[i], card_h};
-            canvas.rounded_rect(box, 6.0, card);
-            if (options.regions != nullptr) {
-                options.regions->push_back(
-                    {"#" + std::to_string(event_ordinal++), 0 /* HitRole::Node */, box});
-            }
-            canvas.text({cx, y + card_h / 2.0}, e, font, sty.text, HAlign::Center,
-                        VAlign::Middle);
-            if (const auto it = links.find(e); it != links.end())
-                canvas.add_link(box, it->second.href, it->second.title, it->second.target);
-            y -= card_h + card_gap;
-        }
-    }
-
-    return canvas.bake();
+    const Timeline timeline = parse_timeline(source, options);
+    return Layout(timeline, multicolor, options).build();
 }
 
 } // namespace cdiagram::detail

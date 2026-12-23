@@ -6,7 +6,12 @@
 // radar model validation, shared radial layout, legends, and scene geometry.
 
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cworks/app_error.hpp>
@@ -17,138 +22,235 @@
 #include "chart_adapter.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "source.hpp"
 
 namespace cdiagram::detail {
 
 namespace {
 
-std::string unquote_str(const std::string& s) {
-    const std::string t = cworks::trim(s);
-    if (t.size() >= 2 && t.front() == '"' && t.back() == '"') return t.substr(1, t.size() - 2);
-    return t;
+constexpr std::string_view kType = "radar";
+constexpr double kMostRings = 50.0;
+
+[[noreturn]] void fail(const SourceLine& line, const std::string& what) {
+    throw Error(cworks::validation_failed(at_line(kType, line.number, what)));
 }
 
-/// The label of an axis entry `id["Label"]`, `id(Label)` or bare token.
-std::string entry_label(const std::string& raw) {
-    const std::string s = cworks::trim(raw);
-    const std::size_t lb = s.find_first_of("[(\"");
-    if (lb != std::string::npos) {
-        const char open = s[lb];
-        const char close = open == '[' ? ']' : open == '(' ? ')' : '"';
-        const std::size_t rb = s.rfind(close);
-        if (rb != std::string::npos && rb > lb)
-            return unquote_str(s.substr(lb + 1, rb - lb - 1));
-    }
-    return unquote_str(s);
-}
-
-std::vector<std::string> split_top(const std::string& s, char sep) {
+/// `text` cut at every `separator` outside quotes, brackets and braces, each
+/// part trimmed. An empty part between two separators stays, so that a caller
+/// can refuse it.
+std::vector<std::string> split_top(const std::string& text, char separator) {
     std::vector<std::string> out;
-    std::string cur;
     int depth = 0;
-    bool quote = false;
-    for (const char c : s) {
-        if (c == '"') quote = !quote;
-        if (!quote && (c == '[' || c == '(' || c == '{')) ++depth;
-        if (!quote && (c == ']' || c == ')' || c == '}')) --depth;
-        if (c == sep && depth == 0 && !quote) {
-            out.push_back(cworks::trim(cur));
-            cur.clear();
-        } else {
-            cur.push_back(c);
+    bool quoted = false;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= text.size(); ++i) {
+        if (i == text.size() || (text[i] == separator && depth == 0 && !quoted)) {
+            out.push_back(cworks::trim(text.substr(start, i - start)));
+            start = i + 1;
+            continue;
         }
+        const char c = text[i];
+        if (c == '"') quoted = !quoted;
+        if (quoted) continue;
+        if (c == '[' || c == '{') ++depth;
+        if (c == ']' || c == '}') --depth;
     }
-    if (!cworks::trim(cur).empty()) out.push_back(cworks::trim(cur));
     return out;
 }
 
-struct Curve {
+struct Axis {
+    std::string id;
     std::string label;
-    std::vector<double> values;
 };
 
-/// True when `line` begins with `kw` as a whole word — the next character
-/// is a space, a tab, or the end of the line. A bare rfind(kw, 0) == 0
-/// prefix test matched `titled Q1` as `title` and `axisRadius 5` as
-/// `axis`, fabricating a bogus title/axis from the tail; the word boundary
-/// forces those lines to the fallback where they are reported instead.
-bool starts_with_word(const std::string& line, std::string_view kw) {
-    if (line.size() < kw.size() || line.compare(0, kw.size(), kw) != 0) return false;
-    if (line.size() == kw.size()) return true;
-    const char c = line[kw.size()];
-    return c == ' ' || c == '\t';
+struct Curve {
+    std::string label;
+    std::vector<std::string> entries; ///< a number each, or `axis: number`
+    SourceLine line;
+    std::vector<double> values; ///< in the order of the axes
+};
+
+/// `id` or `id["label"]`. The label is the id where none is given.
+Axis read_name(const std::string& text, const SourceLine& line, const RenderOptions& options) {
+    const std::size_t open = text.find('[');
+    Axis out;
+    out.id = cworks::trim(text.substr(0, open));
+    std::string label = out.id;
+    if (open != std::string::npos) {
+        if (!text.ends_with(']')) fail(line, "'" + excerpt(text) + "' is never closed with ']'");
+        label = cworks::trim(text.substr(open + 1, text.size() - open - 2));
+    }
+    if (out.id.empty()) fail(line, "'" + excerpt(text) + "' has no name");
+    out.id = unquote(out.id);
+    out.label = plain_text(label, {&options, kType, line.number});
+    return out;
+}
+
+struct Radar {
+    std::vector<Axis> axes;
+    std::vector<Curve> curves;
+    double minimum = 0.0;
+    std::optional<double> maximum;
+    std::optional<int> rings;
+    bool circles = true;
+    bool legend = true;
+};
+
+/// `curve id["label"]{…}`, one or several separated by commas.
+void read_curves(const SourceLine& line, Radar& radar, const RenderOptions& options) {
+    for (const std::string& text : split_top(line.text.substr(5), ',')) {
+        const std::size_t open = text.find('{');
+        if (open == std::string::npos || !text.ends_with('}'))
+            fail(line, "expected curve name{value, …}, got '" + excerpt(text) + "'");
+        Curve curve;
+        curve.label = read_name(cworks::trim(text.substr(0, open)), line, options).label;
+        curve.entries = split_top(text.substr(open + 1, text.size() - open - 2), ',');
+        curve.line = line;
+        radar.curves.push_back(std::move(curve));
+    }
+}
+
+/// One option: `min`, `max`, `ticks`, `graticule` or `showLegend` with its
+/// value.
+bool read_option(const std::string& text, const SourceLine& line, Radar& radar,
+                 const RenderOptions& options) {
+    const std::size_t space = text.find_first_of(" \t");
+    const std::string key = text.substr(0, space);
+    const std::string value = space == std::string::npos ? "" : cworks::trim(text.substr(space));
+    const auto refuse_value = [&](const char* expected) {
+        diagnose_unsupported(options, kType, line.number, text, expected);
+        return true;
+    };
+    double number = 0.0;
+    const bool numeric = parse_number(value, number) && std::isfinite(number);
+    if (key == "min" || key == "max") {
+        if (!numeric) return refuse_value("expects a number");
+        if (key == "min")
+            radar.minimum = number;
+        else
+            radar.maximum = number;
+        return true;
+    }
+    if (key == "ticks") {
+        if (!numeric || number != std::floor(number) || number < 1.0 || number > kMostRings)
+            return refuse_value("expects a whole number from 1 to 50");
+        radar.rings = static_cast<int>(number);
+        return true;
+    }
+    if (key == "graticule") {
+        if (value != "circle" && value != "polygon") return refuse_value("expects circle or polygon");
+        radar.circles = value == "circle";
+        return true;
+    }
+    if (key == "showLegend") {
+        if (value != "true" && value != "false") return refuse_value("expects true or false");
+        radar.legend = value == "true";
+        return true;
+    }
+    return false;
+}
+
+/// Put each curve's values into the order of the axes.
+void resolve_curves(Radar& radar) {
+    std::map<std::string, std::size_t, std::less<>> axis_of;
+    for (std::size_t i = 0; i < radar.axes.size(); ++i)
+        if (!axis_of.emplace(radar.axes[i].id, i).second)
+            throw Error(cworks::validation_failed("radar: axis '" + radar.axes[i].id +
+                                                  "' is declared twice"));
+    for (Curve& curve : radar.curves) {
+        const bool named = curve.entries.front().find(':') != std::string::npos;
+        if (!named && curve.entries.size() != radar.axes.size())
+            fail(curve.line, "curve '" + curve.label + "' has " +
+                                 std::to_string(curve.entries.size()) + " values but there are " +
+                                 std::to_string(radar.axes.size()) + " axes");
+        std::vector<bool> given(radar.axes.size(), false);
+        curve.values.assign(radar.axes.size(), 0.0);
+        for (std::size_t i = 0; i < curve.entries.size(); ++i) {
+            const std::string& entry = curve.entries[i];
+            std::size_t axis = i;
+            std::string number = entry;
+            if (named) {
+                const std::size_t colon = entry.find(':');
+                const std::string id = unquote(cworks::trim(entry.substr(0, colon)));
+                const auto found = axis_of.find(id);
+                if (colon == std::string::npos || found == axis_of.end())
+                    fail(curve.line, "curve '" + curve.label + "': '" + excerpt(entry) +
+                                         "' does not begin with the name of an axis");
+                axis = found->second;
+                number = cworks::trim(entry.substr(colon + 1));
+            }
+            if (!parse_number(number, curve.values[axis]) || !std::isfinite(curve.values[axis]))
+                fail(curve.line,
+                     "curve '" + curve.label + "': '" + excerpt(number) + "' is not a number");
+            given[axis] = true;
+        }
+        for (std::size_t i = 0; i < given.size(); ++i)
+            if (!given[i])
+                fail(curve.line, "curve '" + curve.label + "' has no value for the axis '" +
+                                     radar.axes[i].id + "'");
+    }
+}
+
+Radar parse_radar(const Document& source, const RenderOptions& options) {
+    static const std::vector<std::string> kKnown = {
+        "title", "axis", "curve", "min", "max", "ticks", "graticule", "showLegend"};
+    Radar radar;
+    for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
+        if (starts_word(line.text, "axis")) {
+            for (const std::string& item : split_top(line.text.substr(4), ','))
+                radar.axes.push_back(read_name(item, line, options));
+            return true;
+        }
+        if (starts_word(line.text, "curve")) {
+            read_curves(line, radar, options);
+            return true;
+        }
+        for (const std::string& option : split_top(line.text, ','))
+            if (!read_option(option, line, radar, options)) return false;
+        return true;
+    });
+    if (radar.axes.empty() || radar.curves.empty())
+        throw Error(cworks::validation_failed("radar: needs axes and curves"));
+    resolve_curves(radar);
+    return radar;
 }
 
 } // namespace
 
-cplot::Scene build_radar(std::string_view source, const RenderOptions& options) {
-    const std::vector<SourceLine> lines = significant_lines(source);
-    std::string title;
-    std::vector<std::string> axes;
-    std::vector<Curve> curves;
-    double max_value = 0.0;
-    static const std::vector<std::string> kKnown = {"title", "axis", "curve", "max"};
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& l = lines[li].text;
-        const std::size_t number = lines[li].number;
-        if (starts_with_word(l, "title")) {
-            title = entry_label(cworks::trim(l.substr(5)));
-        } else if (starts_with_word(l, "axis")) {
-            for (const std::string& item : split_top(cworks::trim(l.substr(4)), ','))
-                axes.push_back(entry_label(item));
-        } else if (starts_with_word(l, "curve")) {
-            const std::string rest = cworks::trim(l.substr(5));
-            const std::size_t lb = rest.find('{');
-            const std::size_t rb = rest.rfind('}');
-            if (lb == std::string::npos || rb == std::string::npos) {
-                diagnose_unrecognized(options, "radar-beta", number, l, kKnown);
-                continue;
-            }
-            Curve c;
-            c.label = entry_label(cworks::trim(rest.substr(0, lb)));
-            for (const std::string& num : split_top(rest.substr(lb + 1, rb - lb - 1), ',')) {
-                double v = 0.0;
-                if (parse_number(num, v)) {
-                    c.values.push_back(v);
-                    max_value = std::max(max_value, v);
-                }
-            }
-            curves.push_back(std::move(c));
-        } else if (starts_with_word(l, "max")) {
-            double m = 0.0;
-            if (parse_number(cworks::trim(l.substr(3)), m)) max_value = std::max(max_value, m);
-        } else {
-            // Neither a rendered directive nor a whole-word keyword. Report
-            // the line rather than fabricating a bogus title/axis from a
-            // prefix collision (the never-silently-drop-input charter).
-            const std::string keyword = l.substr(0, l.find_first_of(" \t"));
-            if (keyword == "min" || keyword == "ticks" || keyword == "graticule" ||
-                keyword == "showLegend") {
-                diagnose_unsupported(options, "radar-beta", number, keyword,
-                                     "radial-scale and legend options are not rendered");
-            } else {
-                diagnose_unrecognized(options, "radar-beta", number, keyword, kKnown);
-            }
-        }
+cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
+    Radar radar = parse_radar(source, options);
+
+    double maximum = radar.maximum.value_or(radar.minimum);
+    if (!radar.maximum)
+        for (const Curve& curve : radar.curves)
+            for (const double value : curve.values) maximum = std::max(maximum, value);
+    if (!(maximum > radar.minimum)) {
+        if (radar.maximum)
+            throw Error(cworks::validation_failed("radar: max must be greater than min"));
+        maximum = radar.minimum + 1.0;
     }
-    if (axes.empty() || curves.empty())
-        throw Error(cworks::validation_failed("radar: needs axes and curves"));
-    if (max_value <= 0.0) max_value = 1.0;
-    const std::size_t curve_count = curves.size();
+
+    const std::size_t curve_count = radar.curves.size();
     const FrontMatter matter(source, options, "radar");
     const double width = matter.dimension("width", 680.0);
     const double height = matter.dimension("height", 560.0);
+    std::string title = plain_text(source.title(), {&options, kType, 0});
     cplot::Scene scene = render_chart(
-        options, "radar-beta", width, height,
-        [title = std::move(title), axes = std::move(axes),
-         curves = std::move(curves), max_value](cplot::Figure& figure) mutable {
+        options, kType, width, height,
+        [title = std::move(title), radar = std::move(radar), maximum](cplot::Figure& figure) mutable {
             cplot::Axes& panel = figure.axes();
             panel.title(std::move(title));
-            for (Curve& curve : curves) {
-                panel.radar(axes, curve.values)
-                    .label(std::move(curve.label))
-                    .range(0.0, max_value);
+            panel.legend(radar.legend ? cplot::LegendPosition::Right
+                                      : cplot::LegendPosition::None);
+            std::vector<std::string> names;
+            for (const Axis& axis : radar.axes) names.push_back(axis.label);
+            for (Curve& curve : radar.curves) {
+                cplot::RadarSeries& series = panel.radar(names, curve.values);
+                series.label(std::move(curve.label))
+                    .range(radar.minimum, maximum)
+                    .grid(radar.circles ? cplot::RadarGrid::Circle : cplot::RadarGrid::Polygon);
+                if (radar.rings) series.rings(*radar.rings);
             }
         });
     // A radar curve draws as a polygon, which cplot emits as a path rather than

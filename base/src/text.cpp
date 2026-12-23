@@ -69,6 +69,59 @@ bool valid_utf8(std::string_view text) noexcept {
     return true;
 }
 
+std::string xml_safe_text(std::string_view text, std::size_t* replaced) {
+    constexpr std::string_view kReplacement = "\xEF\xBF\xBD";
+    std::string out;
+    out.reserve(text.size());
+    std::size_t count = 0;
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const unsigned char first = static_cast<unsigned char>(text[index]);
+        if (first < 0x80U) {
+            if (first >= 0x20U || first == '\t' || first == '\n' || first == '\r') {
+                out.push_back(text[index]);
+            } else {
+                out += kReplacement;
+                ++count;
+            }
+            ++index;
+            continue;
+        }
+        // The length a lead byte announces and the range its second byte may
+        // take: the range excludes overlong forms, surrogates and what lies
+        // beyond U+10FFFF, so every sequence that passes is one character.
+        std::size_t length = 0;
+        unsigned char low = 0x80U;
+        unsigned char high = 0xBFU;
+        if (first >= 0xC2U && first <= 0xDFU) length = 2;
+        else if (first >= 0xE0U && first <= 0xEFU) length = 3;
+        else if (first >= 0xF0U && first <= 0xF4U) length = 4;
+        if (first == 0xE0U) low = 0xA0U;
+        if (first == 0xEDU) high = 0x9FU;
+        if (first == 0xF0U) low = 0x90U;
+        if (first == 0xF4U) high = 0x8FU;
+        std::size_t good = 1;
+        while (length != 0 && good < length && index + good < text.size()) {
+            const unsigned char byte = static_cast<unsigned char>(text[index + good]);
+            if (byte < low || byte > high) break;
+            low = 0x80U;
+            high = 0xBFU;
+            ++good;
+        }
+        const std::string_view sequence = text.substr(index, good);
+        const bool noncharacter = sequence == "\xEF\xBF\xBE" || sequence == "\xEF\xBF\xBF";
+        if (length != 0 && good == length && !noncharacter) {
+            out += sequence;
+        } else {
+            out += kReplacement;
+            ++count;
+        }
+        index += good;
+    }
+    if (replaced != nullptr) *replaced = count;
+    return out;
+}
+
 std::string closest_match(const std::string& needle,
                           const std::vector<std::string>& candidates) {
     // Two DP rows, reused for every candidate: a suggestion is computed on

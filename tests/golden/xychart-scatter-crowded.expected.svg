@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460">
-  <title>Crowded points</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460" role="img" aria-roledescription="XY chart" aria-labelledby="ck-8645dd10d2c8-title">
+  <title id="ck-8645dd10d2c8-title">Crowded points</title>
   <metadata>cdiagram</metadata>
   <defs>
     <clipPath id="clip-0"><rect x="61.18" y="42.75" width="685.23" height="365.75"/></clipPath>

@@ -58,8 +58,8 @@ inline constexpr Color none = transparent;
 std::string beyond_figure_text(const std::optional<Color>& background);
 
 /// Parse a CSS colour value: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`,
-/// `rgb(r,g,b)`, `rgba(r,g,b,a)`, or any CSS named colour (case
-/// insensitive). Surrounding whitespace is ignored.
+/// `rgb(r,g,b)`, `rgba(r,g,b,a)`, `hsl(h,s%,l%)`, `hsla(h,s%,l%,a)`, or
+/// any CSS named colour (case insensitive). Surrounding whitespace is ignored.
 ///
 /// This is the library's ONE colour parser. Every producer that reads a
 /// colour out of a document — a chart config, a Mermaid `style`

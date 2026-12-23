@@ -4,17 +4,21 @@
 
 #include "cdiagram/render.hpp"
 
+#include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
-#include <cplot/compose.hpp>
+#include <cplot/svg.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
 #include "cdiagram/extension.hpp"
+#include "diagnostics.hpp"
 #include "extension_registry.hpp"
 #include "frontmatter.hpp"
+#include "label.hpp"
 #include "source.hpp"
 #include "style.hpp"
 
@@ -22,17 +26,8 @@ namespace cdiagram {
 
 namespace {
 
-std::string leading_token(std::string_view source) {
-    const std::vector<detail::SourceLine> lines = detail::significant_lines(source);
-    if (lines.empty()) return "";
-    const std::string& line = lines.front().text;
-    std::size_t i = 0;
-    while (i < line.size() && line[i] != ' ' && line[i] != '\t') ++i;
-    return line.substr(0, i);
-}
-
 [[noreturn]] void throw_unknown(std::string_view source) {
-    const std::string token = leading_token(source);
+    const std::string token = detail::leading_keyword(source);
     // The two halves of this helper are deliberately different codes: with no
     // token there is no name to look up and nothing to offer, but with one
     // there is a catalogue to choose from. A helper that could not tell them
@@ -56,11 +51,12 @@ std::string leading_token(std::string_view source) {
     throw Error(std::move(e));
 }
 
-cplot::Scene dispatch(std::string_view source, const RenderOptions& options) {
-    const DiagramType type = detect_type(source);
-    detail::check_extension_options(type, options);
+cplot::Scene dispatch(const detail::Document& source, const RenderOptions& options) {
+    const DiagramType type = source.type();
+    // An extension reads its source itself: it gets the text without the
+    // parts read here, every other byte in its place.
     if (const DiagramExtension* extension = diagram_extension(type))
-        return extension->render(source, options);
+        return extension->render(source.body(), options);
     switch (type) {
     case DiagramType::Pie:
         return detail::build_pie(source, options);
@@ -110,8 +106,6 @@ cplot::Scene dispatch(std::string_view source, const RenderOptions& options) {
         return detail::build_zenuml(source, options);
     case DiagramType::Heatmap:
         return detail::build_heatmap(source, options);
-    case DiagramType::Unknown:
-        throw_unknown(source);
     default:
         // A recognised type the engine does not lay out yet. Name it
         // precisely so the author knows it is a coverage gap, not a
@@ -124,58 +118,148 @@ cplot::Scene dispatch(std::string_view source, const RenderOptions& options) {
     }
 }
 
-// Mermaid's front-matter `title:` applies to every diagram type. A
-// builder that drew its own title (in-body or via a chart title) has
-// stamped scene.meta_title; otherwise reserve a band above the content
-// — the same geometry the in-body titles use — and draw it there.
-void apply_frontmatter_title(std::string_view source, const RenderOptions& options,
-                             cplot::Scene& scene) {
-    const detail::FrontMatter matter(source, options, "");
-    if (matter.title().empty() || !scene.meta_title.empty()) return;
-    const cplot::Font title_font = options.theme.title_font();
-    const double band = title_font.size * 1.9;
-    // The content moves down by the band, the title is drawn in it. The move
-    // is one transform on the content's own group — the diagram's coordinates
-    // are left exactly as its builder produced them, and the title is a
-    // sibling that the move therefore cannot reach. A diagram that drew
-    // nothing gets no group at all: an empty one still writes a
+void move_region(DrawnRegion& region, double dx, double dy) {
+    region.bounds.x += dx;
+    region.bounds.y += dy;
+    for (cplot::Point& p : region.shape) p = {p.x + dx, p.y + dy};
+    for (cplot::Point& p : region.path) p = {p.x + dx, p.y + dy};
+}
+
+/// Put the title above the finished diagram, in a band of its own.
+///
+/// One place does this for every diagram type, so a title looks the same
+/// everywhere, wraps where it is longer than the picture is wide, and widens
+/// a picture that is narrower than its words. A chart lays its title out
+/// itself and says so by leaving it in scene.meta_title.
+void add_title(const detail::Document& document, const RenderOptions& options,
+               cplot::Scene& scene, std::size_t first_region) {
+    if (document.title().empty() || !scene.meta_title.empty()) return;
+    constexpr double kTop = 8.0;    // above the title; the diagram's own margin is below it
+    constexpr double kSide = 12.0;
+    constexpr double kNarrow = 320.0; // a title is not squeezed below this width
+    const detail::LabelSite site{&options, document.type_name(), 0};
+    const detail::Label label = detail::make_label(
+        document.title(), site,
+        {options.theme.title_font(), std::max(scene.width - 2.0 * kSide, kNarrow)});
+    if (label.empty()) return;
+    const double band = kTop + label.height();
+    const double width = std::max(scene.width, label.width() + 2.0 * kSide);
+    const double dx = (width - scene.width) / 2.0;
+    // The move is one transform on the content's own group — the diagram's
+    // coordinates are left exactly as its builder produced them, and the
+    // title is a sibling that the move therefore cannot reach. A diagram that
+    // drew nothing gets no group at all: an empty one still writes a
     // `<g transform=…>` into the document, and there is nothing in it.
     cplot::Group content = std::move(scene.root);
     scene.root = cplot::Group{};
     if (!content.children.empty() || !content.link_regions.empty()) {
-        content.transform = content.transform.then(cplot::Transform::translate(0.0, band));
+        content.transform = content.transform.then(cplot::Transform::translate(dx, band));
         scene.root.add(std::move(content));
     }
+    if (options.regions != nullptr)
+        for (std::size_t i = first_region; i < options.regions->size(); ++i)
+            move_region((*options.regions)[i], dx, band);
+    scene.width = width;
     scene.height += band;
-    cplot::TextItem item;
-    item.pos = {scene.width / 2.0, band / 4.0};
-    item.text = matter.title();
-    item.font = title_font;
-    item.color = detail::style_for(options).text;
-    item.halign = cplot::HAlign::Center;
-    item.valign = cplot::VAlign::Top;
-    scene.root.add(std::move(item));
-    scene.meta_title = matter.title();
+    detail::Canvas canvas;
+    label.draw(canvas, {width / 2.0, kTop}, detail::style_for(options).text,
+               cplot::HAlign::Center, cplot::VAlign::Top);
+    scene.root.add(canvas.items());
+}
+
+/// Give the picture its name and description for a reader who does not see
+/// it: `accTitle` and `accDescr` when the author wrote them, else the title,
+/// else what kind of diagram it is.
+void name_scene(const detail::Document& document, cplot::Scene& scene) {
+    const std::string& name =
+        document.accessible_title().empty() ? document.title() : document.accessible_title();
+    // Without a site: whatever is wrong with the title was reported when it
+    // was drawn.
+    if (const std::string plain = detail::plain_text(name, {}); !plain.empty())
+        scene.meta_title = plain;
+    if (const std::string plain = detail::plain_text(document.accessible_description(), {},
+                                                     detail::kFreeText, "\n");
+        !plain.empty())
+        scene.meta_description = plain;
+    scene.meta_label = type_title(document.type());
+    scene.meta_role_description = scene.meta_label;
 }
 
 // Front-matter `link:` makes the whole diagram a hyperlink (a cworks
 // extension). It rides on the scene and every backend renders it beneath any
 // per-element link, so the overall link is the click target everywhere except
 // on an element that carries its own.
-void apply_frontmatter_link(std::string_view source, const RenderOptions& options,
-                            cplot::Scene& scene) {
-    const detail::FrontMatter matter(source, options, "");
+void add_whole_link(const detail::Document& document, const RenderOptions& options,
+                    cplot::Scene& scene) {
+    const detail::FrontMatter matter(document, options, "");
     if (matter.link().empty()) return;
     scene.link = matter.link();
     scene.link_target = matter.link_target();
 }
 
+/// Take out the links that would run a script (cplot::is_script_link) and
+/// report each. The SVG writer refuses them as well; doing it here covers
+/// every other renderer of the scene, and tells the author.
+void drop_script_links(const detail::Document& document, const RenderOptions& options,
+                       cplot::Scene& scene) {
+    const auto dropped = [&](const std::string& href) {
+        if (!cplot::is_script_link(href)) return false;
+        const std::string& text = document.text();
+        const std::size_t at = text.find(href);
+        const std::string what = "the link '" + detail::excerpt(href) +
+                                 "' could run a script and was left out";
+        detail::diagnose(
+            options, cworks::Diagnostic::Severity::Warning,
+            at == std::string::npos
+                ? document.type_name() + ": " + what
+                : detail::at_line(document.type_name(),
+                                  1 + static_cast<std::size_t>(std::count(
+                                          text.begin(),
+                                          text.begin() + static_cast<std::ptrdiff_t>(at), '\n')),
+                                  what));
+        return true;
+    };
+    if (dropped(scene.link)) scene.link.clear();
+    const auto visit = [&](const auto& self, cplot::Group& group) -> void {
+        std::erase_if(group.link_regions,
+                      [&](const cplot::LinkRegion& link) { return dropped(link.href); });
+        for (cplot::Node& child : group.children)
+            if (child.is_group()) self(self, child.group());
+    };
+    visit(visit, scene.root);
+}
+
+/// One mistake can be met more than once — by the text of a label that is
+/// measured and drawn, by an option two passes look up — and is one mistake.
+void drop_repeated(cworks::Diagnostics& diagnostics, std::size_t first) {
+    std::set<std::string> seen;
+    std::size_t kept = first;
+    for (std::size_t i = first; i < diagnostics.size(); ++i) {
+        if (!seen.insert(diagnostics[i].message).second) continue;
+        if (kept != i) diagnostics[kept] = std::move(diagnostics[i]);
+        ++kept;
+    }
+    diagnostics.resize(kept);
+}
+
 } // namespace
 
 cplot::Scene render(std::string_view source, const RenderOptions& options) {
-    cplot::Scene scene = dispatch(source, options);
-    apply_frontmatter_title(source, options, scene);
-    apply_frontmatter_link(source, options, scene);
+    const DiagramType type = detect_type(source);
+    detail::check_extension_options(type, options);
+    if (type == DiagramType::Unknown) throw_unknown(source);
+    const std::size_t first_region = options.regions != nullptr ? options.regions->size() : 0;
+    const std::size_t first_diagnostic =
+        options.diagnostics != nullptr ? options.diagnostics->size() : 0;
+    const detail::Document document(source, type, options);
+    cplot::Scene scene = dispatch(document, options);
+    add_title(document, options, scene, first_region);
+    name_scene(document, scene);
+    add_whole_link(document, options, scene);
+    drop_script_links(document, options, scene);
+    // An extension looks its configuration up on its own.
+    if (diagram_extension(type) == nullptr) document.report_unused_config(options);
+    if (options.diagnostics != nullptr) drop_repeated(*options.diagnostics, first_diagnostic);
     return scene;
 }
 

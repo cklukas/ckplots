@@ -174,6 +174,26 @@ DiagramStyle style_for(const RenderOptions& options) {
     return style;
 }
 
+Color text_on(Color fill, const DiagramStyle& style) {
+    return cplot::readable_on(cplot::composite(fill, style.label_mask), style.text,
+                              style.label_mask);
+}
+
+Color backdrop_tint(Color tint, const DiagramStyle& style) {
+    // More than text and lines need by themselves (4.5 and 3), because such
+    // areas lie on top of each other, a band inside a group.
+    constexpr double kText = 7.0;
+    constexpr double kLines = 4.5;
+    for (int tenths = 10; tenths > 1; --tenths) {
+        const Color thinned = tint.with_alpha(tint.a * tenths / 10.0);
+        const Color seen = cplot::composite(thinned, style.label_mask);
+        if (cplot::contrast_ratio(seen, style.text) >= kText &&
+            cplot::contrast_ratio(seen, style.edge) >= kLines)
+            return thinned;
+    }
+    return tint.with_alpha(tint.a / 10.0);
+}
+
 cplot::Theme chart_theme_for(const RenderOptions& options) {
     const DiagramStyle style = style_for(options);
     cplot::Theme theme = options.theme;

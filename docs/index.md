@@ -12,6 +12,7 @@
   much data is too much.
 - [Threads](threads.md): what may run at the same time.
 - [Use from CMake](cmake.md): the package, the targets, the options.
+- [Mermaid support](mermaid-support.md): what is read of each type of diagram.
 - [Syntax extensions](syntax-extensions.md): what ckplots adds to Mermaid's
   XY chart and heatmap.
 

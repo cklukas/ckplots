@@ -145,7 +145,7 @@ bool is_key_token(const std::string& token) {
     return part_ok(part);
 }
 
-ERModel parse_er(std::string_view source, const RenderOptions& options) {
+ERModel parse_er(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {"direction", "click"};
     ERModel model;
@@ -301,7 +301,7 @@ Point unit(Point a, Point b) {
 
 } // namespace
 
-cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_er(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     ERModel model = parse_er(source, options);
@@ -330,10 +330,15 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
         sizes[i] = e.size;
     }
     std::vector<DagEdge> edges;
-    for (const ERel& r : model.rels) edges.push_back({r.from, r.to});
+    for (const ERel& r : model.rels) {
+        DagEdge edge{r.from, r.to};
+        if (!r.label.empty()) edge.label = {text_width(r.label, font), font.size * 1.35};
+        edges.push_back(edge);
+    }
 
     DagParams params;
     params.dir = FlowDir::Down;
+    params.label_sep = 28.0;  // a crow's foot with its ring reaches this far
     const DagResult layout = layout_dag(DagGraph{sizes, edges, {}, {}}, params);
 
     const double margin = 24.0;
@@ -342,8 +347,8 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
     canvas.width = layout.width + 2.0 * margin;
     canvas.height = layout.height + 2.0 * margin;
     const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    const auto shift_rect = [&](RectF r) { return RectF{r.x + margin, r.y + margin, r.w, r.h}; };
     const Color line_color = sty.entity_stroke;
-    LabelLayout labels;
 
     // Relationships (behind entities).
     for (std::size_t k = 0; k < model.rels.size(); ++k) {
@@ -351,6 +356,7 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
+        const RectF label_rect = shift_rect(layout.label_rects[k]);
         const DagNodeSize sf = sizes[static_cast<std::size_t>(r.from)];
         const DagNodeSize st = sizes[static_cast<std::size_t>(r.to)];
         route = clip_route(route, shift(layout.centers[static_cast<std::size_t>(r.from)]),
@@ -360,7 +366,7 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
         ls.stroke = line_color;
         ls.stroke_width = 1.3;
         if (r.dashed) ls.dash = cplot::DashPattern{{4.0, 3.0}};
-        canvas.polyline(route, ls);
+        canvas.polyline_around(route, {label_rect}, ls);
         if (options.regions != nullptr) {
             double min_x = route.front().x, max_x = route.front().x;
             double min_y = route.front().y, max_y = route.front().y;
@@ -382,7 +388,7 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
                          line_color);
         draw_cardinality(canvas, route.back(),
                          unit(route.back(), route[route.size() - 2]), r.right, line_color);
-        labels.add(route, r.label, font);
+        canvas.text_in(label_rect, r.label, font, sty.muted);
     }
 
     // Entities.
@@ -425,7 +431,6 @@ cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
                             sty.accent, HAlign::Right, VAlign::Middle);
         }
     }
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     return canvas.bake();
 }

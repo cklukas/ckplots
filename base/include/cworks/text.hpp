@@ -14,6 +14,14 @@ namespace cworks {
 /// surrogates, truncated sequences, and code points above U+10FFFF.
 bool valid_utf8(std::string_view text) noexcept;
 
+/// `text` with everything an XML 1.0 document cannot hold replaced by U+FFFD:
+/// control characters other than tab, line feed and carriage return, the
+/// noncharacters U+FFFE and U+FFFF, and each maximal invalid part of malformed
+/// UTF-8. One such byte makes a whole SVG file unreadable, so the SVG writer
+/// passes all text through this. `replaced`, when given, receives how many
+/// replacements were made; text that is already safe comes back unchanged.
+std::string xml_safe_text(std::string_view text, std::size_t* replaced = nullptr);
+
 /// Suggestion helper for error messages ("did you mean ...?").
 /// Returns the entry of `candidates` closest to `needle` by edit
 /// distance, or an empty string when nothing is reasonably close

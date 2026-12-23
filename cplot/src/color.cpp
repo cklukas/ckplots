@@ -4,6 +4,7 @@
 #include "cplot/color.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -12,6 +13,8 @@
 #include <ckplots/math.hpp>
 #include <cworks/format.hpp>
 #include <cworks/text.hpp>
+
+#include "format_c.hpp"
 
 namespace cplot {
 
@@ -59,6 +62,45 @@ std::optional<Color> parse_rgb_function(std::string_view s) {
                       alpha);
 }
 
+/// `hsl(h, s%, l%)` and `hsla(h, s%, l%, a)`, the hue in degrees.
+std::optional<Color> parse_hsl_function(const std::string& s) {
+    const bool hsla = s.rfind("hsla(", 0) == 0;
+    if ((!hsla && s.rfind("hsl(", 0) != 0) || s.back() != ')') return std::nullopt;
+    const std::string inner = s.substr(hsla ? 5 : 4, s.size() - (hsla ? 6 : 5));
+    double parts[4] = {0.0, 0.0, 0.0, 1.0};
+    std::size_t count = 0;
+    std::size_t start = 0;
+    while (start <= inner.size()) {
+        const std::size_t end = std::min(inner.find(',', start), inner.size());
+        std::string part = cworks::trim(inner.substr(start, end - start));
+        start = end + 1;
+        if (count == 4) return std::nullopt;
+        const bool percent = !part.empty() && part.back() == '%';
+        if (percent) part.pop_back();
+        // Saturation and lightness are percentages, the hue and the alpha are not.
+        if (percent != (count == 1 || count == 2)) return std::nullopt;
+        if (!cworks::parse_double(part, parts[count]) || !std::isfinite(parts[count]))
+            return std::nullopt;
+        ++count;
+    }
+    if (count != (hsla ? 4U : 3U)) return std::nullopt;
+    double hue = std::fmod(parts[0], 360.0);
+    if (hue < 0.0) hue += 360.0;
+    const double saturation = parts[1] / 100.0;
+    const double lightness = parts[2] / 100.0;
+    if (saturation < 0.0 || saturation > 1.0 || lightness < 0.0 || lightness > 1.0 ||
+        parts[3] < 0.0 || parts[3] > 1.0)
+        return std::nullopt;
+    const double reach = saturation * std::min(lightness, 1.0 - lightness);
+    const auto channel = [&](double n) {
+        const double k = std::fmod(n + hue / 30.0, 12.0);
+        const double value =
+            lightness - reach * std::max(-1.0, std::min({k - 3.0, 9.0 - k, 1.0}));
+        return static_cast<std::uint8_t>(value * 255.0 + 0.5);
+    };
+    return Color(channel(0.0), channel(8.0), channel(4.0), parts[3]);
+}
+
 } // namespace
 
 std::string Color::hex() const {
@@ -72,9 +114,7 @@ std::string beyond_figure_text(const std::optional<Color>& background) {
     if (background->a <= 0.0) return "transparent: the background is transparent";
     std::string text = "the background " + background->hex();
     if (background->a < 1.0) {
-        char opacity[32];
-        std::snprintf(opacity, sizeof(opacity), "%.3g", background->a);
-        text += std::string(" at opacity ") + opacity;
+        text += detail::format_c(" at opacity %.3g", background->a);
     }
     return text;
 }
@@ -132,6 +172,7 @@ std::optional<Color> parse_css_color(std::string_view raw) {
         return std::nullopt;
     }
     if (s.rfind("rgb", 0) == 0) return parse_rgb_function(s);
+    if (s.rfind("hsl", 0) == 0) return parse_hsl_function(s);
     // The CSS Color Level 4 named colours, in full. A parser that knows
     // nine of them turns every other one into a refusal, which is why the
     // library has exactly one table and it is this one.

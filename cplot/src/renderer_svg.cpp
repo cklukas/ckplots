@@ -21,7 +21,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <cworks/format.hpp>
-#include <ckplots/math.hpp>
+#include <cworks/text.hpp>
 #include <ckplots/math.hpp>
 
 #include "cplot/text.hpp"
@@ -65,7 +65,11 @@ namespace {
 
 using detail::svg_num;
 
-std::string escape_xml(std::string_view text) {
+/// Text for an element's content or a quoted attribute. What XML cannot hold
+/// at all — control characters, malformed UTF-8 — is replaced first: escaping
+/// does not help there, and one such byte makes the file unreadable.
+std::string escape_xml(std::string_view raw) {
+    const std::string text = cworks::xml_safe_text(raw);
     std::string out;
     out.reserve(text.size());
     for (char c : text) {
@@ -607,31 +611,49 @@ SvgPixelEncoder svg_pixel_encoder() {
     };
 }
 
+bool is_script_link(std::string_view href) {
+    // A browser drops leading white space and control characters, and every
+    // tab and line end anywhere, before it reads the scheme.
+    std::string scheme;
+    bool leading = true;
+    for (const char c : href) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (leading && byte <= 0x20) continue;
+        leading = false;
+        if (c == '\t' || c == '\n' || c == '\r') continue;
+        if (c == ':') return scheme == "javascript" || scheme == "vbscript" || scheme == "data";
+        scheme.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+        if (scheme.size() > 10) return false; // longer than any of the three
+    }
+    return false;
+}
+
+namespace {
+
+/// FNV-1a over the document's content: the part of an element id that makes
+/// it differ from picture to picture and the same from run to run.
+std::string checksum(std::string_view text) {
+    std::uint64_t hash = 0xCBF29CE484222325ULL;
+    for (const char c : text) {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 0x100000001B3ULL;
+    }
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string out;
+    for (int shift = 60; shift >= 16; shift -= 4) out.push_back(kDigits[(hash >> shift) & 0xF]);
+    return out;
+}
+
+} // namespace
+
 std::string SvgRenderer::render(const Scene& scene) const {
     detail::validate_compositing(scene.root);
-    std::ostringstream o;
-    o << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-    const std::string w_attr =
-        scene.svg_width_attr.empty() ? svg_num(scene.width) : scene.svg_width_attr;
-    const std::string h_attr =
-        scene.svg_height_attr.empty() ? svg_num(scene.height) : scene.svg_height_attr;
-    const std::vector<PlacedLink> links = collect_links(scene);
-    o << "<svg xmlns=\"http://www.w3.org/2000/svg\"";
-    // xlink is emitted only when something references it, so scenes with
-    // neither an anchor nor a picture stay byte-identical to the historical
-    // output (and their goldens unchanged).
-    if (!links.empty() || scene_needs_image_xlink(scene))
-        o << " xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
-    // A blend mode composites with what lies below it up to the nearest
-    // isolated group. Isolating the root keeps that inside the picture: an
-    // SVG inlined into a page must not screen against the page.
-    if (uses_blending(scene.root)) o << " style=\"isolation:isolate\"";
-    o << " width=\"" << w_attr << "\" height=\"" << h_attr << "\" viewBox=\"0 0 "
-      << svg_num(scene.width) << " " << svg_num(scene.height) << "\">\n";
+    std::vector<PlacedLink> links = collect_links(scene);
+    if (!options_.allow_script_links)
+        std::erase_if(links, [](const PlacedLink& link) { return is_script_link(link.href); });
 
-    if (!scene.meta_title.empty()) o << "  <title>" << escape_xml(scene.meta_title) << "</title>\n";
-    if (!scene.meta_description.empty())
-        o << "  <desc>" << escape_xml(scene.meta_description) << "</desc>\n";
+    // The content first: the ids in the document's head are made from it.
+    std::ostringstream o;
     if (!scene.meta_generator.empty() || !scene.meta_extra.empty()) {
         o << "  <metadata>";
         if (!scene.meta_generator.empty()) o << escape_xml(scene.meta_generator);
@@ -686,8 +708,52 @@ std::string SvgRenderer::render(const Scene& scene) const {
         o << "  </g>\n";
     }
 
-    o << "</svg>\n";
-    return o.str();
+    const std::string body = o.str();
+    const std::string title = escape_xml(scene.meta_title);
+    const std::string description = escape_xml(scene.meta_description);
+    const std::string w_attr =
+        scene.svg_width_attr.empty() ? svg_num(scene.width) : scene.svg_width_attr;
+    const std::string h_attr =
+        scene.svg_height_attr.empty() ? svg_num(scene.height) : scene.svg_height_attr;
+
+    std::ostringstream head;
+    head << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+    head << "<svg xmlns=\"http://www.w3.org/2000/svg\"";
+    // xlink is emitted only when something references it.
+    if (!links.empty() || scene_needs_image_xlink(scene))
+        head << " xmlns:xlink=\"http://www.w3.org/1999/xlink\"";
+    // A blend mode composites with what lies below it up to the nearest
+    // isolated group. Isolating the root keeps that inside the picture: an
+    // SVG inlined into a page must not screen against the page.
+    if (uses_blending(scene.root)) head << " style=\"isolation:isolate\"";
+    head << " width=\"" << w_attr << "\" height=\"" << h_attr << "\" viewBox=\"0 0 "
+         << svg_num(scene.width) << " " << svg_num(scene.height) << "\"";
+    // To a screen reader a drawing is one image with a name, not a pile of
+    // loose words. The name and the description are elements of the document,
+    // referred to by id, because browsers do not agree on reading them
+    // otherwise. A scene without any name says nothing of the kind: an image
+    // that announces itself and has no name is worse than none.
+    const std::string label = scene.meta_title.empty() ? escape_xml(scene.meta_label) : std::string();
+    std::string id;
+    if (!title.empty() || !description.empty())
+        id = options_.id_prefix.empty()
+                 ? "ck-" + checksum(w_attr + "|" + h_attr + "|" + title + "|" + description + "|" + body)
+                 : options_.id_prefix;
+    if (!options_.id_prefix.empty() && !id.empty() && id.back() == '-') id.pop_back();
+    if (!title.empty() || !label.empty()) {
+        // An image's links are not reachable inside it, so a picture with
+        // links is a document made of graphics instead.
+        head << (links.empty() ? " role=\"img\"" : " role=\"graphics-document document\"");
+        if (!scene.meta_role_description.empty())
+            head << " aria-roledescription=\"" << escape_xml(scene.meta_role_description) << "\"";
+        if (!title.empty()) head << " aria-labelledby=\"" << id << "-title\"";
+        else head << " aria-label=\"" << label << "\"";
+        if (!description.empty()) head << " aria-describedby=\"" << id << "-desc\"";
+    }
+    head << ">\n";
+    if (!title.empty()) head << "  <title id=\"" << id << "-title\">" << title << "</title>\n";
+    if (!description.empty()) head << "  <desc id=\"" << id << "-desc\">" << description << "</desc>\n";
+    return head.str() + body + "</svg>\n";
 }
 
 } // namespace cplot

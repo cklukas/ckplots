@@ -66,7 +66,7 @@ std::string flowchart(int count, Line line) {
 
 TEST_CASE("bounds: the reported packet and Gantt hangs fail fast") {
     check_refused("packet-beta\n0-2147483647: \"A\"\n", "bit positions must not exceed 65535");
-    check_refused("gantt\nBig :2026-01-01, 100000000000d\n", "timespan exceeds 3650 days");
+    check_refused("gantt\nBig :2026-01-01, 100000000000d\n", "ends after the year 9999");
 }
 
 TEST_CASE("bounds: packet bit positions stop at 65535") {
@@ -110,20 +110,57 @@ TEST_CASE("bounds: block columns and spans stop at 1024") {
 }
 
 TEST_CASE("bounds: Gantt dates lie in the years 1 to 9999") {
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nOld :0000-01-01, 1d\n", "gantt: date is out of range");
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nLate :10000-01-01, 1d\n", "gantt: date is out of range");
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nOdd :2026-13-01, 1d\n", "gantt: date is out of range");
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nOdd :2026-01-32, 1d\n", "gantt: date is out of range");
+    check_refused("gantt\ndateFormat YYYY-MM-DD\nOld :0000-01-01, 1d\n",
+                  "year 0 is not between 1 and 9999");
+    check_refused("gantt\ndateFormat YYYY-MM-DD\nLate :10000-01-01, 1d\n",
+                  "neither 'after <id>' nor a date in the format 'YYYY-MM-DD'");
+    check_refused("gantt\ndateFormat YYYY-MM-DD\nOdd :2026-13-01, 1d\n",
+                  "month 13 is not between 1 and 12");
+    check_refused("gantt\ndateFormat YYYY-MM-DD\nOdd :2026-01-32, 1d\n",
+                  "day 32 is not between 1 and 31");
     CHECK(render("gantt\ndateFormat YYYY-MM-DD\nFirst :0001-01-01, 1d\n").width > 0.0);
     CHECK(render("gantt\ndateFormat YYYY-MM-DD\nLast :9999-12-30, 1d\n").width > 0.0);
 }
 
-TEST_CASE("bounds: a Gantt chart spans at most 3650 days") {
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nLong :2026-01-01, 4000d\n",
-                  "timespan exceeds 3650 days");
-    check_refused("gantt\ndateFormat YYYY-MM-DD\nA :2000-01-01, 1d\nB :2026-01-01, 1d\n",
-                  "timespan exceeds 3650 days");
-    CHECK(render("gantt\ndateFormat YYYY-MM-DD\nLong :2026-01-01, 3650d\n").width > 0.0);
+TEST_CASE("bounds: a Gantt chart may span the whole calendar") {
+    // The work of a chart follows its tasks and its width, never the time
+    // between two dates: not for the ticks, and not for excluded days.
+    CHECK(render("gantt\ndateFormat YYYY-MM-DD\nexcludes weekends 2026-01-01\n"
+                 "A :0001-01-01, 1d\nB :1000-01-01, 6000y\nC :9999-01-01, 1d\n")
+              .width > 0.0);
+    check_refused("gantt\ndateFormat YYYY-MM-DD\nexcludes sunday monday tuesday wednesday thursday "
+                  "friday saturday\nNever :2026-01-01, 1d\n",
+                  "too few days are not excluded");
+}
+
+TEST_CASE("bounds: ten thousand Gantt tasks, packed into rows or drawn as markers") {
+    std::string packed = "---\ndisplayMode: compact\n---\ngantt\ndateFormat YYYY-MM-DD\n";
+    std::string markers = "gantt\ndateFormat YYYY-MM-DD\n";
+    for (int i = 0; i < 10'000; ++i) {
+        const std::string start = std::to_string(1000 + i % 8000) + "-01-01, ";
+        packed += "Task :" + start + std::to_string(1 + i % 50) + "y\n";
+        markers += "Mark :vert, " + start + "0d\n";
+    }
+    for (const std::string& source : {packed, markers}) {
+        const auto started = std::chrono::steady_clock::now();
+        CHECK(render(source).height > 0.0);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+        CHECK(elapsed.count() < kFastSeconds);
+    }
+}
+
+TEST_CASE("bounds: a Gantt chart whose tasks all wait for all others") {
+    std::string source = "gantt\ndateFormat YYYY-MM-DD\nT0 :t0, 2026-01-01, 1d\n";
+    std::string ids = " t0";
+    for (int i = 1; i < 1000; ++i) {
+        const std::string id = "t" + std::to_string(i);
+        source += "T :" + id + ", after" + ids + ", 1d\n";
+        ids += " " + id;
+    }
+    const auto started = std::chrono::steady_clock::now();
+    CHECK(render(source).height > 0.0);
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+    CHECK(elapsed.count() < kFastSeconds);
 }
 
 TEST_CASE("bounds: a layered graph has at most 1024 nodes") {
@@ -145,12 +182,12 @@ TEST_CASE("bounds: a layered graph has at most 128 clusters") {
                   "graph exceeds 1024 nodes, 4096 edges, or 128 clusters");
 }
 
-TEST_CASE("bounds: a layered graph has at most 16384 routing points") {
-    // A chain of 200 ranks and 100 links from its first node to its last:
+TEST_CASE("bounds: a layered graph has at most 65536 routing points") {
+    // A chain of 200 ranks and 400 links from its first node to its last:
     // each link needs one routing point per rank it crosses, 198 of them.
     std::string source = flowchart(199, [](int i) {
         return "  c" + std::to_string(i) + " --> c" + std::to_string(i + 1) + "\n";
     });
-    for (int i = 0; i < 100; ++i) source += "  c0 --> c199\n";
-    check_refused(source, "graph exceeds 16384 routing points");
+    for (int i = 0; i < 400; ++i) source += "  c0 --> c199\n";
+    check_refused(source, "graph exceeds 65536 routing points");
 }

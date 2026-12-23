@@ -50,8 +50,9 @@ TEST_CASE("mindmap builds a tree from indentation") {
     const std::string src =
         "mindmap\n  root((Root))\n    A\n      A1\n    B\n";
     const cplot::Scene scene = render(src);
-    // 4 nodes; edges connect children to parents.
-    CHECK(count<cplot::PolylineItem>(scene) >= 3u);
+    // 4 nodes, one of them a circle; a curve leads to each of the 3 others.
+    CHECK_EQ(count<cplot::PathItem>(scene), 6u);
+    CHECK_EQ(count<cplot::CircleItem>(scene), 1u);
     CHECK(count<cplot::TextItem>(scene) >= 4u);
     check_deterministic(src);
 }
@@ -110,17 +111,20 @@ TEST_CASE("curved diagram shapes reach SVG as real Béziers") {
     CHECK(svg.find("<polygon") == std::string::npos);
     check_deterministic(rounded);
 
-    // The cylinder's end cap is an ellipse: four cubics, one path.
+    // The cylinder is two paths: the tube, whose two ends are half ellipses
+    // of two cubics each, and the front half of the lid's rim.
     const std::string cylinder = "flowchart LR\n  A[(Store)]\n";
     const cplot::Scene scene = render(cylinder);
-    CHECK(count<cplot::PathItem>(scene) == 1u);
+    CHECK(count<cplot::PathItem>(scene) == 2u);
+    CHECK(count<cplot::PolygonItem>(scene) == 0u);
+    std::size_t cubics = 0;
     for (const cplot::PlacedItem& placed : cplot::collect_items(scene.root)) {
         if (const auto* path = std::get_if<cplot::PathItem>(placed.item)) {
             REQUIRE(path->subpaths.size() == 1u);
-            REQUIRE(path->subpaths.front().segments.size() == 4u);
             for (const cplot::PathSegment& seg : path->subpaths.front().segments)
-                CHECK(seg.curve);
+                cubics += seg.curve ? 1 : 0;
         }
     }
+    CHECK(cubics == 6u);
     check_deterministic(cylinder);
 }

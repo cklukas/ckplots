@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="440" viewBox="0 0 680 440">
-  <title>Pets</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="440" viewBox="0 0 680 440" role="img" aria-roledescription="Pie chart" aria-labelledby="ck-f797a372edf7-title">
+  <title id="ck-f797a372edf7-title">Pets</title>
   <metadata>cdiagram</metadata>
   <defs>
     <clipPath id="clip-0"><rect x="12" y="37" width="572.33" height="391"/></clipPath>

@@ -42,6 +42,7 @@
 #include "cdiagram/error.hpp"
 #include "chart_adapter.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "frontmatter.hpp"
 #include "source.hpp"
 #include "style.hpp"
@@ -285,15 +286,19 @@ void configure(cplot::TableHeatmapChart& chart, const FrontMatter& matter,
 
 } // namespace
 
-cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_heatmap(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
-    const LineStarts starts(source);
+    const LineStarts starts(source.text());
     const FrontMatter matter(source, options, "heatmap");
     static const std::vector<std::string> known = {"title",   "subtitle", "columns",
                                                    "summary", "row",      "separator"};
 
+    // The chart takes characters; markup and entities are read here.
+    const auto shown = [&](const std::string& text, const SourceLine& line) {
+        return plain_text(text, {&options, kType, line.number});
+    };
     cplot::TableHeatmapChart chart;
-    chart.title = matter.title();
+    chart.title = plain_text(source.title(), {&options, "heatmap", 0});
     std::optional<SourceLine> columns_line;
     std::optional<SourceLine> summary_line;
     // A separator waiting for the row it stands above.
@@ -302,10 +307,8 @@ cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options
         const SourceLine& line = lines[index];
         const std::string& text = line.text;
         const std::string keyword = text.substr(0, text.find_first_of(" \t[\""));
-        if (keyword == "title") {
-            chart.title = unquote(cworks::trim(text.substr(5)));
-        } else if (keyword == "subtitle") {
-            chart.subtitle = unquote(cworks::trim(text.substr(8)));
+        if (keyword == "subtitle") {
+            chart.subtitle = shown(cworks::trim(text.substr(8)), line);
         } else if (keyword == "separator") {
             if (skip_blanks(text, keyword.size()) < text.size())
                 refuse(starts, line, keyword.size(), text.size() - keyword.size(),
@@ -336,7 +339,7 @@ cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options
                 if (entry.text.empty())
                     refuse(starts, line, entry.column, entry.length,
                            "a column needs a name");
-                chart.columns.push_back(unquote(entry.text));
+                chart.columns.push_back(shown(entry.text, line));
             }
             if (skip_blanks(text, close + 1) < text.size())
                 refuse(starts, line, close + 1, text.size() - close - 1,
@@ -350,7 +353,7 @@ cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options
             if (!chart.rows.empty())
                 refuse(starts, line, 0, keyword.size(),
                        "declare the summary column before the rows");
-            chart.summary_column = unquote(cworks::trim(text.substr(keyword.size())));
+            chart.summary_column = shown(cworks::trim(text.substr(keyword.size())), line);
             if (chart.summary_column.empty())
                 refuse(starts, line, 0, keyword.size(),
                        "the summary column needs a title: summary \"overall\"");
@@ -358,6 +361,8 @@ cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options
         } else if (keyword == "row") {
             chart.rows.push_back(read_row(starts, line, chart.columns.size(), columns_line,
                                           summary_line.has_value()));
+            chart.rows.back().label = shown(chart.rows.back().label, line);
+            chart.rows.back().prefix = shown(chart.rows.back().prefix, line);
             chart.rows.back().hit_id = chart.rows.size();
             chart.rows.back().separated = separator_line.has_value();
             separator_line.reset();

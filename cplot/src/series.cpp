@@ -4932,6 +4932,18 @@ RadarSeries& RadarSeries::range(double minimum, double maximum) {
     return *this;
 }
 
+RadarSeries& RadarSeries::grid(RadarGrid shape) {
+    grid_ = shape;
+    return *this;
+}
+
+RadarSeries& RadarSeries::rings(int count) {
+    if (count < 1 || count > 1000) throw Error(cworks::validation_failed(
+        "radar series: the number of rings must be from 1 to 1000"));
+    rings_ = count;
+    return *this;
+}
+
 Extent RadarSeries::extent() const {
     Extent e;
     for (std::size_t i = 0; i < values_.size(); ++i) e.include(0.0, values_[i]);
