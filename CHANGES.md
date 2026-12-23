@@ -37,8 +37,11 @@ type by type.
 - Lines meet boxes in the middle of their side and keep apart from each other.
   They no longer run through boxes, labels or the titles of frames, and no
   arrowhead covers another.
-- A drawing that is too large or too dense is refused with a message instead of
-  running for a long time.
+- A diagram of up to 64 KiB takes about a second and 200 MB at most, or it is
+  refused with the type, the line and the limit. Some small inputs, for example
+  nested subgraphs, a class given to thousands of nodes, or `maxDistance: 1e300`,
+  took minutes or gigabytes. [The limits](docs/mermaid-support.md#limits).
+- A link that could run a script (`javascript:`, `data:`) is left out and reported.
 
 ### Charts
 
@@ -54,6 +57,7 @@ type by type.
 ### Library
 
 - Pictures are the same, byte for byte, on macOS, Linux and Windows.
+- `render()` throws `cdiagram::Error` and nothing else, and `check()` never throws.
 - `PolygonItem::gradient` fills a polygon with a colour gradient. A backend without
   gradients paints `style.fill`.
 - **Changed:** in architecture, block and C4 diagrams the key of a `DrawnRegion` is
