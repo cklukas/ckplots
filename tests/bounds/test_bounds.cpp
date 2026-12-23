@@ -11,7 +11,6 @@
 //
 // These cases run in their own CTest entry with a short TIMEOUT, so a lost
 // bound shows up as a timeout instead of a stalled suite.
-#include <chrono>
 #include <string>
 
 #include <cworks/app_error.hpp>
@@ -19,6 +18,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "work_meter.hpp"
 
 using cdiagram::render;
 
@@ -32,7 +32,7 @@ constexpr double kFastSeconds = 5.0;
 /// cdiagram::Error and that it arrived quickly. An accepted source returns
 /// an AppError whose code is not ValidationFailed, which fails the caller.
 cworks::AppError refusal(const std::string& source) {
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     cworks::AppError out;
     bool thrown = false;
     try {
@@ -41,9 +41,9 @@ cworks::AppError refusal(const std::string& source) {
         thrown = true;
         if (e.structured() != nullptr) out = *e.structured();
     }
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+    const double elapsed = ckplots_bounds::processor_seconds() - started;
     CHECK(thrown);
-    CHECK(elapsed.count() < kFastSeconds);
+    CHECK(elapsed < kFastSeconds);
     return out;
 }
 
@@ -142,10 +142,10 @@ TEST_CASE("bounds: ten thousand Gantt tasks, packed into rows or drawn as marker
         markers += "Mark :vert, " + start + "0d\n";
     }
     for (const std::string& source : {packed, markers}) {
-        const auto started = std::chrono::steady_clock::now();
+        const double started = ckplots_bounds::processor_seconds();
         CHECK(render(source).height > 0.0);
-        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-        CHECK(elapsed.count() < kFastSeconds);
+        const double elapsed = ckplots_bounds::processor_seconds() - started;
+        CHECK(elapsed < kFastSeconds);
     }
 }
 
@@ -157,10 +157,10 @@ TEST_CASE("bounds: a Gantt chart whose tasks all wait for all others") {
         source += "T :" + id + ", after" + ids + ", 1d\n";
         ids += " " + id;
     }
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     CHECK(render(source).height > 0.0);
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-    CHECK(elapsed.count() < kFastSeconds);
+    const double elapsed = ckplots_bounds::processor_seconds() - started;
+    CHECK(elapsed < kFastSeconds);
 }
 
 TEST_CASE("bounds: a layered graph has at most 1024 nodes") {
@@ -204,14 +204,14 @@ std::string repeated(int count, Piece piece) {
 
 /// Rendering `source` ends in time, whether with a picture or a refusal.
 void check_quick(const std::string& source) {
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     try {
         (void)render(source);
     } catch (const cdiagram::Error&) {
         // Refused; what counts here is that it did not take long.
     }
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-    CHECK(elapsed.count() < kFastSeconds);
+    const double elapsed = ckplots_bounds::processor_seconds() - started;
+    CHECK(elapsed < kFastSeconds);
 }
 
 } // namespace

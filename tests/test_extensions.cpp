@@ -1,6 +1,7 @@
 // ckplots — the extension points a host builds on
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
+#include <cworks/app_error.hpp>
 #include <cworks/microtest.hpp>
 
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include <cdiagram/extension.hpp>
 #include <cdiagram/render.hpp>
 #include <cplot/axes.hpp>
+#include <cplot/error.hpp>
 #include <cplot/figure.hpp>
 #include <cplot/raster_image.hpp>
 #include <cplot/svg.hpp>
@@ -109,10 +111,13 @@ TEST_CASE("whatever a renderer throws, the caller gets an error of the library")
                     "Fails.", "Testing errors.", "faulty", "faulty", {}};
     faulty.render = [](std::string_view source, const cdiagram::RenderOptions&) -> cplot::Scene {
         if (source.find("memory") != std::string_view::npos) throw std::bad_alloc();
+        if (source.find("chart") != std::string_view::npos)
+            throw cplot::Error(cworks::unsupported("a chart of this kind"));
         throw std::out_of_range("no such key");
     };
     cdiagram::register_diagram_type(std::move(faulty));
     for (const auto& [source, reason] : {std::pair{"faulty\n", "no such key"},
+                                         std::pair{"faulty chart\n", "a chart of this kind"},
                                          std::pair{"faulty memory\n", "not enough memory"}}) {
         std::string said;
         try {
@@ -125,6 +130,14 @@ TEST_CASE("whatever a renderer throws, the caller gets an error of the library")
         REQUIRE(!checked.empty());
         CHECK(checked.back().severity == cworks::Diagnostic::Severity::Error);
         CHECK(checked.back().message.find(reason) != std::string::npos);
+    }
+    // The cause keeps its code, so that a program can still tell what went wrong.
+    try {
+        (void)cdiagram::render("faulty chart\n");
+        CHECK(false);
+    } catch (const cdiagram::Error& error) {
+        REQUIRE(error.structured() != nullptr);
+        CHECK(error.structured()->code == cworks::unsupported("").code);
     }
 }
 

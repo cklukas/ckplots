@@ -7,7 +7,6 @@
 // lies in as many frames as there are around it. The time must follow the
 // bends alone, not the bends times the frames, and a text that a link writes
 // once must not be laid out and kept for each of its edges.
-#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -16,6 +15,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "work_meter.hpp"
 
 namespace {
 
@@ -25,15 +25,15 @@ namespace {
 constexpr double kSoonSeconds = 8.0;
 
 void check_soon(const std::string& source) {
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     CHECK(cdiagram::render(source).height > 0.0);
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-    CHECK(elapsed.count() < kSoonSeconds);
+    const double elapsed = ckplots_bounds::processor_seconds() - started;
+    CHECK(elapsed < kSoonSeconds);
 }
 
 /// Why `source` is refused; nothing if it is drawn.
 std::string refusal(const std::string& source) {
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     std::string why;
     try {
         (void)cdiagram::render(source);
@@ -41,8 +41,8 @@ std::string refusal(const std::string& source) {
         CHECK(e.structured() != nullptr && e.structured()->is(cworks::ErrorCode::ValidationFailed));
         if (e.structured() != nullptr) why = e.structured()->summary;
     }
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-    CHECK(elapsed.count() < kSoonSeconds);
+    const double elapsed = ckplots_bounds::processor_seconds() - started;
+    CHECK(elapsed < kSoonSeconds);
     return why;
 }
 

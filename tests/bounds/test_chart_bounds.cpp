@@ -6,7 +6,6 @@
 // any amount of work, so each has a limit and is refused past it. Large data
 // is not refused; the cases at the end hold the charts to a cost in proportion
 // to it (they took minutes when a step was quadratic).
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -23,6 +22,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "work_meter.hpp"
 
 using namespace cplot;
 
@@ -32,9 +32,9 @@ constexpr double kFastSeconds = 5.0; ///< a refusal, with a margin for a busy ma
 constexpr double kDrawSeconds = 30.0;
 
 double seconds(const std::function<void()>& work) {
-    const auto started = std::chrono::steady_clock::now();
+    const double started = ckplots_bounds::processor_seconds();
     work();
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    return ckplots_bounds::processor_seconds() - started;
 }
 
 /// Building the figure fails with a reason that mentions `needle`, quickly.

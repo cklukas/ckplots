@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <new>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cplot/svg.hpp>
@@ -277,21 +279,28 @@ cplot::Scene render_source(std::string_view source, const RenderOptions& options
 } // namespace
 
 cplot::Scene render(std::string_view source, const RenderOptions& options) {
-    // A caller is promised one type of error. Anything else that gets here is
-    // a fault of the library, or of an extension, and is told as one: it must
-    // not end a program that catches what is documented.
+    // A caller is promised one type of error. What a chart of cplot or a renderer
+    // of the host reports as its own type is passed on under that type, with what
+    // it says about the cause. Any other exception is a fault of the library or of
+    // an extension, and is told as one: it must not end a program that catches
+    // what is documented. The new error is thrown after the handler has finished,
+    // for the reason that render_chart() gives.
+    std::optional<cworks::AppError> failure;
     try {
         return render_source(source, options);
-    } catch (const cworks::Error&) {
+    } catch (const Error&) {
         throw;
+    } catch (const cworks::Error& error) {
+        failure = error.structured() != nullptr ? *error.structured() : cworks::validation_failed({});
+        failure->summary = error.what();
     } catch (const std::bad_alloc&) {
-        throw Error(cworks::validation_failed("the diagram is too large to be drawn: there is not enough memory"));
+        failure = cworks::validation_failed("the diagram is too large to be drawn: there is not enough memory");
     } catch (const std::exception& error) {
-        cworks::AppError fault = cworks::from_exception(error);
-        fault.summary = "the diagram could not be drawn, because of a fault in the program (" +
-                        std::string(error.what()) + ")";
-        throw Error(std::move(fault));
+        failure = cworks::from_exception(error);
+        failure->summary = "the diagram could not be drawn, because of a fault in the program (" +
+                           std::string(error.what()) + ")";
     }
+    throw Error(std::move(*failure));
 }
 
 cworks::Diagnostics check(std::string_view source) {
@@ -300,7 +309,7 @@ cworks::Diagnostics check(std::string_view source) {
     options.diagnostics = &diagnostics; // collect non-fatal (skipped-line) reports
     try {
         (void)render(source, options);
-    } catch (const cworks::Error& e) {
+    } catch (const Error& e) {
         // A fatal parse/layout error becomes the terminal Error diagnostic,
         // after any non-fatal warnings already recorded during rendering.
         diagnostics.push_back({cworks::Diagnostic::Severity::Error, e.what()});
