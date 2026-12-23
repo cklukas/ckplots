@@ -406,3 +406,12 @@ TEST_CASE("c4: any set of relations is drawn without a false one") {
         (void)check_clean(source, ends);
     }
 }
+
+TEST_CASE("c4: what is written twice is reported, and the last counts") {
+    const Drawing d = drawn("C4Context\n  title One\n  title Two\n  System(a, \"A\", \"first\", $descr=\"second\")\n"
+                            "  UpdateLayoutConfig($c4ShapeInRow=\"2\")\n  UpdateLayoutConfig($c4ShapeInRow=\"3\")\n");
+    CHECK(d.reports("(line 3): 'title' stands in line 2 already"));
+    CHECK(d.reports("(line 4): System has 'descr' twice; 'second' counts, not 'first'"));
+    CHECK(d.reports("(line 6): 'c4ShapeInRow' stands in line 5 already"));
+    CHECK(d.shows("second") && !d.mentions("first"));
+}

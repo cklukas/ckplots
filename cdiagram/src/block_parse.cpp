@@ -173,6 +173,8 @@ private:
         const std::string value(cursor.take_name());
         Block& around = block(open_.back());
         const std::optional<int> count = whole_number(value);
+        if (value == "auto" || (count && *count >= 1))
+            columns_of_[open_.back()](options_, document_.type_name(), line_, "columns");
         if (value == "auto") {
             around.columns = 0;
         } else if (count && *count >= 1) {
@@ -442,6 +444,7 @@ private:
     std::map<std::string, int> by_id_;
     std::vector<std::pair<std::string, std::size_t>> styled_;  ///< named by style and class
     std::vector<int> open_;  ///< the composites around the line that is read
+    std::map<int, OncePerDiagram> columns_of_;  ///< the `columns` lines of each composite
     std::size_t line_ = 0;
 };
 
