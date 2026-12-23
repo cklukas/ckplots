@@ -468,9 +468,10 @@ that contradicts earlier ones is reported with its line, and its connection is
 led around. Mermaid does not say so.
 
 A line never touches a service or junction it does not belong to, and never
-shares a stretch with another line. Where two lines cross, the level one is
-interrupted. The same source always gives the same picture, so `randomize` is
-reported.
+shares a stretch with another line. Where two lines cross, one of them is
+interrupted: the level one, or the upright one where the gap would hide an end
+or a bend of the level one. The same source always gives the same picture, so
+`randomize` is reported.
 
 ## C4 diagram
 
