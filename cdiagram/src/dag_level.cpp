@@ -2382,13 +2382,13 @@ Layout Component::finish() {
     out.labels.resize(static_cast<std::size_t>(m_));
     out.from_labels.resize(static_cast<std::size_t>(m_));
     out.to_labels.resize(static_cast<std::size_t>(m_));
-    std::vector<int> below(static_cast<std::size_t>(n_), 0), above = below;
+    std::vector<int> leaving(static_cast<std::size_t>(n_), 0), arriving = leaving;
     for (const std::vector<int>& chain : chain_) {
         if (chain.size() < 2) continue;
-        if (chain.front() < n_) ++below[chain.front()];
-        if (chain.back() < n_) ++above[chain.back()];
+        if (chain.front() < n_) ++leaving[chain.front()];
+        if (chain.back() < n_) ++arriving[chain.back()];
     }
-    for (int i = 0; i < n_; ++i) out.crowd.push_back(std::max(below[i], above[i]));
+    for (int i = 0; i < n_; ++i) out.crowd.push_back(std::max(leaving[i], arriving[i]));
     for (int i = 0; i < n_; ++i) out.centers[i] = {x_[i], center_[items_[i].layer]};
     out.frames = frames();
     draw_loops(out);
