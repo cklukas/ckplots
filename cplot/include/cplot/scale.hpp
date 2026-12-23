@@ -22,6 +22,8 @@ public:
     Scale() = default;
 
     static Scale linear(double lo, double hi);
+    /// Logarithmic scales. Both ends must be positive: throws cplot::Error
+    /// otherwise, as a figure does for data without a place on such an axis.
     static Scale log10(double lo, double hi);
     static Scale log2(double lo, double hi);
     /// Natural-log (base e) scale.
@@ -65,21 +67,20 @@ public:
     double pixel_lo() const { return px_lo_; }
     double pixel_hi() const { return px_hi_; }
 
-    /// Map a data value to a pixel coordinate.
+    /// Map a data value to a pixel coordinate. On a logarithmic scale a value
+    /// at or below zero maps to the near end of the axis, which is where a bar
+    /// starts; it is no place for a data point (see has_position).
     double map(double value) const;
+
+    /// Whether `value` has a place on this scale: false for a value that is
+    /// not finite, for zero and below on a logarithmic scale, and where a
+    /// custom transform is not defined. A figure refuses data without one.
+    bool has_position(double value) const;
 
     /// Map a pixel coordinate back to a data value: the inverse of map()
     /// for every kind but Category (a pixel lands in a band, not a single
     /// point — callers recover the index with floor/clamp themselves) and
     /// Mirrored's centre gap (no data value lives there; returns 0.0).
-    ///
-    /// Built on the library's deterministic `cworks::exp`/`cworks::pow`
-    /// rather than forward_value()'s libm, unlike map() itself. That
-    /// asymmetry is deliberate, not an oversight — see forward_value()'s
-    /// own comment for why map() may use libm and unmap() may not: an
-    /// unmapped value is data a caller can persist or branch on exactly,
-    /// which is precisely the condition that comment names as reversing
-    /// the choice.
     double unmap(double pixel) const;
 
     /// Width of the centre gap in pixels (Mirrored only; 0 otherwise).
@@ -109,6 +110,8 @@ public:
     void set_tick_domain(double lo, double hi);
 
 private:
+    static Scale logarithmic(ScaleKind kind, double lo, double hi);
+
     /// The scale's forward transform: the space in which pixel positions
     /// interpolate linearly. The identity for linear, datetime, category and
     /// mirrored scales; a logarithm, the symlog compression, or the

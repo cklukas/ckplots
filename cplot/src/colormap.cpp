@@ -157,18 +157,19 @@ Color ColorScale::color(double value, double data_min, double data_max) const {
     if (!std::isfinite(value)) return missing;
     const double lo = minimum.value_or(data_min);
     const double hi = maximum.value_or(data_max);
+    // Where the value lies between two others; in halves when their distance
+    // is larger than a double holds.
+    const auto share = [value](double from, double to) {
+        const double span = to - from;
+        if (std::isfinite(span)) return span != 0.0 ? (value - from) / span : 0.5;
+        return (value / 2.0 - from / 2.0) / (to / 2.0 - from / 2.0);
+    };
     double t = 0.5;
-    if (midpoint && lo < *midpoint && *midpoint < hi) {
-        if (value <= *midpoint) {
-            t = 0.5 * (value - lo) / (*midpoint - lo);
-        } else {
-            t = 0.5 + 0.5 * (value - *midpoint) / (hi - *midpoint);
-        }
-    } else {
-        const double span = hi - lo;
-        t = span != 0.0 ? (value - lo) / span : 0.5;
-    }
-    t = std::clamp(t, 0.0, 1.0);
+    if (midpoint && lo < *midpoint && *midpoint < hi)
+        t = value <= *midpoint ? 0.5 * share(lo, *midpoint) : 0.5 + 0.5 * share(*midpoint, hi);
+    else
+        t = share(lo, hi);
+    t = std::isfinite(t) ? std::clamp(t, 0.0, 1.0) : 0.5;
     if (reverse) t = 1.0 - t;
     return sample_colormap(colormap, t);
 }

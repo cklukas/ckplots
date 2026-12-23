@@ -23,6 +23,15 @@ namespace cplot {
 /// RenderLimits::picture_pixels and of every decoder's `max_pixels`.
 inline constexpr std::uint64_t kMaxPicturePixels = 100'000'000ULL;
 
+/// The most bins one histogram can have. A bin is a bar, and even a very wide
+/// picture has far fewer columns of pixels than this; a count beyond it is a
+/// bin width that does not suit the data's unit.
+inline constexpr std::uint64_t kMaxHistogramBins = 100'000ULL;
+
+/// The most levels one contour plot can have. Every level is traced through the
+/// whole grid, and more than a few dozen cannot be told apart.
+inline constexpr std::uint64_t kMaxContourLevels = 1'000ULL;
+
 /// Resource bounds enforced while building and rendering a figure.
 struct RenderLimits {
     /// Data points in a single series. Soft: a chart past this is

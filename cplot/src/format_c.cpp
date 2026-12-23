@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 #include "format_c.hpp"
+#include "number_format.hpp"
 
 #include <charconv>
 #include <clocale>
@@ -43,13 +44,7 @@ namespace {
 
 namespace {
 
-/// One conversion specification: %[flags][width][.precision][length]conv.
-struct Spec {
-    bool left = false, plus = false, space = false, alternate = false, zero = false;
-    int width = 0;
-    int precision = -1; ///< -1: not given
-    char conversion = '\0';
-};
+using Spec = ConversionSpec;
 
 /// `body` (digits, with any radix point and exponent) padded to the spec's
 /// width with its sign and prefix in front: zero padding goes between the
@@ -172,6 +167,12 @@ void format_integer(std::string& out, const Spec& spec, bool negative, Unsigned 
 }
 
 } // namespace
+
+std::string format_spec(const ConversionSpec& spec, double value) {
+    std::string out;
+    format_floating(out, spec, value);
+    return out;
+}
 
 std::string format_c(const char* fmt, ...) {
     // Formatted here rather than by the C runtime: printf's rounding of a

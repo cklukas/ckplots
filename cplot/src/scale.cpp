@@ -6,8 +6,11 @@
 #include <cmath>
 
 #include <ckplots/math.hpp>
+#include <cworks/app_error.hpp>
 
+#include "cplot/error.hpp"
 #include "cplot/registry.hpp"
+#include "cplot/ticks.hpp"
 #include "decade.hpp"
 
 namespace cplot {
@@ -21,32 +24,24 @@ Scale Scale::linear(double lo, double hi) {
     return s;
 }
 
-Scale Scale::log10(double lo, double hi) {
+Scale Scale::logarithmic(ScaleKind kind, double lo, double hi) {
+    // Zero has no logarithm: a scale that put a small positive number in its
+    // place would draw every value somewhere, and somewhere is wrong.
+    if (!(lo > 0.0 && hi > 0.0))
+        throw Error(cworks::validation_failed("a logarithmic scale needs a positive range, got " +
+                                              detail::format_value(lo) + " to " +
+                                              detail::format_value(hi)));
     Scale s;
-    s.kind_ = ScaleKind::Log10;
-    s.lo_ = lo > 0 ? lo : 1e-12;
-    s.hi_ = hi > 0 ? hi : 1.0;
+    s.kind_ = kind;
+    s.lo_ = lo;
+    s.hi_ = hi;
     s.cache_domain();
     return s;
 }
 
-Scale Scale::log2(double lo, double hi) {
-    Scale s;
-    s.kind_ = ScaleKind::Log2;
-    s.lo_ = lo > 0 ? lo : 1e-12;
-    s.hi_ = hi > 0 ? hi : 1.0;
-    s.cache_domain();
-    return s;
-}
-
-Scale Scale::ln(double lo, double hi) {
-    Scale s;
-    s.kind_ = ScaleKind::Ln;
-    s.lo_ = lo > 0 ? lo : 1e-12;
-    s.hi_ = hi > 0 ? hi : 1.0;
-    s.cache_domain();
-    return s;
-}
+Scale Scale::log10(double lo, double hi) { return logarithmic(ScaleKind::Log10, lo, hi); }
+Scale Scale::log2(double lo, double hi) { return logarithmic(ScaleKind::Log2, lo, hi); }
+Scale Scale::ln(double lo, double hi) { return logarithmic(ScaleKind::Ln, lo, hi); }
 
 Scale Scale::symlog(double lo, double hi, double linthresh) {
     Scale s;
@@ -100,42 +95,11 @@ Scale Scale::category(std::vector<std::string> categories) {
     return s;
 }
 
-/// WHY THIS ONE KEEPS libm, when the tick and domain-snapping paths do not
-/// (see decade.hpp). Everything else in this library that reaches a *discrete*
-/// decision — a floor, a ceil, a threshold ladder — now decides it by exact
-/// comparison, because there a last-bit difference between two C libraries
-/// becomes a different integer and a visibly different chart. This function
-/// reaches no discrete decision: its result is a pixel coordinate, and every
-/// consumer puts a coarse grid in front of it (SVG and PDF print through
-/// `%.2f`, the rasterizer quantizes coverage to one byte in 256). A grid of
-/// 10^-2 against an ulp of 10^-16 is fourteen orders of magnitude of margin,
-/// and it was measured rather than assumed: perturbing every `log` result in
-/// the library by one ulp — 1 059 369 of them — moved not one byte of any
-/// rendered golden, and the SVG path needs a relative error of 10^-4 before
-/// a single byte changes.
-///
-/// The `log10` of the Symlog branch is the same decision on the same
-/// evidence: 8 802 perturbed `log10` results across 28 executed sites moved
-/// no byte of any golden either, and the value it produces is a position in
-/// the same `%.2f` grid.
-///
-/// The price of converting it anyway is not small, because this runs once
-/// per mapped point rather than once per axis. Measured at -O2 on 4 000 000
-/// values: `Scale::map` on a log axis costs 4.4 ns with `std::log` and
-/// 110.3 ns with the deterministic `cworks::log`, and a 1 000 000-point
-/// log-axis `build_scene` goes from 9.5 ms to 115.0 ms — 12x for a
-/// divergence that six to eleven orders of magnitude of headroom say cannot
-/// reach the output. It is one function deliberately, and not half of one:
-/// splitting the kernels — a deterministic `log` for the cached endpoints
-/// and libm's per point — would stop `map(domain_lo())` landing exactly on
-/// the pixel edge, so the choice is all or nothing.
-///
-/// What would reverse it: a consumer that puts a discrete decision on a
-/// mapped coordinate (an integer pixel snap, a clip test at an exact
-/// boundary), or a rendered format without the `%.2f` grid. unmap() below
-/// is exactly that consumer — an interactive caller may persist or branch
-/// on the value it returns — so it is built on the deterministic kernel
-/// instead, at the same 12x this function's measurement would have paid.
+/// The logarithms come from the library's own kernels, not from the platform's
+/// libm: a drawing must be the same bytes everywhere, and a coordinate that
+/// falls on the edge of the two printed digits would not be. The kernel costs
+/// about a tenth of a microsecond per point; cache_domain() keeps the two ends
+/// from being computed again for each.
 double Scale::forward_value(double value) const {
     switch (kind_) {
     case ScaleKind::Log10:
@@ -218,6 +182,20 @@ double Scale::map(double value) const {
     }
     }
     return px_lo_ + t * (px_hi_ - px_lo_);
+}
+
+bool Scale::has_position(double value) const {
+    if (!std::isfinite(value)) return false;
+    switch (kind_) {
+    case ScaleKind::Log10:
+    case ScaleKind::Log2:
+    case ScaleKind::Ln:
+        return value > 0.0;
+    case ScaleKind::Custom:
+        return std::isfinite(forward_(value));
+    default:
+        return true;
+    }
 }
 
 double Scale::unmap(double pixel) const {
