@@ -191,3 +191,64 @@ TEST_CASE("bounds: a layered graph has at most 65536 routing points") {
     for (int i = 0; i < 400; ++i) source += "  c0 --> c199\n";
     check_refused(source, "graph exceeds 65536 routing points");
 }
+
+namespace {
+
+/// `count` pieces made by `piece(i)`, one after the other.
+template <class Piece>
+std::string repeated(int count, Piece piece) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += piece(i);
+    return out;
+}
+
+/// Rendering `source` ends in time, whether with a picture or a refusal.
+void check_quick(const std::string& source) {
+    const auto started = std::chrono::steady_clock::now();
+    try {
+        (void)render(source);
+    } catch (const cdiagram::Error&) {
+        // Refused; what counts here is that it did not take long.
+    }
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+    CHECK(elapsed.count() < kFastSeconds);
+}
+
+} // namespace
+
+TEST_CASE("bounds: a state diagram has at most 1024 states, 128 composite states and 4096 transitions") {
+    const std::string head = "stateDiagram-v2\n";
+    check_refused(head + repeated(1025, [](int i) { return "s" + std::to_string(i) + "\n"; }),
+                  "state (line 1026): more than 1024 states");
+    check_refused(head + repeated(129, [](int i) { return "state s" + std::to_string(i) + " {\na\n}\n"; }),
+                  "more than 128 composite states");
+    check_refused(head + repeated(4097, [](int) { return std::string("a --> b\n"); }), "more than 4096 transitions");
+    check_refused(head + repeated(1025, [](int) { return std::string("note right of a : x\n"); }), "more than 1024 notes");
+    // A state with notes beside it takes a place among the composite states.
+    check_refused(head + repeated(129, [](int i) { return "note right of s" + std::to_string(i) + " : x\n"; }),
+                  "states with notes beside them");
+}
+
+TEST_CASE("bounds: state diagrams built to be slow are not") {
+    const std::string head = "stateDiagram-v2\n";
+    // Nested, never closed, and closed too often.
+    check_quick(head + repeated(120, [](int i) { return "state s" + std::to_string(i) + " {\n"; }) + "a --> b\n");
+    check_quick(head + repeated(200000, [](int) { return std::string("state a {\n"); }));
+    check_quick(head + "a\n" + std::string(200000, '}'));
+    // Notes that end nowhere, or all at the same place.
+    check_quick(head + repeated(1000, [](int) { return std::string("note right of a\n"); }) + "end note\n");
+    check_quick(head + repeated(200000, [](int) { return std::string("end note\n"); }) + "a\n");
+    check_quick(head + "note right of a\n" + repeated(100000, [](int) { return std::string("title x\n"); }) + "a\n");
+    // Long statements.
+    check_quick(head + "a : " + std::string(200000, ';') + "\n");
+    check_quick(head + "a : " + std::string(200000, '}') + "\n");
+    check_quick(head + "state x {\na : " + repeated(50000, [](int) { return std::string("};"); }) + "\n");
+    check_quick(head + "a" + repeated(4000, [](int) { return std::string(" --> a"); }) + "\n");
+    check_quick(head + "a" + repeated(50000, [](int) { return std::string(":::b"); }) + "\n");
+    check_quick(head + "class " + repeated(50000, [](int) { return std::string("a,"); }) + "a b\n");
+    // Notes, loops and transitions back to the frame in the hundreds.
+    check_quick(head + repeated(500, [](int) { return std::string("note right of a : x\na --> a : y\n"); }));
+    check_quick(head + "state x {\n" +
+                repeated(400, [](int i) { return "x --> s" + std::to_string(i % 40) + " : y\n"; }) + "}\n");
+    check_quick(head + repeated(100, [](int i) { return "a" + std::to_string(i) + " --> b\n--\n"; }));
+}

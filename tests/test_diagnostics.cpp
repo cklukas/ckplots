@@ -61,7 +61,7 @@ const std::vector<Case>& cases() {
         {"sankey",
          "sankey-beta\nA,B,5\nbad,row\n", "bad"},
         {"state",
-         "stateDiagram-v2\n  [*] --> A\n  note left of A : x\n", "note"},
+         "stateDiagram-v2\n  [*] --> A\n  scale 350 width\n", "scale"},
         {"timeline",
          "timeline\n  title X\n  section S\n  classDef bad fill:#f00\n", "classDef"},
         {"treemap",
