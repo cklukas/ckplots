@@ -107,7 +107,7 @@ Marker right_marker(const std::string& m) {
     return Marker::None;
 }
 
-CModel parse_class(std::string_view source, const RenderOptions& options) {
+CModel parse_class(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {
         "class", "classDef", "style", "cssClass", "callback",
@@ -264,7 +264,7 @@ Point unit(Point a, Point b) {
 
 } // namespace
 
-cplot::Scene build_class(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_class(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     CModel model = parse_class(source, options);

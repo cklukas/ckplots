@@ -185,6 +185,17 @@ std::vector<FlowPart> split_flow(const std::string& s, const std::string& file, 
     return parts;
 }
 
+/// The offset past the quoted scalar that `text` begins with, or npos.
+std::size_t quoted_key_end(const std::string& text) {
+    if (text.empty() || (text.front() != '"' && text.front() != '\'')) return std::string::npos;
+    QuoteScan scan;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        scan.consume(text[i]);
+        if (!scan.inside()) return i + 1;
+    }
+    return std::string::npos;
+}
+
 constexpr int kMaxYamlNestingDepth = 128;
 
 YamlNode parse_scalar_text(std::string text, const std::string& file, int line,
@@ -222,7 +233,13 @@ YamlNode parse_scalar_text(std::string text, const std::string& file, int line,
         std::set<std::string, std::less<>> keys;
         for (const FlowPart& part : split_flow(text.substr(1, text.size() - 2), file, line,
                                                checkpoint)) {
-            const std::size_t colon = find_key_colon(part.text, checkpoint);
+            // A quoted key of a flow mapping may have its value right behind
+            // the colon, as JSON is written: {"width":300}.
+            std::size_t colon = find_key_colon(part.text, checkpoint);
+            if (const std::size_t end = quoted_key_end(part.text); end != std::string::npos) {
+                const std::size_t next = part.text.find_first_not_of(" \t\r", end);
+                if (next != std::string::npos && part.text[next] == ':') colon = next;
+            }
             if (colon == std::string::npos)
                 fail(file, line, "expected 'key: value' inside {...}, got '" + part.text + "'");
             std::string key = trim(part.text.substr(0, colon));

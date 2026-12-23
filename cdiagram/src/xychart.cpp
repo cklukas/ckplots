@@ -46,6 +46,7 @@
 #include "chart_adapter.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "source.hpp"
 
 namespace cdiagram::detail {
@@ -832,14 +833,14 @@ void draw_series(cplot::Figure& figure, cplot::Axes& panel, const Series& entry,
 
 } // namespace
 
-cplot::Scene build_xychart(std::string_view source,
+cplot::Scene build_xychart(const Document& source,
                            const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
-    const LineStarts starts(source);
+    const LineStarts starts(source.text());
     const FrontMatter matter(source, options, "xyChart");
     const bool horizontal =
         !lines.empty() && horizontal_orientation(lines.front(), matter, options);
-    std::string title;
+    std::string title = plain_text(source.title(), {&options, kType, 0});
     std::string subtitle;
     AxisSpec x_axis;
     AxisSpec y_axis;
@@ -879,9 +880,7 @@ cplot::Scene build_xychart(std::string_view source,
             continue;
         }
         series_above = keyword == "bar" || keyword == "line" || keyword == "scatter";
-        if (keyword == "title") {
-            title = unquote(cworks::trim(line.substr(5)));
-        } else if (keyword == "subtitle") {
+        if (keyword == "subtitle") {
             subtitle = unquote(cworks::trim(line.substr(8)));
         } else if (keyword == "x-axis") {
             x_axis_line = source_line;

@@ -31,6 +31,8 @@ Scene base_scene(const Figure& fig, const std::string& chart_title) {
     scene.height = fig.height();
     scene.background = fig.current_theme().page_background;
     scene.meta_title = !fig.metadata().title.empty() ? fig.metadata().title : chart_title;
+    scene.meta_label = "Chart";
+    scene.meta_role_description = "chart";
     scene.meta_description = !fig.metadata().description.empty() ? fig.metadata().description
                                                                  : fig.metadata().alt_text;
     scene.meta_extra = fig.metadata().extra;

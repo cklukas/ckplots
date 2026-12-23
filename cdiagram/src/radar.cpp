@@ -17,6 +17,7 @@
 #include "chart_adapter.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "source.hpp"
 
 namespace cdiagram::detail {
@@ -82,9 +83,9 @@ bool starts_with_word(const std::string& line, std::string_view kw) {
 
 } // namespace
 
-cplot::Scene build_radar(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
-    std::string title;
+    std::string title = plain_text(source.title(), {&options, "radar", 0});
     std::vector<std::string> axes;
     std::vector<Curve> curves;
     double max_value = 0.0;
@@ -92,9 +93,7 @@ cplot::Scene build_radar(std::string_view source, const RenderOptions& options) 
     for (std::size_t li = 1; li < lines.size(); ++li) {
         const std::string& l = lines[li].text;
         const std::size_t number = lines[li].number;
-        if (starts_with_word(l, "title")) {
-            title = entry_label(cworks::trim(l.substr(5)));
-        } else if (starts_with_word(l, "axis")) {
+        if (starts_with_word(l, "axis")) {
             for (const std::string& item : split_top(cworks::trim(l.substr(4)), ','))
                 axes.push_back(entry_label(item));
         } else if (starts_with_word(l, "curve")) {

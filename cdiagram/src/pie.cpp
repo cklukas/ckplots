@@ -16,6 +16,7 @@
 #include "chart_adapter.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "source.hpp"
 
 namespace cdiagram::detail {
@@ -34,13 +35,7 @@ struct PieModel {
     std::vector<Slice> slices;
 };
 
-bool starts_word(const std::string& line, const char* word) {
-    const std::string w = word;
-    if (line.compare(0, w.size(), w) != 0) return false;
-    return line.size() == w.size() || line[w.size()] == ' ' || line[w.size()] == '\t';
-}
-
-PieModel parse_pie(std::string_view source, const RenderOptions& options) {
+PieModel parse_pie(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     // Directives that are valid Mermaid for a pie but declared on the
     // header line (title, showData) or carry no visual (accessibility
@@ -49,13 +44,14 @@ PieModel parse_pie(std::string_view source, const RenderOptions& options) {
                                                     "accDescr"};
     PieModel model;
 
-    // Header: "pie" then optional "showData" then optional "title …".
+    // Header: "pie" then optional "showData". A "title …" there or on a line
+    // of its own has become the document's title.
     std::string rest = cworks::trim(lines.front().text.substr(3));
     if (starts_word(rest, "showData")) {
         model.show_data = true;
         rest = cworks::trim(rest.substr(8));
     }
-    if (starts_word(rest, "title")) model.title = cworks::trim(rest.substr(5));
+    model.title = plain_text(source.title(), {&options, "pie", 0});
 
     for (std::size_t i = 1; i < lines.size(); ++i) {
         const std::string& line = lines[i].text;
@@ -106,7 +102,7 @@ PieModel parse_pie(std::string_view source, const RenderOptions& options) {
 
 } // namespace
 
-cplot::Scene build_pie(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_pie(const Document& source, const RenderOptions& options) {
     PieModel model = parse_pie(source, options);
 
     // Descending by value, stable in source order (Mermaid's ordering).

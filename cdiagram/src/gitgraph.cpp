@@ -66,7 +66,7 @@ std::string keyed(const std::string& line, const std::string& key) {
 
 } // namespace
 
-cplot::Scene build_git(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_git(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const std::vector<SourceLine> lines = significant_lines(source);

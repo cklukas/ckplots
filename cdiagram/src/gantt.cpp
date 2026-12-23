@@ -123,7 +123,7 @@ Color status_color(Status s, const DiagramStyle& sty) {
 
 } // namespace
 
-cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_gantt(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const FrontMatter matter(source, options, "gantt");
@@ -134,7 +134,6 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
         diagnose_unsupported(options, "gantt", 1, "displayMode: compact",
                              "compact row packing is not yet supported");
     const std::vector<SourceLine> lines = significant_lines(source);
-    std::string title;
     std::vector<std::string> sections;
     std::vector<GTask> tasks;
     LinkTable links;  ///< task id (or name) -> hyperlink (click …)
@@ -144,10 +143,6 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
     for (std::size_t li = 1; li < lines.size(); ++li) {
         const std::string& line = lines[li].text;
         const std::size_t number = lines[li].number;
-        if (line.rfind("title ", 0) == 0) {
-            title = cworks::trim(line.substr(6));
-            continue;
-        }
         // Interaction: `click <task-id> "url" ["tip"] [_target]` attaches a
         // hyperlink to the task's bar (its id, or its name when it has none).
         // JS callback forms carry no URL and cannot be exported, so they are
@@ -241,11 +236,9 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
         throw Error(cworks::validation_failed("gantt: timespan exceeds 3650 days"));
 
     const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
     const Font section_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
     const double line_h = font.size * 1.4;
     const double margin = 24.0;
-    const double title_h = title.empty() ? 0.0 : title_font.size * 1.9;
     const double row_h = line_h + 12.0;
     const double axis_h = line_h + 6.0;
 
@@ -271,17 +264,13 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
     }
 
     const double chart_x = margin + name_w;
-    const double rows_top = margin + title_h + axis_h;
+    const double rows_top = margin + axis_h;
 
     Canvas canvas;
     canvas.background = sty.page;
     canvas.width = chart_x + chart_w + margin;
     canvas.height = rows_top + rows * row_h + margin;
-    canvas.title = title;
 
-    if (!title.empty())
-        canvas.text({canvas.width / 2.0, margin}, title, title_font, sty.text,
-                    HAlign::Center, VAlign::Top);
 
     // Weekly gridlines with date labels.
     ShapeStyle grid;
@@ -291,7 +280,7 @@ cplot::Scene build_gantt(std::string_view source, const RenderOptions& options) 
     for (double d = 0.0; d <= span + 0.001; d += 7.0) {
         const double gx = chart_x + d * scale;
         canvas.line({gx, rows_top}, {gx, grid_bottom}, grid);
-        canvas.text({gx, margin + title_h}, format_day(min_day + d),
+        canvas.text({gx, margin}, format_day(min_day + d),
                     font.with_size(font.size - 1.5), sty.muted, HAlign::Center,
                     VAlign::Top);
     }

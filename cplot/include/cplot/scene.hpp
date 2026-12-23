@@ -714,6 +714,13 @@ struct Scene {
 
     std::string meta_title;       ///< SVG `<title>`
     std::string meta_description; ///< SVG `<desc>`
+    /// The accessible name of a picture without a title ("Sequence diagram"):
+    /// SVG `aria-label`. Unlike `<title>` it shows no tooltip. Not used when
+    /// `meta_title` is set.
+    std::string meta_label;
+    /// What kind of picture this is, for a screen reader to say in place of
+    /// "image": SVG `aria-roledescription`. Empty = none.
+    std::string meta_role_description;
     std::string meta_generator;   ///< SVG `<metadata>` stamp (version/profile)
     std::vector<std::pair<std::string, std::string>> meta_extra; ///< extra metadata
     std::string svg_width_attr;   ///< output width ("85mm"); SVG and PDF; empty = scene px

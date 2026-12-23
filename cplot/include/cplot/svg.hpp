@@ -7,6 +7,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <cworks/cancel_token.hpp>
@@ -50,13 +51,23 @@ void set_svg_pixel_encoder(SvgPixelEncoder encoder);
 SvgFontEmbedder svg_font_embedder();
 SvgPixelEncoder svg_pixel_encoder();
 
+/// Whether following `href` would run a script, or open a document written
+/// into the address itself, in the page that shows the picture: an address
+/// with the scheme `javascript:`, `vbscript:` or `data:`, however it is
+/// spelled — in any case, and with the white space and control characters a
+/// browser skips. Diagram and chart text often comes from someone other than
+/// the owner of the page, so these links are never written by default.
+bool is_script_link(std::string_view href);
+
 /// Renders a Scene into a deterministic, standalone SVG document.
 /// No timestamps, no random IDs — identical scenes yield identical bytes.
 class SvgRenderer {
 public:
     struct Options {
         /// Prefix for every generated element id (e.g. `clipPath` ids). Empty
-        /// keeps the historical bare ids and byte-identical output. Set a unique
+        /// keeps the historical bare ids; the ids of the title and the
+        /// description then carry a checksum of the picture, so that two
+        /// different pictures never share one. Set a unique
         /// prefix when several SVGs are inlined into one HTML document so their
         /// document-global ids cannot collide.
         std::string id_prefix{};
@@ -73,6 +84,10 @@ public:
         /// with cplot::Error naming it. Off, text names its font family
         /// and the viewer's fonts set it.
         bool embed_fonts = false;
+        /// Write links that is_script_link() names. Off, such a region gets
+        /// no anchor and the rest of the picture is unchanged. Turn it on
+        /// only for scenes whose text the host wrote itself.
+        bool allow_script_links = false;
     };
 
     SvgRenderer() = default;

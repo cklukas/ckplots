@@ -14,6 +14,7 @@
 #include "chart_adapter.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "styleprops.hpp"
 #include "source.hpp"
 
@@ -100,12 +101,13 @@ PointProps parse_point_props(std::string_view text, const RenderOptions& options
     return p;
 }
 
-cplot::Scene build_quadrant(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_quadrant(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> known = {
         "title",      "x-axis",     "y-axis",     "quadrant-1",
         "quadrant-2", "quadrant-3", "quadrant-4"};
     cplot::QuadrantChart chart;
+    chart.title = plain_text(source.title(), {&options, "quadrantChart", 0});
     std::map<std::string, PointProps> point_classes;  // classDef definitions
     struct PendingStyle {
         std::size_t point;
@@ -116,9 +118,7 @@ cplot::Scene build_quadrant(std::string_view source, const RenderOptions& option
     for (std::size_t index = 1; index < lines.size(); ++index) {
         const SourceLine& source_line = lines[index];
         const std::string& line = source_line.text;
-        if (starts_with(line, "title ")) {
-            chart.title = cworks::trim(line.substr(6));
-        } else if (starts_with(line, "x-axis")) {
+        if (starts_with(line, "x-axis")) {
             parse_endpoints(line.substr(6), chart.x_axis);
         } else if (starts_with(line, "y-axis")) {
             parse_endpoints(line.substr(6), chart.y_axis);

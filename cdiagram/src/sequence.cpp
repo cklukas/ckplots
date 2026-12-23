@@ -96,29 +96,11 @@ struct PBox {
 };
 
 struct SeqModel {
-    std::string title;
     std::vector<Participant> participants;
     std::vector<Step> steps;
     std::vector<PBox> boxes;
     LinkTable links;  ///< participant id -> hyperlink (link/links actor menus)
 };
-
-bool starts_word(const std::string& line, const char* word) {
-    const std::string w = word;
-    if (line.compare(0, w.size(), w) != 0) return false;
-    return line.size() == w.size() || line[w.size()] == ' ' || line[w.size()] == '\t';
-}
-
-/// Case-insensitive check that `line` begins with `word` as a token.
-bool starts_word_ci(const std::string& line, const char* word) {
-    std::string lower = line;
-    for (char& c : lower)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    std::string w = word;
-    for (char& c : w)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return starts_word(lower, w.c_str());
-}
 
 /// Find the arrow operator in `line`: the earliest position matching any
 /// token, longest token at that position. Returns false when none.
@@ -230,7 +212,7 @@ void parse_message(SeqModel& model, const std::string& line, std::size_t pos,
     model.steps.push_back(std::move(step));
 }
 
-SeqModel parse_sequence(std::string_view source, const RenderOptions& options) {
+SeqModel parse_sequence(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     SeqModel model;
     int open_blocks = 0;   // for matching-'end' diagnostics
@@ -254,10 +236,6 @@ SeqModel parse_sequence(std::string_view source, const RenderOptions& options) {
                     box.hi = std::max(box.hi, idx);
                 }
             }
-            continue;
-        }
-        if (starts_word(line, "title")) {
-            model.title = cworks::trim(line.substr(5));
             continue;
         }
         // C8: control blocks — alt/opt/loop/par with else/and dividers.
@@ -466,14 +444,13 @@ SeqModel parse_sequence(std::string_view source, const RenderOptions& options) {
 
 } // namespace
 
-cplot::Scene build_sequence(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_sequence(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const SeqModel model = parse_sequence(source, options);
     const std::size_t n = model.participants.size();
 
     const Font label_font = theme.base_font();
-    const Font title_font = theme.title_font();
     const double line_h = label_font.size * 1.35;
 
     const double box_h = 34.0;
@@ -485,7 +462,6 @@ cplot::Scene build_sequence(std::string_view source, const RenderOptions& option
     const double self_w = 44.0;     // self-message loop width
     const double note_pad_x = 10.0;
     const double note_pad_y = 7.0;
-    const double title_h = model.title.empty() ? 0.0 : title_font.size * 1.7;
 
     // Box widths from labels.
     std::vector<double> box_w(n);
@@ -605,7 +581,7 @@ cplot::Scene build_sequence(std::string_view source, const RenderOptions& option
     const double box_extra = (any_box ? 6.0 : 0.0) + (any_box_label ? line_h + 4.0 : 0.0);
 
     // Vertical layout: assign a y to each step, then the diagram bottom.
-    const double first_y = margin + title_h + box_extra + box_h + 28.0;
+    const double first_y = margin + box_extra + box_h + 28.0;
     std::vector<double> step_y(model.steps.size(), 0.0);
     double y = first_y;
     for (std::size_t i = 0; i < model.steps.size(); ++i) {
@@ -685,20 +661,16 @@ cplot::Scene build_sequence(std::string_view source, const RenderOptions& option
 
     Canvas canvas;
     canvas.background = sty.page;
-    canvas.title = model.title;
     canvas.width = right - left + 2.0 * margin;
     canvas.height = bottom + margin;
 
-    if (!model.title.empty())
-        canvas.text({canvas.width / 2.0, margin}, model.title, title_font, sty.text,
-                    HAlign::Center, VAlign::Top);
 
     // Lifelines (behind everything).
     ShapeStyle lifeline;
     lifeline.stroke = sty.grid;
     lifeline.stroke_width = 1.0;
     lifeline.dash = cplot::DashPattern{{3.0, 3.0}};
-    const double top_y = margin + title_h + box_extra;
+    const double top_y = margin + box_extra;
     for (std::size_t i = 0; i < n; ++i)
         canvas.line({X(i), top_y + box_h}, {X(i), bottom}, lifeline);
 
@@ -707,7 +679,7 @@ cplot::Scene build_sequence(std::string_view source, const RenderOptions& option
         if (!b.has_members) continue;
         const double gx0 = X(b.lo) - box_w[b.lo] / 2.0 - 10.0;
         const double gx1 = X(b.hi) + box_w[b.hi] / 2.0 + 10.0;
-        const double gy0 = margin + title_h;
+        const double gy0 = margin;
         const double gy1 = top_y + box_h + 6.0;
         if (b.fill) {
             ShapeStyle group;

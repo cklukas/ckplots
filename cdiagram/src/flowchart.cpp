@@ -390,7 +390,7 @@ FlowDir parse_dir(std::string token) {
 
 
 
-FlowModel parse_flowchart(std::string_view source, const RenderOptions& options) {
+FlowModel parse_flowchart(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     FlowModel model;
     {  // header: "flowchart TD" / "graph LR"
@@ -838,7 +838,7 @@ void draw_shape(Canvas& canvas, const Node& node, Point c, DagNodeSize s,
 
 } // namespace
 
-cplot::Scene build_flowchart(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_flowchart(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const FlowModel model = parse_flowchart(source, options);
     const DiagramStyle sty = style_for(options);
@@ -889,7 +889,7 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
     // Authored placement (the documented front-matter extension) corrects the
     // computed layout; it never replaces it. A diagram with no block, or one
     // read by a renderer that ignores the key, draws exactly as it always did.
-    if (const Placement placement = Placement::parse(source, options.diagnostics);
+    if (const Placement placement = Placement::parse(source.text(), options.diagnostics);
         !placement.empty()) {
         std::vector<std::string> keys;
         keys.reserve(model.nodes.size());

@@ -33,7 +33,7 @@ struct Field {
 
 } // namespace
 
-cplot::Scene build_packet(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_packet(const Document& source, const RenderOptions& options) {
     const FrontMatter matter(source, options, "packet");
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);

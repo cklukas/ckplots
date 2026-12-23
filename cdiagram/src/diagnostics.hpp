@@ -65,17 +65,32 @@ inline void diagnose_unsupported(const RenderOptions& options, std::string_view 
     diagnose(options, cworks::Diagnostic::Severity::Warning, at_line(type, line, what));
 }
 
-/// Record a line the parser could not classify at all. Offers a
-/// did-you-mean when `token` is a near-miss of a known keyword. Warning
-/// severity: the line was skipped, the rest of the diagram still renders.
+/// `text` for a message: its first line, shortened to what a reader needs to
+/// find it, never inside a character.
+inline std::string excerpt(const std::string& text) {
+    constexpr std::size_t kLongest = 60;
+    const std::size_t line = text.find('\n');
+    std::size_t end = line == std::string::npos ? text.size() : line;
+    if (end > kLongest) {
+        end = kLongest;
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0U) == 0x80U) --end;
+    }
+    return end == text.size() ? text : text.substr(0, end) + "…";
+}
+
+/// Record a statement the parser could not classify at all. `statement` is
+/// its text or its first word; when that word is a near-miss of a known
+/// keyword the message says so. Warning severity: the statement was skipped,
+/// the rest of the diagram still renders.
 inline void diagnose_unrecognized(const RenderOptions& options, std::string_view type,
-                                  std::size_t line, const std::string& token,
+                                  std::size_t line, const std::string& statement,
                                   const std::vector<std::string>& known) {
     if (!options.diagnostics) return;
     std::string what = "unrecognized statement '";
-    what += token;
+    what += excerpt(statement);
     what += "'";
-    const std::string suggestion = cworks::closest_match(token, known);
+    const std::string suggestion =
+        cworks::closest_match(statement.substr(0, statement.find_first_of(" \t\n:")), known);
     if (!suggestion.empty()) {
         what += " — did you mean '";
         what += suggestion;
