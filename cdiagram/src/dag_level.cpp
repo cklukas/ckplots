@@ -45,6 +45,10 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 constexpr std::size_t kMaxItems = 65536;
 /// Above this many items the ordering does without its most expensive step.
 constexpr std::size_t kMaxTransposed = 6000;
+/// A round of the ordering sorts every item once at each level it is nested in.
+/// So many of these steps are made from each start; 6000 items in 12 frames
+/// around each other are no reason yet to make fewer rounds.
+constexpr std::size_t kMaxSorted = 2000000;
 
 constexpr double kLoopReach = 24.0;    ///< how far a self-loop leaves its node
 constexpr double kLoopStep = 14.0;     ///< from what is there to the next loop
@@ -421,7 +425,7 @@ private:
     void transpose();
     void group_clusters();
     void arrange(const std::vector<int>& items, int cluster, const std::vector<double>* keys,
-                 std::vector<int>& out) const;
+                 std::vector<int>& out);
     void assign_breadth();
     void read_gaps();
     void mark_conflicts();
@@ -492,23 +496,28 @@ private:
     int innermost(DagEnd end) const {
         return end.is_cluster ? g_.clusters[end.index].parent : g_.nodes[end.index].cluster;
     }
+    // These are asked for every item in every round, so none of them walks
+    // along the parents: the path of a cluster names the one at each depth.
+    std::size_t depth(int c) const { return c < 0 ? 0 : path_[c].size(); }
     bool covers(int c, int inner) const {
-        for (int x = inner; x >= 0; x = g_.clusters[x].parent)
-            if (x == c) return true;
-        return false;
+        return inner >= 0 && depth(inner) >= depth(c) && path_[inner][depth(c) - 1] == c;
     }
     int common(int a, int b) const {
         for (int x = a; x >= 0; x = g_.clusters[x].parent)
             if (covers(x, b)) return x;
         return -1;
     }
-    /// The cluster on `inner`'s chain directly inside `outer`, -1 if none is.
+    /// The cluster directly inside `outer` that holds `inner`, one of those
+    /// inside `outer` or that one itself; -1 if it is that one.
     int child_of(int outer, int inner) const {
-        for (int x = inner; x >= 0; x = g_.clusters[x].parent) {
-            if (x == outer) return -1;
-            if (g_.clusters[x].parent == outer) return x;
-        }
-        return -1;
+        return depth(inner) > depth(outer) ? path_[inner][depth(outer)] : -1;
+    }
+    /// The innermost cluster that holds all `items`.
+    int around(const std::vector<int>& items) const {
+        int c = items_[items.front()].cluster;
+        for (const int i : items)
+            while (c >= 0 && !covers(c, items_[i].cluster)) c = g_.clusters[c].parent;
+        return c;
     }
 
     const Graph& g_;
@@ -521,7 +530,9 @@ private:
     std::vector<std::vector<int>> members_;   ///< of a cluster and all it encloses
     std::vector<std::vector<int>> path_;      ///< from the outermost cluster to this one
     std::vector<Insets> inset_;
-    bool siblings_ = false;                   ///< two clusters stand side by side somewhere
+    /// Per cluster, those of its path that stand side by side with others.
+    std::vector<std::vector<int>> rivals_;
+    std::vector<int> group_of_;               ///< for arrange(): -1 for every cluster between its uses
     std::vector<LoopSet> node_loops_;
     std::vector<LoopSet> cluster_loops_;
 
@@ -560,6 +571,9 @@ private:
     std::vector<char> turns_below_, turns_above_;  ///< per rank: …and behind it
     std::vector<double> marks_below_, marks_above_;  ///< per rank: how far marks reach beyond it
     std::vector<double> thick_, center_;      ///< per layer
+    /// Per cluster, the deepest item directly in it in its first layer, and in
+    /// its last; -kInf where only clusters inside it have any.
+    std::vector<double> deepest_first_, deepest_last_;
     std::vector<double> above_, below_;       ///< per cluster: its frame, beyond its first and last layer
     std::vector<double> open_at_, close_at_;  ///< per rank: the farthest of them
     std::vector<std::vector<Bundle>> bundles_;  ///< per layer: between it and the next
@@ -584,8 +598,14 @@ void Component::read_clusters() {
         inset_.push_back(cluster.inset);
         if (cluster.parent >= 0) path_[c] = path_[cluster.parent];
         path_[c].push_back(c);
-        if (++children[cluster.parent] > 1) siblings_ = true;
+        ++children[cluster.parent];
     }
+    for (int c = 0; c < cn_; ++c) {
+        const int parent = g_.clusters[c].parent;
+        rivals_.push_back(parent >= 0 ? rivals_[parent] : std::vector<int>{});
+        if (children[parent] > 1) rivals_[c].push_back(c);
+    }
+    group_of_.assign(static_cast<std::size_t>(cn_), -1);
     for (int i = 0; i < n_; ++i)
         for (int c = g_.nodes[i].cluster; c >= 0; c = g_.clusters[c].parent)
             members_[c].push_back(i);
@@ -1196,9 +1216,11 @@ void Component::transpose() {
 /// side by side stand in the order of their keys, which is the same in every
 /// layer.
 void Component::arrange(const std::vector<int>& items, int cluster, const std::vector<double>* keys,
-                        std::vector<int>& out) const {
+                        std::vector<int>& out) {
     if (items.size() == 1) out.push_back(items.front());
     if (items.size() < 2) return;
+    // Nothing is to be sorted before they part.
+    cluster = around(items);
     struct Group {
         int cluster = -1;  ///< -1 marks a bare item that sits directly here
         // 64-bit on every platform: the comparison below multiplies these,
@@ -1209,18 +1231,24 @@ void Component::arrange(const std::vector<int>& items, int cluster, const std::v
         std::vector<int> items{};
     };
     std::vector<Group> groups;
-    std::map<int, std::size_t> by_cluster;  // ordered: never iterated in hash order
+    int runs = 0;  // groups that are a cluster
     for (std::size_t i = 0; i < items.size(); ++i) {
         const int child = child_of(cluster, items_[items[i]].cluster);
-        std::size_t g = groups.size();
-        if (child < 0) groups.push_back({});
-        else if (const auto [it, fresh] = by_cluster.emplace(child, g); fresh)
+        int g = child < 0 ? -1 : group_of_[child];
+        if (g < 0) {
+            g = static_cast<int>(groups.size());
             groups.push_back({child, 0, 0, {}});
-        else g = it->second;
+            if (child >= 0) {
+                group_of_[child] = g;
+                ++runs;
+            }
+        }
         groups[g].key_sum += static_cast<long long>(i);
         ++groups[g].key_count;
         groups[g].items.push_back(items[i]);
     }
+    for (const Group& group : groups)
+        if (group.cluster >= 0) group_of_[group.cluster] = -1;
     std::vector<int> order(groups.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
@@ -1228,7 +1256,7 @@ void Component::arrange(const std::vector<int>& items, int cluster, const std::v
         // rounding of its own.
         return groups[a].key_sum * groups[b].key_count < groups[b].key_sum * groups[a].key_count;
     });
-    if (keys != nullptr && by_cluster.size() > 1) {
+    if (keys != nullptr && runs > 1) {
         std::vector<std::size_t> slots;
         std::vector<int> clusters;
         for (std::size_t i = 0; i < order.size(); ++i)
@@ -1265,15 +1293,19 @@ void Component::group_clusters() {
         reindex();
     };
     arrange_all(nullptr);
-    if (!siblings_) return;
+    if (std::all_of(rivals_.begin(), rivals_.end(), [](const std::vector<int>& r) { return r.empty(); })) return;
     std::vector<double> key(static_cast<std::size_t>(cn_), 0.0);
     std::vector<int> count(static_cast<std::size_t>(cn_), 0);
     for (const std::vector<int>& layer : layers_)
-        for (std::size_t i = 0; i < layer.size(); ++i)
-            for (int c = items_[layer[i]].cluster; c >= 0; c = g_.clusters[c].parent) {
-                key[c] += (static_cast<double>(i) + 0.5) / static_cast<double>(layer.size());
+        for (std::size_t i = 0; i < layer.size(); ++i) {
+            const int around = items_[layer[i]].cluster;
+            if (around < 0) continue;
+            const double place = (static_cast<double>(i) + 0.5) / static_cast<double>(layer.size());
+            for (const int c : rivals_[around]) {
+                key[c] += place;
                 ++count[c];
             }
+        }
     for (int c = 0; c < cn_; ++c)
         if (count[c] > 0) key[c] /= count[c];
     arrange_all(&key);
@@ -1284,7 +1316,9 @@ void Component::order_layers() {
     const std::vector<std::vector<int>> starts[2] = {layers_, first_visit_order()};
     const int last = static_cast<int>(layers_.size()) - 1;
     const bool small = items_.size() <= kMaxTransposed;
-    const int rounds = small ? 24 : 10;
+    std::size_t steps = 1;  // of one round
+    for (const Item& item : items_) steps += 1 + depth(item.cluster);
+    const int rounds = static_cast<int>(std::clamp<std::size_t>(kMaxSorted / steps, 2, small ? 24 : 10));
     std::vector<std::vector<int>> best;
     long long best_count = std::numeric_limits<long long>::max();
     for (const std::vector<std::vector<int>>& start : starts) {
@@ -1385,10 +1419,10 @@ bool Component::may_align(int upper, int lower) const {
     if (cn_ == 0) return true;
     const Item& u = items_[upper];
     const Item& v = items_[lower];
-    for (int c = u.cluster; c >= 0; c = g_.clusters[c].parent)
-        if (!covers(c, v.cluster) && layer_of_[last_[c] * kSubs] >= v.layer) return false;
-    for (int c = v.cluster; c >= 0; c = g_.clusters[c].parent)
-        if (!covers(c, u.cluster) && layer_of_[first_[c] * kSubs] <= u.layer) return false;
+    for (int c = u.cluster; c >= 0 && !covers(c, v.cluster); c = g_.clusters[c].parent)
+        if (layer_of_[last_[c] * kSubs] >= v.layer) return false;
+    for (int c = v.cluster; c >= 0 && !covers(c, u.cluster); c = g_.clusters[c].parent)
+        if (layer_of_[first_[c] * kSubs] <= u.layer) return false;
     return true;
 }
 
@@ -1787,6 +1821,14 @@ void Component::measure_layers() {
         flags->assign(static_cast<std::size_t>(ranks_), 0);
     title_way_.assign(static_cast<std::size_t>(cn_), -1);
     title_at_.assign(static_cast<std::size_t>(cn_), 0.0);
+    deepest_first_.assign(static_cast<std::size_t>(cn_), -kInf);
+    deepest_last_.assign(static_cast<std::size_t>(cn_), -kInf);
+    for (const Item& item : items_) {
+        const int c = item.cluster;
+        if (c < 0) continue;
+        if (item.layer == layer_of_[first_[c] * kSubs]) deepest_first_[c] = std::max(deepest_first_[c], item.depth);
+        if (item.layer == layer_of_[last_[c] * kSubs]) deepest_last_[c] = std::max(deepest_last_[c], item.depth);
+    }
 }
 
 /// A title that stands along the flow may be as long as its frame, and that is
@@ -1867,25 +1909,15 @@ void Component::place_titles_across() {
     }
     for (std::size_t i = 0; i < landings_.size(); ++i)
         (landings_[i].below ? head_at : tail_at)[edge_of[landings_[i].item]] = landing_at_[i];
-    // A frame keeps its insets from the deepest of its nodes, so that there is
-    // more room before the others.
-    std::vector<double> deepest_first(static_cast<std::size_t>(cn_), 0.0), deepest_last = deepest_first;
-    for (const Item& item : items_) {
-        if (item.cluster < 0) continue;
-        const auto see = [&](const std::vector<int>& rank, std::vector<double>& deepest) {
-            if (item.layer == layer_of_[rank[item.cluster] * kSubs])
-                deepest[item.cluster] = std::max(deepest[item.cluster], item.depth);
-        };
-        see(first_, deepest_first);
-        see(last_, deepest_last);
-    }
     for (int k = 0; k < m_; ++k) {
         if (chain_[k].empty()) continue;
         for (const bool at_tail : {true, false}) {
             const DagEnd here = end(k, at_tail), there = end(k, !at_tail);
             double below = kSeen + std::max(kHead, mark(k, at_tail));
+            // A frame keeps its insets from the deepest of its nodes, so that
+            // there is more room before the others.
             if (const int c = innermost(here); !here.is_cluster && c >= 0)
-                below -= std::max(0.0, (at_tail ? deepest_last : deepest_first)[c] - g_.nodes[here.index].size.d) / 2.0;
+                below -= std::max(0.0, (at_tail ? deepest_last_ : deepest_first_)[c] - g_.nodes[here.index].size.d) / 2.0;
             cross(innermost(here), common(innermost(here), innermost(there)), rank_of(here, at_tail),
                   at_tail ? Title::Side::High : Title::Side::Low, (at_tail ? tail_at : head_at)[k], below);
         }
@@ -1948,12 +1980,12 @@ void Component::stack_layers() {
     // than its layer, or another frame with its own insets.
     above_.assign(static_cast<std::size_t>(cn_), -kInf);
     below_.assign(static_cast<std::size_t>(cn_), -kInf);
-    for (const Item& item : items_) {
-        double above = (item.depth - thick_[item.layer]) / 2.0, below = above;
-        for (int c = item.cluster; c >= 0; c = g_.clusters[c].parent) {
-            if (item.layer == layer_of_[first_[c] * kSubs]) above_[c] = std::max(above_[c], above += inset_[c].d_lo);
-            if (item.layer == layer_of_[last_[c] * kSubs]) below_[c] = std::max(below_[c], below += inset_[c].d_hi);
-        }
+    for (int c = cn_ - 1; c >= 0; --c) {  // what is inside a frame first
+        const int p = g_.clusters[c].parent;
+        above_[c] = std::max(above_[c], (deepest_first_[c] - thick_[layer_of_[first_[c] * kSubs]]) / 2.0) + inset_[c].d_lo;
+        below_[c] = std::max(below_[c], (deepest_last_[c] - thick_[layer_of_[last_[c] * kSubs]]) / 2.0) + inset_[c].d_hi;
+        if (p >= 0 && first_[p] == first_[c]) above_[p] = std::max(above_[p], above_[c]);
+        if (p >= 0 && last_[p] == last_[c]) below_[p] = std::max(below_[p], below_[c]);
     }
     keep_for_marks();
     center_.assign(layers_.size(), 0.0);
@@ -2022,17 +2054,20 @@ void Component::stack_layers() {
     depth_ = at + close_at_[ranks_ - 1];
 }
 
-/// A cluster's frame, from the items and the frames inside it.
+/// A cluster's frame, from the items and the frames inside it. It has something
+/// in each of its layers, so what is in the first and in the last of them says
+/// how far it reaches.
 std::vector<Box> Component::frames() const {
     std::vector<Box> boxes(static_cast<std::size_t>(cn_));
-    for (const Item& item : items_) {
-        double lo = center_[item.layer] - item.depth / 2.0;
-        double hi = center_[item.layer] + item.depth / 2.0;
-        for (int c = item.cluster; c >= 0; c = g_.clusters[c].parent) {
-            if (item.layer == layer_of_[first_[c] * kSubs]) lo -= inset_[c].d_lo;
-            if (item.layer == layer_of_[last_[c] * kSubs]) hi += inset_[c].d_hi;
-            boxes[c].add(frame_lo_[c], frame_hi_[c], lo, hi);
-        }
+    for (int c = 0; c < cn_; ++c)
+        boxes[c] = {frame_lo_[c], frame_hi_[c], center_[layer_of_[first_[c] * kSubs]] - deepest_first_[c] / 2.0,
+                    center_[layer_of_[last_[c] * kSubs]] + deepest_last_[c] / 2.0, true};
+    for (int c = cn_ - 1; c >= 0; --c) {  // what is inside a frame first
+        const int p = g_.clusters[c].parent;
+        boxes[c].d_lo -= inset_[c].d_lo;
+        boxes[c].d_hi += inset_[c].d_hi;
+        if (p >= 0 && first_[p] == first_[c]) boxes[p].d_lo = std::min(boxes[p].d_lo, boxes[c].d_lo);
+        if (p >= 0 && last_[p] == last_[c]) boxes[p].d_hi = std::max(boxes[p].d_hi, boxes[c].d_hi);
     }
     return boxes;
 }
@@ -2343,6 +2378,9 @@ std::vector<Turn> Component::straight_past_titles(std::vector<Turn> turns, const
 /// Where the titles stand, now that all lines are drawn.
 std::vector<PlacedTitle> Component::finish_titles(const Layout& out) const {
     std::vector<PlacedTitle> titles(static_cast<std::size_t>(cn_));
+    std::vector<Box> reach(out.routes.size());  // most lines are nowhere near a title
+    for (std::size_t k = 0; k < reach.size(); ++k)
+        for (const Spot& spot : out.routes[k]) reach[k].add(spot.b, spot.b, spot.d, spot.d);
     for (int c = 0; c < cn_; ++c) {
         if (title_way_[c] < 0) continue;
         const Title& title = g_.clusters[c].title;
@@ -2358,7 +2396,12 @@ std::vector<PlacedTitle> Component::finish_titles(const Layout& out) const {
         const Box strip = beside_strip(c, frame);
         const double sign = title.from_high ? -1.0 : 1.0;  // the strip as it is read
         std::vector<Stretch> lines;
-        for (const std::vector<Spot>& route : out.routes)
+        for (std::size_t k = 0; k < reach.size(); ++k) {
+            const Box& all = reach[k];
+            if (!all.any || all.b_hi < strip.b_lo || all.b_lo > strip.b_hi || all.d_hi < strip.d_lo ||
+                all.d_lo > strip.d_hi)
+                continue;
+            const std::vector<Spot>& route = out.routes[k];
             for (std::size_t i = 0; i + 1 < route.size(); ++i) {
                 const Spot p = route[i], q = route[i + 1];
                 double t0 = 0.0, t1 = 1.0;
@@ -2366,6 +2409,7 @@ std::vector<PlacedTitle> Component::finish_titles(const Layout& out) const {
                 const double a = sign * (p.d + (q.d - p.d) * t0), b = sign * (p.d + (q.d - p.d) * t1);
                 lines.push_back({std::min(a, b), std::max(a, b)});
             }
+        }
         const double lo = std::min(sign * strip.d_lo, sign * strip.d_hi);
         const double hi = std::max(sign * strip.d_lo, sign * strip.d_hi);
         const double at = place_title({size.d}, lines, lo, hi).at;
