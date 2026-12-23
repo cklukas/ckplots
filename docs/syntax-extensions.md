@@ -154,7 +154,7 @@ The front matter sets the rest under `config: heatmap:`:
 | Key | Values | Default |
 |---|---|---|
 | `valueFormat` | `number`, or `percent` for a fraction written as a percentage (0.42 as 42%) | `number` |
-| `decimals` | digits after the decimal point, 0 to 6 | shortest form; 0 for `percent` |
+| `decimals` | digits after the decimal point, 0 to 6; the legend writes more where its ticks need them | as many as the value has; 0 for `percent` |
 | `palette` | `ylgnbu`, `viridis`, `cividis`, `magma`, `plasma`, `blues`, `reds`, `greys`, `red_blue` | `ylgnbu` |
 | `reversePalette` | `true` runs the scale from dark to light | `false` |
 | `min`, `max` | the values at the two ends of the colour scale | the smallest and largest value |

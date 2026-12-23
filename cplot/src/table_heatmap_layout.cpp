@@ -40,7 +40,7 @@ std::string format_table_heatmap_value(double value, const TableHeatmapValueForm
     } else if (format.decimals) {
         text = detail::format_c("%.*f", *format.decimals, value);
     } else {
-        text = cworks::format_double(value);
+        text = cworks::format_double_plain(value);
     }
     // A value that rounds to zero is written as zero, never "-0".
     if (text.size() > 1 && text.front() == '-' &&
@@ -145,6 +145,24 @@ struct Layout {
 
 double text_width(const TextMeasurer& tm, const std::string& text, const Font& font) {
     return text.empty() ? 0.0 : tm.measure(text, font).width;
+}
+
+/// Write the legend's ticks as the values of the cells, with the decimals that
+/// tell them apart: ticks of whole percents at every half would repeat.
+void label_legend(TickSet& set, const TableHeatmapValueFormat& format) {
+    const bool percent = format.style == TableHeatmapValueStyle::Percent;
+    const double scale = percent ? 100.0 : 1.0;
+    std::vector<double> values;
+    for (const Tick& tick : set.ticks) values.push_back(tick.value * scale);
+    std::vector<std::string> labels = tick_labels(values, set.step * scale);
+    std::size_t decimals = 0;
+    for (const std::string& label : labels)
+        if (const std::size_t point = label.find('.'); point != std::string::npos)
+            decimals = std::max(decimals, label.size() - point - 1);
+    const bool as_cells = format.decimals && static_cast<std::size_t>(*format.decimals) >= decimals;
+    for (std::size_t i = 0; i < labels.size(); ++i)
+        set.ticks[i].label = as_cells ? format_table_heatmap_value(set.ticks[i].value, format)
+                                      : labels[i] + (percent ? "%" : "");
 }
 
 /// Width of the legend row from its left edge, for the canvas width.
@@ -265,8 +283,7 @@ Layout lay_out(const TableHeatmapChart& chart, const Theme& theme) {
     const double table_bottom = layout.row_tops.back() + layout.row_height;
     if (chart.legend) {
         layout.legend_ticks = linear_ticks(layout.domain_min, layout.domain_max, 5, {}, false);
-        for (Tick& tick : layout.legend_ticks.ticks)
-            tick.label = format_table_heatmap_value(tick.value, chart.value_format);
+        label_legend(layout.legend_ticks, chart.value_format);
         layout.legend_top = table_bottom + kLegendGap;
         layout.legend_height = kGradientHeight + 4.0 + text_height;
         right = std::max(right, layout.padding + legend_width(chart, layout, tm));

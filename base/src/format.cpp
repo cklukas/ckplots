@@ -7,6 +7,7 @@
 // so no libc time function, locale, or timezone database is involved.
 #include "cworks/format.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
@@ -88,7 +89,18 @@ std::string format_double_fixed(double value, int max_decimals) {
         while (!text.empty() && text.back() == '0') text.pop_back();
         if (!text.empty() && text.back() == '.') text.pop_back();
     }
+    if (text == "-0") text.erase(0, 1); // a small negative value rounded away
     return text;
+}
+
+std::string format_double_plain(double value) {
+    const double size = std::abs(value);
+    if (size == 0.0) return "0";
+    if (!(size >= 1e-6 && size < 1e15)) return format_double(value);
+    int decimals = 14;
+    for (double power = 10.0; size >= power; power *= 10.0) --decimals;
+    for (double part = size; part < 1.0; part *= 10.0) ++decimals;
+    return format_double_fixed(value, std::max(0, decimals));
 }
 
 std::string grouped_count(std::uint64_t value) {

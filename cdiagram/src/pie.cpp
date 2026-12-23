@@ -133,7 +133,7 @@ cplot::Scene build_pie(const Document& source, const RenderOptions& options) {
             std::vector<double> values;
             for (const Slice& slice : model.slices) {
                 std::string label = slice.label;
-                if (model.show_data) label += " [" + cworks::format_double(slice.value) + "]";
+                if (model.show_data) label += " [" + cworks::format_double_plain(slice.value) + "]";
                 labels.push_back(std::move(label));
                 values.push_back(slice.value);
             }

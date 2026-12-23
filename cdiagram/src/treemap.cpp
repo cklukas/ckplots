@@ -89,7 +89,7 @@ std::string format_value(double value, const ValueFormat& format) {
         if (*format.decimals > 0 && dot == std::string::npos) text.push_back('.');
         for (; digits < static_cast<std::size_t>(*format.decimals); ++digits) text.push_back('0');
     } else {
-        text = cworks::format_double(value);
+        text = cworks::format_double_plain(value);
     }
     if (format.grouped && text.find('e') == std::string::npos) {
         std::size_t end = std::min(text.find('.'), text.size());

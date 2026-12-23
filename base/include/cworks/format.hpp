@@ -29,6 +29,12 @@ std::string format_double(double value);
 /// format_double wherever the text is data.
 std::string format_double_fixed(double value, int max_decimals);
 
+/// A value as a reader expects it: written out (100000, where format_double
+/// says "1e+05"), and to 15 significant digits, which keep every number of a
+/// source and drop the noise of a sum (0.1 + 0.2 is "0.3"). Only below 1e-6
+/// and from 1e15 on it has an exponent.
+std::string format_double_plain(double value);
+
 /// Compact reader-facing form: three significant figures with fixed
 /// English SI-style large-magnitude suffixes (k, M, G, T, P, E, Z, Y) —
 /// 1200 → "1.2k", 3.4e6 → "3.4M", 5.6e9 → "5.6G". Rounding is

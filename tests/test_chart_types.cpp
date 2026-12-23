@@ -6,6 +6,7 @@
 // Every construct of Mermaid's syntax for these types, checked by what the
 // picture says: which values, names and colours are where.
 
+#include <cworks/format.hpp>
 #include <cworks/microtest.hpp>
 
 #include <algorithm>
@@ -375,6 +376,41 @@ TEST_CASE("packet: bitOrder descending puts the highest bit first") {
 }
 
 // -- heatmap -----------------------------------------------------------------------
+
+TEST_CASE("values are written for readers, not as data") {
+    CHECK_EQ(cworks::format_double_plain(100000.0), "100000");
+    CHECK_EQ(cworks::format_double_plain(0.1 + 0.2), "0.3");
+    CHECK_EQ(cworks::format_double_plain(-1234567.875), "-1234567.875");
+    CHECK_EQ(cworks::format_double_plain(123456789012345.0), "123456789012345");
+    CHECK_EQ(cworks::format_double_plain(0.00000125), "0.00000125");
+    CHECK_EQ(cworks::format_double_plain(-0.0), "0");
+    CHECK_EQ(cworks::format_double_plain(2e20), "2e+20");
+    CHECK_EQ(cworks::format_double_plain(1e-9), "1e-09");
+    CHECK_EQ(cworks::format_double_fixed(-0.001, 2), "0");
+
+    CHECK(drawn("pie showData\n  \"a\" : 100000\n  \"b\" : 0.5\n").shows("a [100000]"));
+    // A sum, which has no short form of its own.
+    CHECK(drawn("treemap-beta\n\"all\"\n  \"a\": 0.1\n  \"b\": 0.2\n").shows("0.3"));
+    CHECK(drawn("treemap-beta\n\"all\"\n  \"a\": 100000\n  \"b\": 200000\n").shows("300,000"));
+    CHECK(drawn("heatmap-beta\n  columns [a, b]\n  row \"r\" [100000, 0]\n").all("100000").size() == 2u);
+}
+
+TEST_CASE("heatmap: the ticks of the legend are exact and all different") {
+    const auto ticks = [](const std::string& config, const std::string& cells) {
+        const Drawing picture = drawn("---\nconfig:\n  heatmap:\n    showValues: false\n" + config +
+                                      "---\nheatmap-beta\n  columns [a, b]\n  row r [" + cells + "]\n");
+        std::string out;
+        for (const probe::Word& word : picture.words)
+            if (!word.text.empty() && word.text.front() >= '0' && word.text.front() <= '9')
+                out += (out.empty() ? "" : " ") + word.text;
+        return out;
+    };
+    CHECK_EQ(ticks("", "0, 1.2"), "0 0.2 0.4 0.6 0.8 1 1.2");
+    CHECK_EQ(ticks("    valueFormat: percent\n", "0, 1"), "0% 20% 40% 60% 80% 100%");
+    CHECK_EQ(ticks("    valueFormat: percent\n", "0, 0.01"), "0% 0.2% 0.4% 0.6% 0.8% 1%");
+    CHECK_EQ(ticks("    decimals: 2\n", "0, 1"), "0.00 0.20 0.40 0.60 0.80 1.00");
+    CHECK_EQ(ticks("    decimals: 0\n", "0, 1"), "0 0.2 0.4 0.6 0.8 1");
+}
 
 TEST_CASE("heatmap: names are read as labels") {
     const Drawing picture = drawn(
