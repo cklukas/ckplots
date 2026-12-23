@@ -2,19 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Two guarantees, and they are not the same one:
-//
-//   * everywhere (incl. Windows): the output is byte-stable on a re-render,
-//     so the producer is deterministic on its own platform — no clock, no
-//     locale, no map-iteration dependence. The caller checks that; it needs
-//     both renders and this file never sees them.
-//   * on unix: the bytes match the committed golden — the cross-platform
-//     pin. It holds across unix libms (glibc/macOS) but not MSVC, whose
-//     transcendentals and snprintf tie-rounding differ in the last place and
-//     cross cplot's %.2f grid at a few coordinates. Bit-identical rendered
-//     bytes on Windows need deterministic transcendental math library-wide —
-//     the separate S-12 item — so every byte-exact rendering golden in the
-//     suite is unix-only for the same reason.
+// The bytes match the committed golden on every platform, Windows included:
+// the library computes, rounds and prints every number itself, so no C runtime
+// has a say in them. (Until its own kernels replaced the last libm and printf
+// calls, the comparison was left out on Windows.) The files are marked in
+// .gitattributes so that a checkout does not change their line ends.
 //
 // Golden location: $CDIAGRAM_GOLDEN_DIR (set by ctest) or ./golden.
 // Regenerate after an intentional change with CDIAGRAM_GOLDEN_UPDATE=1 — and
@@ -44,15 +36,6 @@ inline std::string read_file(const std::string& path) {
     return buffer.str();
 }
 
-/// The committed-golden byte comparison is a cross-platform guarantee that
-/// holds across unix libms but not MSVC (see the file header).
-constexpr bool kByteExactPinned =
-#ifdef _WIN32
-    false;
-#else
-    true;
-#endif
-
 /// Compare `actual` against the committed golden file `filename` (a name
 /// within the golden directory, extension included), or rewrite it under
 /// CDIAGRAM_GOLDEN_UPDATE.
@@ -75,8 +58,6 @@ inline void check_golden_file(const std::string& filename, const std::string& ac
         microtest::check(out.good(), file, line, ("wrote golden " + path).c_str());
         return;
     }
-    if constexpr (!kByteExactPinned) return;
-
     const std::string expected = read_file(path);
     if (actual == expected) {
         microtest::check(true, file, line, ("golden " + filename).c_str());
