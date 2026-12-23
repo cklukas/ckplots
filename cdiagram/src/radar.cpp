@@ -229,13 +229,11 @@ cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
     if (!radar.maximum)
         for (const Curve& curve : radar.curves)
             for (const double value : curve.values) maximum = std::max(maximum, value);
-    if (!(maximum > radar.minimum)) {
-        if (radar.maximum)
-            throw Error(cworks::validation_failed("radar: max must be greater than min"));
-        maximum = radar.minimum + 1.0;
-    }
+    if (radar.maximum && !(maximum > radar.minimum))
+        throw Error(cworks::validation_failed("radar: max must be greater than min"));
     // Mermaid ends the chart at the largest value. Its rings have no numbers;
-    // these have, so the outermost one stands at the next round value.
+    // these have, so the outermost one stands at the next round value, also
+    // above the minimum when no value is.
     if (!radar.maximum) maximum = cplot::detail::nice_range(radar.minimum, maximum, 5).hi;
 
     const std::size_t curve_count = radar.curves.size();

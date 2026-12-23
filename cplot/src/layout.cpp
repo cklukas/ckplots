@@ -2843,7 +2843,6 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         const NiceRange nice = nice_range(data.lo, data.hi, 5);
         lo = std::min(0.0, nice.lo);
         hi = nice.hi;
-        if (!(hi > lo)) hi = lo + 1.0;
     }
 
     const Heading heading =
@@ -3084,7 +3083,6 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         const NiceRange nice = nice_range(data.lo, data.hi, 5);
         lo = std::min(0.0, nice.lo);
         hi = nice.hi;
-        if (!(hi > lo)) hi = lo + 1.0;
     }
 
     const Heading heading =

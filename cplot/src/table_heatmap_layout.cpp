@@ -214,11 +214,19 @@ Layout lay_out(const TableHeatmapChart& chart, const Theme& theme) {
     if (!any_value) hi = 1.0;
     const double ends[] = {lo, hi};
     detail::check_drawable(ends, "table heatmap");
-    layout.domain_min = chart.color_scale.minimum.value_or(lo);
-    layout.domain_max = chart.color_scale.maximum.value_or(hi);
-    const double domain[] = {layout.domain_min, layout.domain_max};
+    const std::optional<double>& least = chart.color_scale.minimum;
+    const std::optional<double>& most = chart.color_scale.maximum;
+    if (least && most) detail::check_range(*least, *most, "table heatmap");
+    // A bound beyond all values is where the colours begin and end.
+    if (least) hi = std::max(hi, *least);
+    if (most) lo = std::min(lo, *most);
+    lo = least.value_or(lo);
+    hi = most.value_or(hi);
+    const double domain[] = {lo, hi};
     detail::check_drawable(domain, "table heatmap");
-    if (!(layout.domain_min < layout.domain_max)) layout.domain_max = layout.domain_min + 1.0;
+    const auto [from, to] = detail::widened_when_constant(lo, hi);
+    layout.domain_min = least.value_or(from);
+    layout.domain_max = most.value_or(to);
 
     // Cells are as wide as the widest value written in them.
     double widest_value = 0.0;
