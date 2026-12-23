@@ -186,6 +186,8 @@ private:
     Class& class_of(const Endpoint& end) {
         Class& found = model_.classes[class_of(end.name)];
         if (found.generic.empty()) found.generic = end.generic;
+        else if (!end.generic.empty() && end.generic != found.generic)
+            warn(line_, "class '" + found.name + "' has the type '" + excerpt(found.generic) + "' already (kept)");
         for (const std::string& style_class : end.style_classes)
             refer(found.name, "").style_class = style_class;
         return found;
@@ -386,6 +388,13 @@ private:
         return {};
     }
 
+    /// The last text counts, as in Mermaid, and the author hears of the first.
+    void relabel(std::optional<std::string>& shown, std::string text, const std::string& what) const {
+        if (shown && *shown != text)
+            warn(line_, what + " is shown as '" + excerpt(*shown) + "' already; this text counts");
+        shown = std::move(text);
+    }
+
     bool declare_class(StatementCursor& cursor) {
         const std::optional<Endpoint> end = take_endpoint(cursor);
         if (!end) return false;
@@ -399,7 +408,7 @@ private:
             if (cursor.peek() == '[') {
                 const std::optional<std::string> label = cursor.take_bracketed('[', ']');
                 if (!label) return true;
-                one.label = cworks::trim(*label);
+                relabel(one.label, cworks::trim(*label), "class '" + one.name + "'");
             } else if (cursor.sees(":::")) {
                 std::vector<std::string> names;
                 take_style_classes(cursor, names);
@@ -466,8 +475,11 @@ private:
         const std::string word = cworks::trim(std::string(cursor.rest()));
         const std::optional<FlowDir> dir = parse_direction(word);
         if (space() >= 0) warn(line_, "'direction' stands for the whole diagram, not for a namespace (ignored)");
-        else if (dir) model_.dir = *dir;
-        else warn(line_, "'" + excerpt(word) + "' is no direction: TB, BT, LR or RL (ignored)");
+        else if (!dir) warn(line_, "'" + excerpt(word) + "' is no direction: TB, BT, LR or RL (ignored)");
+        else {
+            once_(options_, document_.type_name(), line_, "direction");
+            model_.dir = *dir;
+        }
         cursor.advance(cursor.rest().size());
         return true;
     }
@@ -597,7 +609,10 @@ private:
             }
             inner = space_of(inner, parts[i]);
         }
-        if (label && inner >= 0) model_.spaces[static_cast<std::size_t>(inner)].label = cworks::trim(*label);
+        if (label && inner >= 0) {
+            Namespace& one = model_.spaces[static_cast<std::size_t>(inner)];
+            relabel(one.label, cworks::trim(*label), "namespace '" + one.path + "'");
+        }
         open_spaces_.push_back(inner);
         space_lines_.push_back(line_);
         opened_space_ = true;
@@ -613,7 +628,7 @@ private:
             around < 0 ? name : model_.spaces[static_cast<std::size_t>(around)].path + "." + name;
         const auto [it, added] = space_by_path_.emplace(path, static_cast<int>(model_.spaces.size()));
         if (added) {
-            model_.spaces.push_back({path, nested_ ? name : path, nested_ ? around : -1, line_});
+            model_.spaces.push_back({path, nested_ ? name : path, std::nullopt, nested_ ? around : -1, line_});
             depth_.push_back(depth_of(around) + 1);
         }
         return it->second;
@@ -656,8 +671,8 @@ private:
         if (reference.props) sheet.style(reference.name, *reference.props);
         if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
         if (reference.note) model_.notes[*reference.note].target = static_cast<int>(found->second);
-        if (reference.link && !model_.links.emplace(reference.name, *reference.link).second)
-            warn(reference.line, "class '" + reference.name + "' already has a link (kept the first)");
+        if (reference.link && !model_.links.insert_or_assign(reference.name, *reference.link).second)
+            warn(reference.line, "class '" + reference.name + "' has another link already; this one counts");
     }
 
     const Document& document_;
@@ -670,6 +685,7 @@ private:
     std::vector<int> open_spaces_;         ///< the innermost last
     std::vector<std::size_t> space_lines_; ///< where each of them was opened
     std::vector<Reference> references_;
+    OncePerDiagram once_;
     std::vector<std::pair<std::size_t, std::size_t>> hanging_;  ///< interface, class
     std::vector<std::pair<std::string, std::size_t>> glued_;    ///< name, line
     std::optional<std::size_t> body_;  ///< the class whose body is open

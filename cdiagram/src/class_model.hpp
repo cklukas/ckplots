@@ -76,7 +76,8 @@ struct Note {
 
 struct Namespace {
     std::string path;   ///< the names of all around it and its own, with dots
-    std::string label;
+    std::string name;   ///< what its frame is called without a label
+    std::optional<std::string> label{};
     int parent = -1;    ///< an earlier one
     std::size_t line = 0;
 };

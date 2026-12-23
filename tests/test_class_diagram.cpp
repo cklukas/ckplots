@@ -500,6 +500,36 @@ TEST_CASE("class: links cover their class") {
     CHECK_EQ(links[2].href, std::string("https://c.example"));
 }
 
+TEST_CASE("class: what is said twice, in two ways, is reported with its line") {
+    const struct {
+        const char* source;
+        const char* says;
+        const char* shows;
+    } cases[] = {
+        {"direction LR\n  direction TB\n  class A", "(line 3): 'direction' stands in line 2 already", "A"},
+        {"class A[\"One\"]\n  class A[\"Two\"]", "(line 3): class 'A' is shown as 'One' already", "Two"},
+        {"class A~T~\n  A~K~ : +x", "(line 3): class 'A' has the type 'T' already", "A<T>"},
+        {"namespace N[\"One\"] {\n    class A\n  }\n  namespace N[\"Two\"] {\n    class B\n  }",
+         "(line 5): namespace 'N' is shown as 'One' already", "Two"},
+        {"namespace N {\n    class A\n  }\n  namespace M {\n    class A\n    class B\n  }",
+         "(line 6): class 'A' already stands in the namespace 'N'", "N"},
+        {"class A\n  link A \"https://a.example\"\n  link A \"https://b.example\"",
+         "(line 4): class 'A' has another link already", "A"},
+        {"title One\n  title Two\n  class A", "(line 3): 'title' stands in line 2 already", "Two"},
+    };
+    for (const auto& c : cases) {
+        const Drawing d = drawn(std::string("classDiagram\n  ") + c.source + "\n");
+        CHECK(d.reports(c.says));
+        CHECK(d.shows(c.shows));
+        if (std::string_view(c.source).substr(0, 5) != "title") CHECK_EQ(d.diagnostics.size(), 1u);
+    }
+    // What is written twice in the same way, or adds to what is there, is fine.
+    const Drawing d = drawn("classDiagram\n  class A[\"One\"] {\n    +x\n  }\n  class A[\"One\"] {\n    +y\n  }\n"
+                            "  A : +z\n");
+    CHECK_EQ(d.report(), std::string());
+    CHECK(d.shows("+x") && d.shows("+y") && d.shows("+z"));
+}
+
 TEST_CASE("class: what has no effect is reported with its line") {
     const struct {
         const char* statement;
