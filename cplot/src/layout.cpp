@@ -1238,11 +1238,13 @@ LegendPosition choose_inside_legend_corner(LegendPosition preferred, const Insid
 /// deciding which inside corner is free (see the ⚠ note above
 /// choose_inside_legend_corner). It is a separate parameter, not something
 /// read back off a panel, so that the one input the corner search may see
-/// is the one input a caller must name.
+/// is the one input a caller must name. The entries an outside legend has no
+/// room for are counted in its last line and added to `unplaced`.
 void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& data_marks,
                    std::vector<LegendItemInfo> entries, const RectF& cell,
                    const RectF& plot, LegendPlan plan, const Theme& theme,
-                   const TextMeasurer& tm, double top_reserved = 0.0) {
+                   const TextMeasurer& tm, std::vector<std::string>* unplaced,
+                   double top_reserved = 0.0) {
     LegendPosition resolved = plan.position;
     if (resolved == LegendPosition::None || entries.empty()) return;
     LegendMetrics& m = plan.metrics;
@@ -1303,6 +1305,9 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
         LegendItemInfo more;
         more.label = legend_note(entries.size() - shown + 1);
         more.color = colors::transparent;
+        if (unplaced != nullptr)
+            for (std::size_t i = shown - 1; i < entries.size(); ++i)
+                unplaced->push_back(entries[i].label);
         entries.resize(shown);
         m.labels.resize(shown);
         m.labels.back() = fit_text(more.label, theme.legend_font(), m.text_w, 1, tm);
@@ -2519,7 +2524,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 
     // -- legend ---------------------------------------------------------------
     append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm,
-                  top_axis_band(axes, ra, cell, theme, tm));
+                  opts.unplaced, top_axis_band(axes, ra, cell, theme, tm));
 
     return std::move(panel).build();
 }
@@ -2749,7 +2754,8 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     append_pie_callouts(panel.over, outside, pie_center, pie_r_outer, plot,
                         callout_text_room(cell), theme, tm, unplaced);
     if (!labeled_active)
-        append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
+        append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm,
+                      &unplaced);
     return std::move(panel).build();
 }
 
@@ -2797,7 +2803,7 @@ void label_rings(PanelLayers& panel, const TickSet& rings, const Scale& scale, d
 /// Radar panel: category spokes, straight-sided ring grid at nice radial
 /// tick values, one polygon per series.
 Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
-                        const TextMeasurer& tm) {
+                        const TextMeasurer& tm, std::vector<std::string>& unplaced) {
     detail::PanelLayers panel;
     reject_labeled_legend(axes);
 
@@ -2982,7 +2988,8 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme, tm);
 
     add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
-    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
+    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm,
+                  &unplaced);
     return std::move(panel).build();
 }
 
@@ -3042,7 +3049,7 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
 /// (spokes every 30 degrees, labels in degrees) with radial rings at
 /// nice r ticks. Angles are counterclockwise from the positive x axis.
 Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
-                        const TextMeasurer& tm) {
+                        const TextMeasurer& tm, std::vector<std::string>& unplaced) {
     detail::PanelLayers panel;
     reject_labeled_legend(axes);
 
@@ -3180,7 +3187,8 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme, tm);
 
     add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
-    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
+    append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm,
+                  &unplaced);
     return std::move(panel).build();
 }
 
@@ -3395,10 +3403,10 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
                     scene.root.add(build_part_to_whole_panel(axes, cell, theme, tm, unplaced));
                     break;
                 case CoordinateSystem::Radar:
-                    scene.root.add(build_radar_panel(axes, cell, theme, tm));
+                    scene.root.add(build_radar_panel(axes, cell, theme, tm, unplaced));
                     break;
                 case CoordinateSystem::Polar:
-                    scene.root.add(build_polar_panel(axes, cell, theme, tm));
+                    scene.root.add(build_polar_panel(axes, cell, theme, tm, unplaced));
                     break;
                 default: {
                     PanelOptions options;
