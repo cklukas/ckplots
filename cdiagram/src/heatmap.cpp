@@ -42,6 +42,7 @@
 #include "cdiagram/error.hpp"
 #include "chart_adapter.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "frontmatter.hpp"
 #include "source.hpp"
 #include "style.hpp"
@@ -285,15 +286,15 @@ void configure(cplot::TableHeatmapChart& chart, const FrontMatter& matter,
 
 } // namespace
 
-cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_heatmap(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
-    const LineStarts starts(source);
+    const LineStarts starts(source.text());
     const FrontMatter matter(source, options, "heatmap");
     static const std::vector<std::string> known = {"title",   "subtitle", "columns",
                                                    "summary", "row",      "separator"};
 
     cplot::TableHeatmapChart chart;
-    chart.title = matter.title();
+    chart.title = plain_text(source.title(), {&options, "heatmap", 0});
     std::optional<SourceLine> columns_line;
     std::optional<SourceLine> summary_line;
     // A separator waiting for the row it stands above.
@@ -302,9 +303,7 @@ cplot::Scene build_heatmap(std::string_view source, const RenderOptions& options
         const SourceLine& line = lines[index];
         const std::string& text = line.text;
         const std::string keyword = text.substr(0, text.find_first_of(" \t[\""));
-        if (keyword == "title") {
-            chart.title = unquote(cworks::trim(text.substr(5)));
-        } else if (keyword == "subtitle") {
+        if (keyword == "subtitle") {
             chart.subtitle = unquote(cworks::trim(text.substr(8)));
         } else if (keyword == "separator") {
             if (skip_blanks(text, keyword.size()) < text.size())

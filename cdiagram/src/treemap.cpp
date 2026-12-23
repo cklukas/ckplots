@@ -38,7 +38,7 @@ std::string strip_quotes(const std::string& value) {
 
 } // namespace
 
-cplot::Scene build_treemap(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_treemap(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> known = {"classDef", "class"};
     std::vector<ParsedNode> parsed;

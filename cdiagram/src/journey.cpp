@@ -54,11 +54,10 @@ Color score_color(int score, const DiagramStyle& sty) {
 
 } // namespace
 
-cplot::Scene build_journey(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_journey(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const std::vector<SourceLine> lines = significant_lines(source);
-    std::string title;
     std::vector<std::string> sections;
     std::vector<JTask> tasks;
     LinkTable links;  ///< task name -> hyperlink (click …)
@@ -67,10 +66,6 @@ cplot::Scene build_journey(std::string_view source, const RenderOptions& options
     for (std::size_t li = 1; li < lines.size(); ++li) {
         const std::string& line = lines[li].text;
         const std::size_t number = lines[li].number;
-        if (line.rfind("title ", 0) == 0) {
-            title = cworks::trim(line.substr(6));
-            continue;
-        }
         if (line.rfind("section ", 0) == 0) {
             sections.push_back(cworks::trim(line.substr(8)));
             section = static_cast<int>(sections.size()) - 1;
@@ -121,12 +116,10 @@ cplot::Scene build_journey(std::string_view source, const RenderOptions& options
     if (tasks.empty()) throw Error(cworks::validation_failed("journey: no tasks"));
 
     const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
     const Font section_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
     const Font small = font.with_size(font.size - 1.0);
     const double line_h = font.size * 1.35;
     const double margin = 24.0;
-    const double title_h = title.empty() ? 0.0 : title_font.size * 1.9;
     const double section_h = sections.empty() ? 0.0 : line_h + 8.0;
     const double gap = 12.0;
     const double card_h = line_h * 2.0 + 26.0;
@@ -146,14 +139,10 @@ cplot::Scene build_journey(std::string_view source, const RenderOptions& options
     Canvas canvas;
     canvas.background = sty.page;
     canvas.width = total;
-    canvas.height = margin + title_h + section_h + card_h + margin;
-    canvas.title = title;
+    canvas.height = margin + section_h + card_h + margin;
 
-    if (!title.empty())
-        canvas.text({canvas.width / 2.0, margin}, title, title_font, sty.text,
-                    HAlign::Center, VAlign::Top);
 
-    const double card_y = margin + title_h + section_h;
+    const double card_y = margin + section_h;
 
     // Section bands above the tasks they contain.
     if (!sections.empty()) {
@@ -165,7 +154,7 @@ cplot::Scene build_journey(std::string_view source, const RenderOptions& options
             if (sec >= 0) {
                 const double bx0 = x[i];
                 const double bx1 = x[j - 1] + w[j - 1];
-                const double by = margin + title_h;
+                const double by = margin;
                 ShapeStyle band;
                 band.fill = sty.series(static_cast<std::size_t>(sec)).with_alpha(0.15);
                 canvas.rect(RectF{bx0, by, bx1 - bx0, section_h - 4.0}, band);

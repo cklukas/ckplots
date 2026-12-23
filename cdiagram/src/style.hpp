@@ -59,6 +59,18 @@ DiagramStyle style_for(ThemeMode mode);
 /// construction; frontends never recolour finished vector output.
 DiagramStyle style_for(const RenderOptions& options);
 
+/// The colour of text written on an area filled with `fill`: the style's own
+/// text colour, or its opposite, or black or white — whichever is readable
+/// there (cplot::readable_on). For every box whose colour comes from a palette
+/// or from the author.
+Color text_on(Color fill, const DiagramStyle& style);
+
+/// `tint` as a backdrop for the diagram's own text and lines — a band behind
+/// messages, a group around nodes: thinned out as far as it takes to keep both
+/// readable on it. An author picks such a colour for one page; on a page of
+/// the other mode it would hide what stands on it.
+Color backdrop_tint(Color tint, const DiagramStyle& style);
+
 /// Adapt cdiagram's semantic mode to a cplot theme for chart families whose
 /// data model and layout live in cplot.
 cplot::Theme chart_theme_for(const RenderOptions& options);

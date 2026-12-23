@@ -83,7 +83,7 @@ int node_index(C4Model& model, const std::string& id) {
     return static_cast<int>(model.nodes.size()) - 1;
 }
 
-C4Model parse_c4(std::string_view source, const RenderOptions& options) {
+C4Model parse_c4(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     // Every keyword C4 accepts: elements draw boxes, Rel* draw edges,
     // boundaries are flattened, and the Update* directives are recognised
@@ -229,7 +229,7 @@ C4Model parse_c4(std::string_view source, const RenderOptions& options) {
 
 } // namespace
 
-cplot::Scene build_c4(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_c4(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     C4Model model = parse_c4(source, options);

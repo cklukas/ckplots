@@ -59,7 +59,7 @@ cplot::SankeyAlignment sankey_alignment(const FrontMatter& matter,
 
 } // namespace
 
-cplot::Scene build_sankey(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_sankey(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> known = {"sankey-beta"};
     const FrontMatter matter(source, options, "sankey");

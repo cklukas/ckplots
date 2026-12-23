@@ -87,6 +87,8 @@ Scene compose_grid(const std::vector<Scene>& scenes, const GridLayout& layout) {
     out.height = grid_h + 2.0 * layout.margin;
     out.background = layout.background;
     out.meta_generator = "cplot";
+    out.meta_label = "Charts";
+    out.meta_role_description = "charts";
 
     for (std::size_t i = 0; i < scenes.size(); ++i) {
         const std::size_t r = i / static_cast<std::size_t>(layout.cols);

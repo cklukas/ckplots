@@ -55,7 +55,7 @@ int participant(std::vector<std::string>& names, const std::string& raw) {
 
 } // namespace
 
-cplot::Scene build_zenuml(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_zenuml(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const std::vector<SourceLine> lines = significant_lines(source);

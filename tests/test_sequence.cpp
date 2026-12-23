@@ -124,10 +124,10 @@ TEST_CASE("sequence activation shorthand +/- renders bars (C8)") {
 
 TEST_CASE("check() reports unsupported sequence directives (C1)") {
     const cworks::Diagnostics d =
-        cdiagram::check("sequenceDiagram\n  A->>B: x\n  create participant D\n");
+        cdiagram::check("sequenceDiagram\n  A->>B: x\n  properties A: {\"role\": \"x\"}\n");
     REQUIRE(!d.empty());
     CHECK(d[0].severity == cworks::Diagnostic::Severity::Warning);
-    CHECK(d[0].message.find("create") != std::string::npos);
+    CHECK(d[0].message.find("properties") != std::string::npos);
     // A valid alt + activation diagram reports nothing.
     CHECK(cdiagram::check("sequenceDiagram\n  A->>+B: x\n"
                           "  alt ok\n    B-->>-A: y\n  end\n")
@@ -148,8 +148,9 @@ TEST_CASE("sequence box groups, rect bands, and autonumber render (S4)") {
         "    Bob-->>Alice: reply\n";
     const std::string svg = cplot::SvgRenderer().render(render(src));
     CHECK(svg.find(">Team A<") != std::string::npos);
-    CHECK(svg.find("1. inside band") != std::string::npos);
-    CHECK(svg.find("2. reply") != std::string::npos);
+    CHECK(svg.find(">inside band<") != std::string::npos);
+    CHECK(svg.find(">1<") != std::string::npos);
+    CHECK(svg.find(">2<") != std::string::npos);
     CHECK(svg.find("#FFE6C8") != std::string::npos);  // the band tint
     CHECK(cdiagram::check(src).empty());
     // critical/break blocks share the frame machinery.

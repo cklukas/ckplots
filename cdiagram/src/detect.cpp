@@ -23,8 +23,8 @@ struct Entry {
     DiagramType type;
 };
 
-// The detector matches the first whitespace-delimited token of the
-// first significant line against this table. `stateDiagram-v2` and
+// The detector matches the first word of the first significant line — up to
+// white space, `;` or `:` — against this table. `stateDiagram-v2` and
 // `stateDiagram` both map to State; `flowchart` and `graph` to
 // Flowchart. Order is irrelevant (exact-token match). The size is
 // deduced from the initializer, so entries can be added without a
@@ -32,8 +32,10 @@ struct Entry {
 constexpr Entry kTable[] = {
     {"flowchart", DiagramType::Flowchart},
     {"graph", DiagramType::Flowchart},
+    {"flowchart-elk", DiagramType::Flowchart},
     {"sequenceDiagram", DiagramType::Sequence},
     {"classDiagram", DiagramType::Class},
+    {"classDiagram-v2", DiagramType::Class},
     {"stateDiagram", DiagramType::State},
     {"stateDiagram-v2", DiagramType::State},
     {"erDiagram", DiagramType::Er},
@@ -70,18 +72,11 @@ constexpr Entry kTable[] = {
     {"zenuml", DiagramType::ZenUml},
 };
 
-std::string first_token(const std::string& line) {
-    std::size_t i = 0;
-    while (i < line.size() && line[i] != ' ' && line[i] != '\t') ++i;
-    return line.substr(0, i);
-}
-
 } // namespace
 
 DiagramType detect_type(std::string_view source) {
-    const std::vector<detail::SourceLine> lines = detail::significant_lines(source);
-    if (lines.empty()) return DiagramType::Unknown;
-    const std::string token = first_token(lines.front().text);
+    const std::string token = detail::leading_keyword(source);
+    if (token.empty()) return DiagramType::Unknown;
     for (const Entry& e : kTable) {
         if (token == e.keyword) return e.type;
     }

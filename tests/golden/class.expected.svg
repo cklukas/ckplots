@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="143.7" height="197.2" viewBox="0 0 143.7 197.2">
+<svg xmlns="http://www.w3.org/2000/svg" width="143.7" height="197.2" viewBox="0 0 143.7 197.2" role="img" aria-roledescription="Class diagram" aria-label="Class diagram">
   <metadata>cdiagram</metadata>
   <polyline points="71.85,71.6 71.85,125.6" fill="none" stroke="#66668A" stroke-width="1.3"/>
   <polygon points="71.85,71.6 63.85,85.6 79.85,85.6" fill="#FFFFFF" stroke="#66668A" stroke-width="1.2"/>

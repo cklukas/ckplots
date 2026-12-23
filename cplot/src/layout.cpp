@@ -2890,6 +2890,8 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
 
     scene.meta_title =
         !fig.metadata().title.empty() ? fig.metadata().title : fig.axes().title_text();
+    scene.meta_label = "Chart";
+    scene.meta_role_description = "chart";
     scene.meta_description = !fig.metadata().description.empty() ? fig.metadata().description
                                                                  : fig.metadata().alt_text;
     scene.meta_extra = fig.metadata().extra;

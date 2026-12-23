@@ -88,7 +88,7 @@ std::string node_label(const std::string& raw, MShape& shape) {
     return s;
 }
 
-MModel parse_mindmap(std::string_view source, const RenderOptions& options) {
+MModel parse_mindmap(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {"::icon", ":::", "click", "mindmap"};
     std::vector<MNode> nodes;
@@ -170,7 +170,7 @@ MModel parse_mindmap(std::string_view source, const RenderOptions& options) {
 
 } // namespace
 
-cplot::Scene build_mindmap(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_mindmap(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     MModel model = parse_mindmap(source, options);

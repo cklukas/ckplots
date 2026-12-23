@@ -43,7 +43,7 @@ const std::vector<Case>& cases() {
         {"gitgraph",
          "gitGraph\n  commit\n  comit\n", "comit"},
         {"journey",
-         "journey\n  title My day\n  Wake: 5: Me\n  accTitle: X\n", "accTitle"},
+         "journey\n  title My day\n  Wake: 5: Me\n  Walk home\n", "Walk"},
         {"kanban",
          "kanban\n  col[To Do]\n  t1[Task]@{ assigned: bob }\n", "@{"},
         {"mindmap",

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="665.25" height="164.81" viewBox="0 0 665.25 164.81">
+<svg xmlns="http://www.w3.org/2000/svg" width="665.25" height="164.81" viewBox="0 0 665.25 164.81" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
   <metadata>cdiagram</metadata>
   <path d="M 28 22 L 376.58 22 C 379.9 22 382.58 24.69 382.58 28 L 382.58 106.2 C 382.58 109.51 379.9 112.2 376.58 112.2 L 28 112.2 C 24.69 112.2 22 109.51 22 106.2 L 22 28 C 22 24.69 24.69 22 28 22 Z" fill="#EEF7EE" stroke="#55AA55" stroke-width="1.2"/>
   <text x="55.34" y="33.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Pipeline</text>

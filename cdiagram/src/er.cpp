@@ -145,7 +145,7 @@ bool is_key_token(const std::string& token) {
     return part_ok(part);
 }
 
-ERModel parse_er(std::string_view source, const RenderOptions& options) {
+ERModel parse_er(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {"direction", "click"};
     ERModel model;
@@ -301,7 +301,7 @@ Point unit(Point a, Point b) {
 
 } // namespace
 
-cplot::Scene build_er(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_er(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     ERModel model = parse_er(source, options);
