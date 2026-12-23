@@ -109,9 +109,12 @@ struct Edge {
 
 /// What the layout of one diagram uses up, all levels and parts of it together.
 struct Account {
-    std::string_view type;  ///< of the diagram, for messages
-    std::size_t bends = 0;  ///< at most kMaxDagBends
+    std::string_view type;         ///< of the diagram, for messages
+    std::size_t copied_lines = 0;  ///< see DagEdge::copied_lines
+    std::size_t bends = 0;         ///< at most kMaxDagParts with the lines
 
+    /// More lines of text that are copies, for the edge from `line`.
+    void add_copies(std::size_t lines, std::size_t line);
     /// A bend or a label more, for the edge from `line`, 0 = for a frame.
     void add_bend(std::size_t line);
     [[noreturn]] void refuse(std::size_t line, std::string_view what) const;

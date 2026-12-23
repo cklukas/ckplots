@@ -2605,11 +2605,20 @@ void Account::refuse(std::size_t line, std::string_view what) const {
                                                    : std::string(type) + ": " + std::string(what)));
 }
 
+void Account::add_copies(std::size_t lines, std::size_t line) {
+    copied_lines += lines;
+    if (copied_lines > kMaxDagParts)
+        refuse(line, "too many connections have the same text: more than 65536 repeated lines of text cannot be drawn");
+}
+
 /// Every bend and every label is an item of a layer, so this bounds the time
 /// and the memory of all that follows.
 void Account::add_bend(std::size_t line) {
-    if (++bends > kMaxDagBends)
-        refuse(line, "too many connections pass too many ranks: more than 65536 bends cannot be drawn");
+    if (++bends > kMaxDagParts - copied_lines)
+        refuse(line, copied_lines == 0
+                         ? "too many connections pass too many ranks: more than 65536 bends cannot be drawn"
+                         : "too many connections pass too many ranks: more than 65536 bends and repeated lines of "
+                           "text cannot be drawn");
 }
 
 Layout lay_out(const Graph& graph, const Spacing& spacing, Account& account) {

@@ -2,16 +2,19 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Links between frames make every way in the picture longer. How many bends
-// there may be has an end, but all that they are made from was kept until the
-// picture was finished. It is given back before the next part of the picture
-// takes its memory.
+// Links between frames make every way in the picture longer, and a link of
+// many nodes repeats its text on each of its edges. Each of the two has an end,
+// but a picture with both held as much memory as they do together. So the bends
+// and the repeated lines of text have one limit, and what the picture is made
+// from is given back before the next part of it takes its memory.
 #include <functional>
 #include <string>
 
 #include <cplot/svg.hpp>
+#include <cworks/app_error.hpp>
 #include <cworks/microtest.hpp>
 
+#include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 #include "work_meter.hpp"
 
@@ -22,6 +25,22 @@ using ckplots_bounds::work_of;
 namespace {
 
 constexpr double kSeconds = 8.0;  ///< it takes a tenth of this
+
+/// Why `source` is refused; nothing if it is drawn.
+std::string refusal(const std::string& source) {
+    CHECK(source.size() <= 65536);
+    std::string why;
+    const Work work = work_of([&] {
+        try {
+            (void)cplot::SvgRenderer().render(cdiagram::render(source));
+        } catch (const cdiagram::Error& e) {
+            CHECK(e.structured() != nullptr && e.structured()->is(cworks::ErrorCode::ValidationFailed));
+            if (e.structured() != nullptr) why = e.structured()->summary;
+        }
+    });
+    CHECK(work.seconds < kSeconds);
+    return why;
+}
 
 std::string number(int i) { return std::to_string(i); }
 
@@ -89,4 +108,14 @@ TEST_CASE("bounds: long ways between frames do not add up in memory") {
     check_lean(frames(kFlowchart, 400) + joined(1, member, next_member));
     check_lean(frames(kStates, 400) + one_by_one(kStates));
     check_lean(frames(kEntities, 400) + one_by_one(kEntities));
+}
+
+TEST_CASE("bounds: bends and repeated lines of text have one limit") {
+    // Each of the two alone is drawn, the texts of 2025 edges and their ways.
+    CHECK_EQ(refusal(frames(kFlowchart, 164) + joined(1, member, next_member)), std::string());
+    const auto one = [](const std::string& name) { return [=](int) { return name; }; };
+    CHECK_EQ(refusal("flowchart TB\n" + joined(14, one("a"), one("b"))), std::string());
+    CHECK_EQ(refusal(frames(kFlowchart, 164) + joined(14, member, next_member)),
+             std::string("flowchart (line 246): too many connections pass too many ranks: more than 65536 bends and "
+                         "repeated lines of text cannot be drawn"));
 }

@@ -154,6 +154,9 @@ struct DagEdge {
     /// How many ranks the edge spans at least (Mermaid's extra dashes).
     int min_length = 1;
     DagCurve curve = DagCurve::Smooth;
+    /// How many lines of text the caller draws for it that are written once in
+    /// the source and drawn for another edge too. They count for kMaxDagParts.
+    std::size_t copied_lines = 0;
 };
 
 /// The graph to lay out. `node_cluster` is parallel to `nodes` and names
@@ -171,12 +174,17 @@ struct DagGraph {
     std::vector<std::size_t> node_lines{};
 };
 
-/// A larger graph is refused, and so is one whose edges pass so many ranks that
-/// they would have more bends than this, all together.
+/// A larger graph is refused.
 inline constexpr std::size_t kMaxDagNodes = 1024;
 inline constexpr std::size_t kMaxDagEdges = 4096;
 inline constexpr std::size_t kMaxDagClusters = 128;
-inline constexpr std::size_t kMaxDagBends = 65536;
+
+/// What a few bytes of source can ask for in any number: the bends of edges that
+/// pass many ranks, and the lines of a text that many edges have. A picture has
+/// this many of the two together. A bend is up to 18 points of a curve, which
+/// take as much of the picture and of its SVG as a line of text does, a kilobyte
+/// or less; the layout refuses a graph before it takes that memory.
+inline constexpr std::size_t kMaxDagParts = 65536;
 
 struct DagParams {
     FlowDir dir = FlowDir::Down;

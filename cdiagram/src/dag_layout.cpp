@@ -199,6 +199,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         account.refuse(graph.edges[kMaxDagEdges].line, "more than 4096 connections cannot be drawn");
     if (graph.clusters.size() > kMaxDagClusters)
         account.refuse(graph.clusters[kMaxDagClusters].line, "more than 128 frames cannot be drawn");
+    for (const DagEdge& edge : graph.edges) account.add_copies(edge.copied_lines, edge.line);
     DagResult result;
     const int n = static_cast<int>(graph.nodes.size());
     const int cn = static_cast<int>(graph.clusters.size());

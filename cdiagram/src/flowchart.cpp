@@ -265,6 +265,7 @@ private:
             edge.label = {edge_label(k).width(), edge_label(k).height()};
             edge.min_length = e.length;
             edge.curve = e.curve.value_or(settings_.curve);
+            edge.copied_lines = copied_lines_[k];
             graph_.edges.push_back(edge);
         }
         // A bar lies across the flow, so its shape depends on which way the
@@ -290,9 +291,9 @@ private:
     /// that have it in the same font. Each of them draws it again, though, and
     /// `a & b & … -->|text| c & d & …` is a few bytes more for as many copies
     /// as there may be edges, so how much text they make is limited before any
-    /// of it is drawn. A text that is drawn once is as long as the source.
+    /// of it is drawn: here for the texts alone, by the layout together with
+    /// the bends. A text that is drawn once is as long as the source.
     void read_edge_labels() {
-        constexpr std::size_t kMostLines = 40000;
         constexpr std::size_t kLineLength = 50;
         std::map<std::tuple<std::size_t, double, bool, bool>, std::size_t> known;
         std::vector<std::size_t> edges_of(model_.link_words.size(), 0);
@@ -305,9 +306,11 @@ private:
                            font.style == cplot::FontStyle::Italic), edge_labels_.size());
             if (fresh) edge_labels_.push_back(label(words.text, words.line, e.style, settings_.wrap));
             edge_label_of_.push_back(it->second);
-            if (++edges_of[e.words] > 1)
-                lines += edge_labels_[it->second].run_count() + words.text.size() / kLineLength;
-            if (lines > kMostLines) refuse_copies(e.words);
+            const bool again = ++edges_of[e.words] > 1;
+            copied_lines_.push_back(
+                again ? edge_labels_[it->second].run_count() + words.text.size() / kLineLength : 0);
+            lines += copied_lines_.back();
+            if (lines > kMaxDagParts) refuse_copies(e.words);
         }
     }
     [[noreturn]] void refuse_copies(std::size_t words) const {
@@ -316,7 +319,7 @@ private:
         throw Error(cworks::validation_failed(
             at_line("flowchart", model_.link_words[words].line,
                     "the text of this link would be drawn " + std::to_string(times) +
-                        " times, once on each of its edges, and all such texts together have more than 40000 lines: "
+                        " times, once on each of its edges, and all such texts together have more than 65536 lines: "
                         "shorten the text, or join fewer nodes with one link")));
     }
     const Label& edge_label(std::size_t k) const { return edge_labels_[edge_label_of_[k]]; }
@@ -519,6 +522,7 @@ private:
     std::vector<Label> node_labels_{};
     std::vector<Label> edge_labels_{};
     std::vector<std::size_t> edge_label_of_{}; ///< by edge
+    std::vector<std::size_t> copied_lines_{};  ///< by edge, see DagEdge::copied_lines
     std::vector<FrameTitle> titles_{};
     std::vector<Figure> figures_{};
 
