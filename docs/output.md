@@ -54,6 +54,9 @@ for (const cplot::HitRegion& region : cplot::collect_hit_regions(figure.build_sc
     std::cout << region.id << " at " << region.bbox.x << ", " << region.bbox.y << "\n";
 ```
 
+`collect_tooltips` lists the texts a chart has no room for and shows under the
+pointer, with the place of each. An SVG file has them by itself, as titles.
+
 ### A series in your own frame
 
 A program that draws its own axes can still have a series drawn as every chart
