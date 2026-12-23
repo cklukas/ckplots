@@ -133,6 +133,22 @@ TEST_CASE("bounds: a Gantt chart may span the whole calendar") {
                   "too few days are not excluded");
 }
 
+TEST_CASE("bounds: ten thousand Gantt tasks, packed into rows or drawn as markers") {
+    std::string packed = "---\ndisplayMode: compact\n---\ngantt\ndateFormat YYYY-MM-DD\n";
+    std::string markers = "gantt\ndateFormat YYYY-MM-DD\n";
+    for (int i = 0; i < 10'000; ++i) {
+        const std::string start = std::to_string(1000 + i % 8000) + "-01-01, ";
+        packed += "Task :" + start + std::to_string(1 + i % 50) + "y\n";
+        markers += "Mark :vert, " + start + "0d\n";
+    }
+    for (const std::string& source : {packed, markers}) {
+        const auto started = std::chrono::steady_clock::now();
+        CHECK(render(source).height > 0.0);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+        CHECK(elapsed.count() < kFastSeconds);
+    }
+}
+
 TEST_CASE("bounds: a Gantt chart whose tasks all wait for all others") {
     std::string source = "gantt\ndateFormat YYYY-MM-DD\nT0 :t0, 2026-01-01, 1d\n";
     std::string ids = " t0";
