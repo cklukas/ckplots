@@ -38,7 +38,12 @@ constexpr int kCompany = 2;
 
 /// Bounds on the work, for hostile input: beyond them the drawing is refused.
 constexpr std::size_t kMaxCells = 1000000;
-constexpr long long kMaxSteps = 60000000;
+constexpr long long kMaxSteps = 30000000;
+/// After this much work the search heads for the goal and takes the first way
+/// it finds. That one keeps clear of every box like any other, but it may make
+/// a detour or cross more lines than it has to.
+constexpr long long kPatientSteps = 10000000;
+constexpr int kHaste = 3;
 /// Up to this much work the ways are looked for a second time, when all the
 /// others are known.
 constexpr long long kRefineSteps = 3000000;
@@ -327,6 +332,12 @@ std::vector<Terminal> Ortho::terminals(const OrthoEnd& end, const OrthoEnd& othe
         if (inside) next += ascending(out) ? -1 : 1;
         if (next < 0 || next >= axis_[across].strips()) continue;
         const double aim_at = lengthwise == 0 ? aim.x + aim.w / 2.0 : aim.y + aim.h / 2.0;
+        // What a pixel away from there costs: more than the length it can save,
+        // so that a line leaves in the middle unless that spares it a bend. On
+        // a long side it is seen less, and at a frame there is no middle.
+        constexpr double kLongSide = 240.0;
+        const double size = lengthwise == 0 ? aim.w : aim.h;
+        const double aside = end.is_frame && !beside ? 0.25 : 1.25 * std::min(1.0, kLongSide / std::max(size, 1.0));
         const Axis& axis = axis_[lengthwise];
         const double origin = axis.borders.front();
         // The strip the middle of the side lies in.
@@ -337,7 +348,7 @@ std::vector<Terminal> Ortho::terminals(const OrthoEnd& end, const OrthoEnd& othe
             const int c = across == 0 ? cell(next, s) : cell(s, next);
             if (at(solid_, c) || (at(title_, c) && sideways(out))) continue;
             const double off = std::abs(axis.middle[static_cast<std::size_t>(s)] + origin - aim_at);
-            const int cost = s == central ? 0 : 6 + static_cast<int>(off / (end.is_frame && !beside ? 4.0 : 1.5));
+            const int cost = s == central ? 0 : 6 + static_cast<int>(aside * off);
             const int away = inside ? opposite(out) : out;
             found.push_back({c, start ? away : opposite(away), cost});
         }
@@ -397,12 +408,15 @@ bool Ortho::find_way(int k) {
         seen_.assign(states, 0);
     }
     ++search_;
+    const int haste = steps_ < kPatientSteps ? 1 : kHaste;
+    const auto estimate = [&](int c, int cost) { return cost + haste * left_to_go(c); };
     const auto reach = [&](int state, int cost, int from) {
+        if (at(seen_, state) == -search_) return;  // done with, in haste
         if (at(seen_, state) == search_ && at(cost_, state) <= cost) return;
         at(seen_, state) = search_;
         at(cost_, state) = cost;
         at(from_, state) = from;
-        open.push({cost + (state == finish ? 0 : left_to_go(state / 4)), state});
+        open.push({state == finish ? cost : estimate(state / 4, cost), state});
     };
     // What a cell costs that is entered in direction `dir`.
     const auto toll = [&](int c, int dir) {
@@ -427,7 +441,8 @@ bool Ortho::find_way(int k) {
             break;
         }
         const int c = state / 4, dir = state % 4;
-        if (top.estimate != cost + left_to_go(c)) continue;  // found a better way since
+        if (at(seen_, state) == -search_ || top.estimate != estimate(c, cost)) continue;  // found a better way since
+        if (haste > 1) at(seen_, state) = -search_;
         if (++steps_ > kMaxSteps)
             throw Error(cworks::validation_failed("the diagram has too many connections to be drawn"));
         for (const Terminal& goal : goals)
@@ -1115,9 +1130,8 @@ void meet_outline(std::vector<Point>& route, bool at_front, Point center,
     // The lines of each side of a shape keep to the sector between its middle
     // and its corners, so that those of two sides cannot meet. `corner` is how
     // far aside the outline leaves the sector; up to `inner` a line goes on
-    // straight. That is half of it, or more where the shape begins at once and
-    // the lines of the next side, which keep their distance from the corner,
-    // do not come.
+    // straight. That is half of it, or more where the shape begins at once, but
+    // not so close to the corner that it meets the lines of the next side.
     const auto aside_of = [&](Point p) { return hand * (upright ? p.x - center.x : p.y - center.y); };
     double corner = 0.0, broad = 0.0;
     if (const std::optional<Point> diagonal = first_meeting(point(reach, breadth), center, outline))
@@ -1126,7 +1140,8 @@ void meet_outline(std::vector<Point>& route, bool at_front, Point center,
     if (const std::optional<Point> level =
             first_meeting(point(reach - kDeep, breadth + 1.0), point(reach - kDeep, breadth), outline))
         broad = aside_of(*level);
-    const double inner = std::min(std::max(corner / 2.0, std::min(broad, breadth - kDeep)), 0.9 * corner);
+    constexpr double kApart = 4.0;
+    const double inner = std::max(corner / 2.0, std::min({broad, breadth - kDeep, corner - kApart}));
     if (hit && aside <= inner) {
         route.back() = *hit;
     } else if (breadth > 0.0 && aside > 0.0) {

@@ -250,15 +250,22 @@ private:
                std::size_t line, Values& values) {
         const std::vector<std::string_view>& parameters = macro.parameters;
         if (macro.kind == Kind::Unsupported) return;
+        const auto set = [&](const std::string& parameter) {
+            const auto [at, first] = values.try_emplace(parameter);
+            if (!first && at->second != value)
+                warn(line, std::string(macro.name) + " has '" + parameter + "' twice; '" + excerpt(value) +
+                               "' counts, not '" + excerpt(at->second) + "'");
+            at->second = std::move(value);
+        };
         if (!name.empty()) {
             if (std::find(parameters.begin(), parameters.end(), name) == parameters.end()) {
                 diagnose_unsupported(options_, document_.type_name(), line, "$" + name,
                                      std::string(macro.name) + " has no such parameter");
                 return;
             }
-            values[name] = std::move(value);
+            set(name);
         } else if (position < parameters.size()) {
-            if (!value.empty()) values[std::string(parameters[position])] = std::move(value);
+            if (!value.empty()) set(std::string(parameters[position]));
         } else {
             warn(line, std::string(macro.name) + " has no parameter for '" + excerpt(value) + "' (ignored)");
         }
@@ -498,8 +505,12 @@ private:
             const std::string value = value_of(values, name);
             if (value.empty()) return;
             const std::optional<int> count = whole_number(value);
-            if (count && *count >= 1 && *count <= kMaxInRow) target = *count;
-            else warn(line, std::string(name) + " has to be a number from 1 to 1024 (ignored)");
+            if (!count || *count < 1 || *count > kMaxInRow) {
+                warn(line, std::string(name) + " has to be a number from 1 to 1024 (ignored)");
+                return;
+            }
+            once_(options_, document_.type_name(), line, name);
+            target = *count;
         };
         read_count("c4ShapeInRow", model_.shapes_in_row);
         read_count("c4BoundaryInRow", model_.boundaries_in_row);
@@ -507,6 +518,7 @@ private:
 
     const Document& document_;
     const RenderOptions& options_;
+    OncePerDiagram once_;
     std::vector<std::string> known_;
     Model model_;
     std::map<std::string, End> known_as_;

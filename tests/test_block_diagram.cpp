@@ -137,14 +137,24 @@ TEST_CASE("block: block arrows point where they say") {
             if (shape.kind == "polygon") return shape;
         return probe::Shape{};
     };
-    // The tip of a head is the only point at its side; a side without a head
-    // has two.
+    // The tip of a head is the only point at its side, and the outline goes
+    // back equally far on both sides of it. It does not at the wing of a head
+    // that points elsewhere.
     const auto points_at = [](const probe::Shape& s, char side) {
         const cplot::RectF& r = s.box;
         const bool level = side == 'l' || side == 'r';
         const double border = side == 'r' ? r.x + r.w : side == 'l' ? r.x : side == 'u' ? r.y : r.y + r.h;
-        return std::count_if(s.points.begin(), s.points.end(),
-                             [&](cplot::Point p) { return near(level ? p.x : p.y, border); }) == 1;
+        const auto depth = [&](std::size_t i) {
+            const cplot::Point p = s.points[i % s.points.size()];
+            return std::abs((level ? p.x : p.y) - border);
+        };
+        std::size_t at_border = 0, tip = 0;
+        for (std::size_t i = 0; i < s.points.size(); ++i) {
+            if (depth(i) >= 0.01) continue;
+            ++at_border;
+            tip = i;
+        }
+        return at_border == 1 && near(depth(tip + 1), depth(tip + s.points.size() - 1));
     };
     const auto is = [&](const std::string& directions, const std::string& sides) {
         const probe::Shape s = arrow(directions);
@@ -321,4 +331,12 @@ TEST_CASE("block: any grid with any connections says nothing false") {
         }
         (void)check_clean(source, ends);
     }
+}
+
+TEST_CASE("block: a number of columns that is written twice is reported") {
+    const Drawing d = drawn("block\n  columns 3\n  columns 1\n  a b\n");
+    CHECK(d.reports("(line 3): 'columns' stands in line 2 already"));
+    CHECK(place(d, "b").y > place(d, "a").y);
+    // Each composite has its own.
+    (void)check_clean("block\n  columns 2\n  block:g\n    columns 1\n    a b\n  end\n  c\n");
 }
