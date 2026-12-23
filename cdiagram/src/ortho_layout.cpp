@@ -337,7 +337,7 @@ std::vector<Terminal> Ortho::terminals(const OrthoEnd& end, const OrthoEnd& othe
         // a long side it is seen less, and at a frame there is no middle.
         constexpr double kLongSide = 240.0;
         const double size = lengthwise == 0 ? aim.w : aim.h;
-        const double aside = end.is_frame && !beside ? 0.25 : 1.25 * std::min(1.0, kLongSide / std::max(size, 1.0));
+        const double aside = end.is_frame && !beside ? 0.25 : 1.5 * std::min(1.0, kLongSide / std::max(size, 1.0));
         const Axis& axis = axis_[lengthwise];
         const double origin = axis.borders.front();
         // The strip the middle of the side lies in.
