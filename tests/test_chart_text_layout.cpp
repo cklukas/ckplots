@@ -158,6 +158,88 @@ TEST_CASE("structured charts keep their titles and labels on the canvas") {
     }
 }
 
+TEST_CASE("the values of bars and cells never lie on each other") {
+    const auto written = [](double value) { // with two decimals
+        const std::string all = std::to_string(value);
+        return all.substr(0, all.find('.') + 3);
+    };
+    // What is seen of a text: its letters, without the leading.
+    const auto ink = [](const TextItem& text) {
+        const RectF box = text_box(text);
+        const double height = text.font.size * 0.9;
+        return RectF{box.x, box.y + (box.h - height) / 2.0, box.w, height};
+    };
+    const auto separate = [&](const Scene& scene, std::vector<std::string> wanted,
+                              const std::vector<std::string>& names) {
+        const std::vector<TextItem> all = items<TextItem>(scene);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            for (std::size_t j = i + 1; j < all.size(); ++j) {
+                // Two turned names are parallel lines.
+                const bool turned = all[i].rotation != 0.0 && all[j].rotation != 0.0;
+                const bool clash =
+                    turned ? std::abs(all[i].pos.x - all[j].pos.x) * std::sin(35.0 * 3.14159265 / 180.0) <
+                                 all[i].font.size * 0.72
+                           : all[i].rotation == all[j].rotation && overlap(ink(all[i]), ink(all[j]));
+                if (clash)
+                    std::fprintf(stderr, "'%s' lies on '%s'\n", all[i].text.c_str(),
+                                 all[j].text.c_str());
+                CHECK(!clash);
+                if (clash) return;
+            }
+        // Each value and each name of the axis is in the picture or in the
+        // list of those left out.
+        wanted.insert(wanted.end(), names.begin(), names.end());
+        std::size_t drawn = 0;
+        for (const std::string& text : wanted) drawn += !chart_test::texts(scene, text).empty();
+        CHECK_EQ(drawn + scene.unplaced_labels.size(), wanted.size());
+        CHECK(drawn > 0u);
+    };
+    for (const std::size_t count : {5u, 24u, 90u}) {
+        std::vector<std::string> names, wanted;
+        std::vector<double> values;
+        for (std::size_t i = 0; i < count; ++i) {
+            names.push_back("n" + std::to_string(i));
+            values.push_back(1000.25 + static_cast<double>(i * i % 37));
+            values.back() += static_cast<double>(i) * 100.0;
+            wanted.push_back(written(values.back()));
+        }
+        for (const bool horizontal : {false, true}) {
+            Figure figure;
+            figure.size(560, 420);
+            figure.axes().bar(names, values).horizontal(horizontal).value_labels(true);
+            separate(figure.build_scene(), wanted, names);
+        }
+        Figure group;
+        group.size(560, 420);
+        std::vector<double> more = values;
+        for (double& v : more) v += 0.5;
+        std::vector<std::string> both = wanted;
+        for (const double v : more) both.push_back(written(v));
+        group.axes().bar(names, values).value_labels(true);
+        group.axes().bar(names, more).value_labels(true);
+        separate(group.build_scene(), both, names);
+    }
+    // A cell too narrow for its number even in the smallest size has none.
+    for (const std::size_t side : {4u, 14u, 40u}) {
+        std::vector<std::string> names;
+        std::vector<double> values;
+        for (std::size_t i = 0; i < side; ++i) names.push_back(std::to_string(i));
+        for (std::size_t i = 0; i < side * side; ++i) values.push_back(1000.5 + static_cast<double>(i));
+        Figure figure;
+        figure.size(560, 420);
+        figure.axes().heatmap(names, names, values, side, side).cell_labels(true);
+        const Scene scene = figure.build_scene();
+        std::size_t inside = 0, outside = 0;
+        for (const TextItem& text : items<TextItem>(scene))
+            if (text.text.find(".5") != std::string::npos && text.text.size() >= 6) ++inside;
+        for (const std::string& text : scene.unplaced_labels)
+            if (text.find(": ") != std::string::npos) ++outside; // "row, column: value"
+        CHECK_EQ(inside + outside, side * side);
+        if (side == 4) CHECK(scene.unplaced_labels.empty());
+        if (side == 40) CHECK_EQ(inside, 0u);
+    }
+}
+
 TEST_CASE("funnel: names and values stay on the canvas and off each other") {
     for (const std::size_t count : {3u, 12u, 60u}) {
         std::vector<std::string> stages;
@@ -175,7 +257,7 @@ TEST_CASE("funnel: names and values stay on the canvas and off each other") {
             for (std::size_t j = i + 1; j < all.size(); ++j)
                 CHECK(!overlap(text_box(all[i]), text_box(all[j])));
         for (const TextItem& text : all) CHECK(text_box(text).x >= 0.0);
-        CHECK(!chart_test::texts(scene, "stage 0").empty());
+        if (count < 60) CHECK(!chart_test::texts(scene, "stage 0").empty());
         if (count == 12) CHECK(!chart_test::texts(scene, "stage 11").empty());
     }
 }

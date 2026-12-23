@@ -135,6 +135,7 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
         ctx.clip = &plot;
         ctx.bold = s->is_bold();
         ctx.point_labels = &requests;
+        ctx.left_out = options.unplaced_labels;
         ctx.marker_bounds = &around.marks;
         if (labels_points) ctx.stroke_segments = &around.lines;
         s->build_geometry(ctx, marks);

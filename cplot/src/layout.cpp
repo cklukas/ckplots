@@ -314,13 +314,30 @@ TickSet make_ticks(const Axis& axis, const Scale& scale) {
 // axes. Retain regularly spaced original labels and both endpoints where
 // possible; tick marks, grids and domains still use the complete TickSet.
 // Explicit ticks and category names express author intent and stay intact.
+/// Which of the names on a category axis are written: all, or every so many
+/// where the text of neighbours that are `pitch` pixels apart would lie on each
+/// other. `turned` is for names at an angle under a horizontal axis.
+std::vector<bool> category_label_mask(std::size_t count, double pitch, const Font& font,
+                                      bool turned) {
+    // Rows may be as close as in a text without leading. Turned names are
+    // parallel lines, of which the height of the letters counts.
+    constexpr double kSine = 0.57357644; // of the angle of 35 degrees
+    const double needed = turned ? (font.size * 0.72 + 0.5) / kSine : font.size;
+    const double every = pitch > 0.0 ? std::ceil(needed / pitch - 1e-9) : 1.0;
+    const auto stride = static_cast<std::size_t>(std::clamp(every, 1.0, 1e9));
+    std::vector<bool> mask(count, false);
+    for (std::size_t i = 0; i < count; i += stride) mask[i] = true;
+    return mask;
+}
+
 std::vector<bool> vertical_tick_label_mask(const Axis& axis, const Scale& scale,
                                            const TickSet& ticks, const Font& font,
                                            const TextMeasurer& tm) {
     const std::size_t count = ticks.ticks.size();
     std::vector<bool> mask(count, true);
-    if (count < 2 || !axis.fixed_ticks().empty() || scale.kind() == ScaleKind::Category)
-        return mask;
+    if (scale.kind() == ScaleKind::Category)
+        return category_label_mask(count, scale.band_width(), font, false);
+    if (count < 2 || !axis.fixed_ticks().empty()) return mask;
     std::vector<RectF> bounds;
     bounds.reserve(count);
     for (const auto& tick : ticks.ticks) {
@@ -2006,6 +2023,7 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                                 std::max<std::size_t>(bar_columns, 1),
                                 nullptr};
         ctx.point_labels = &point_labels;
+        ctx.left_out = opts.unplaced;
         ctx.marker_bounds = &around.marks;
         ctx.bold = s->is_bold();
         ctx.edge_marks = &panel.edge_marks;
@@ -2316,11 +2334,26 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x, plot.y}, {right_x, plot.y}, axis_style});
     }
 
+    // A name on a category axis that has no room is reported.
+    const auto name_left_out = [&](const Scale& scale, const std::string& name) {
+        if (scale.kind() == ScaleKind::Category && opts.unplaced != nullptr)
+            opts.unplaced->push_back(name);
+    };
+
     // x ticks and labels (shared axes keep the marks, drop the text)
-    for (const auto& t : ra.x_ticks.ticks) {
+    const std::vector<bool> x_tick_labels =
+        rotate_x_labels && ra.x.kind() == ScaleKind::Category
+            ? category_label_mask(ra.x_ticks.ticks.size(), ra.x.band_width(), tick_font, true)
+            : std::vector<bool>(ra.x_ticks.ticks.size(), true);
+    for (std::size_t i = 0; i < ra.x_ticks.ticks.size(); ++i) {
+        const Tick& t = ra.x_ticks.ticks[i];
         const double px = ra.x.map(t.value);
         panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{px, bottom_y}, {px, bottom_y + theme.tick_length}, axis_style});
         if (opts.suppress_x_text || hide_x_tick_text) continue;
+        if (!x_tick_labels[i]) {
+            name_left_out(ra.x, t.label);
+            continue;
+        }
         panel.over.emplace_back(std::in_place_type<TextItem>,
             x_tick_label(t.label, tick_font, theme.text_color,
                          {px, bottom_y + theme.tick_length + tick_gap}, rotate_x_labels));
@@ -2355,7 +2388,11 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         const auto& t = ra.y_ticks.ticks[i];
         const double py = ra.y.map(t.value);
         panel.over.emplace_back(std::in_place_type<LineItem>, LineItem{{plot.x - theme.tick_length, py}, {plot.x, py}, axis_style});
-        if (opts.suppress_y_text || hide_y_tick_text || !y_tick_labels[i]) continue;
+        if (opts.suppress_y_text || hide_y_tick_text) continue;
+        if (!y_tick_labels[i]) {
+            name_left_out(ra.y, t.label);
+            continue;
+        }
         TextItem label;
         label.pos = {plot.x - theme.tick_length - tick_gap, py};
         label.text = t.label;
@@ -2699,6 +2736,7 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
         ctx.polar_center = pie_center;
         ctx.polar_radius = pie_r_outer;
         ctx.pie_callout_labels = labeled_active;
+        ctx.left_out = &unplaced;
         const std::size_t first_mark = panel.marks.size();
         s->build_geometry(ctx, panel.marks);
         add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);

@@ -37,8 +37,11 @@ every kind of chart:
 
 - A label never covers a mark, a note or another label.
 - A label without a connector is closer to its own mark than to any other, by a
-  clear margin. Where that is not possible it stands elsewhere, and a thin line
-  leads from the mark to it.
+  clear margin. Where that is not possible, a thin line leads from the mark to
+  the label.
+- The connectors of all labels together are kept short. A place farther away is
+  taken only when it spares more than it costs: a line of the data that the
+  connector would cross counts as much as some 50 pixels of way.
 - A label is not dropped silently. One that finds no place is left out of the
   picture and named in `Scene::unplaced_labels` and at the end of the
   description in the SVG file. A larger figure has room for more.
@@ -53,7 +56,10 @@ looked for in that way.
 
 `value_labels()` writes each value just beyond the end of its bar and of its
 error bar, or on the bar where the plot ends there. The parts of a stack carry
-their values in the middle, where the text fits. `slice_labels` labels a pie; a
+their values in the middle, where the text fits. Where the bars are narrower
+than their values, the text gets smaller, down to 7 pixels, and then only every
+so many bars have theirs; the others are named in `Scene::unplaced_labels`. The
+names on a category axis are thinned out in the same way. `slice_labels` labels a pie; a
 slice too small for its label has it outside, with a line to it. A bubble has
 its name on it, or beside it when it is too small. The colour of text on a
 filled area is chosen by contrast; see [Themes](themes.md#text-on-coloured-areas).

@@ -747,15 +747,69 @@ struct WhiskerReach {
     double before = 0.0;
 };
 
+/// Tell the panel that there is no room for this label of the mark `name`.
+void leave_out(const detail::GeomContext& ctx, const std::string& name, const std::string& text) {
+    if (ctx.left_out != nullptr) ctx.left_out->push_back(name.empty() ? text : name + ": " + text);
+}
+
+/// The smallest text for a value that is still read.
+constexpr double kSmallestText = 7.0;
+
+/// Whether `place`, counted from 0, of `places` side by side has its label
+/// where only every so many have one. A label that takes `every` places needs
+/// half of them on either side, so that the first and the last do not reach
+/// over the ends of the axis.
+bool labelled(std::size_t place, std::size_t places, std::size_t every) {
+    return place % every == every / 2 && places - std::min(place, places) > every / 2;
+}
+
+/// How many places of this size lie along the axis.
+std::size_t places_along(const Scale& axis, double size) {
+    const double length = std::abs(axis.pixel_hi() - axis.pixel_lo());
+    return size > 0.0 ? static_cast<std::size_t>(std::min(1e9, std::round(length / size))) : 0;
+}
+
+/// How the values along a row of bars are written.
+struct RowLabels {
+    Font font;
+    std::size_t every = 1; ///< only at every so many places
+};
+
+/// The largest text up to that of the ticks with which the values of bars that
+/// are `slot` pixels apart do not touch. Where even the smallest text would,
+/// only every so many bars have their value. Side by side their width counts,
+/// one below the other their height.
+RowLabels fit_row_labels(const detail::GeomContext& ctx, std::span<const double> values,
+                         double slot, bool side_by_side) {
+    RowLabels row{ctx.theme.tick_font()};
+    const TextMeasurer& measurer = default_text_measurer();
+    double needed = 0.0;
+    for (const double v : values)
+        if (std::isfinite(v)) {
+            const TextMetrics size = measurer.measure(detail::format_value(v), row.font);
+            needed = std::max(needed, side_by_side ? size.width + 2.0 : size.height);
+        }
+    if (needed <= slot) return row;
+    const double smallest = std::min(row.font.size, kSmallestText);
+    // In steps of half a pixel, rounded down.
+    const double fitting = std::floor(2.0 * row.font.size * std::max(0.0, slot) / needed) / 2.0;
+    if (fitting < smallest)
+        row.every = static_cast<std::size_t>(std::min(
+            1e6, std::ceil(needed * smallest / row.font.size / std::max(slot, 1e-3))));
+    row.font.size = std::max(fitting, smallest);
+    return row;
+}
+
 /// The value label of a bar: just beyond its end and its whisker, or on the
 /// bar where the plot ends too soon after it. A bar too short to hold the
 /// label keeps it outside even then, where it is at least written on the
 /// backdrop its colour was chosen for.
 void emit_bar_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, double value,
-                    const RectF& bar, Color fill, BarEnd end, WhiskerReach whisker = {}) {
+                    const Font& font, const RectF& bar, Color fill, BarEnd end,
+                    WhiskerReach whisker = {}) {
     TextItem label;
     label.text = detail::format_value(value);
-    label.font = ctx.theme.tick_font();
+    label.font = font;
     label.color = ctx.theme.muted_text_color;
     const bool vertical = end == BarEnd::Up || end == BarEnd::Down;
     // Positive along the axis on the screen: down and right.
@@ -767,7 +821,7 @@ void emit_bar_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx,
     const double plot_end = outward > 0.0 ? std::max(axis.pixel_lo(), axis.pixel_hi())
                                           : std::min(axis.pixel_lo(), axis.pixel_hi());
     const double room = outward * (plot_end - tip) - whisker.beyond;
-    const double text_w = label.font.size * static_cast<double>(label.text.size()) * 0.6;
+    const double text_w = default_text_measurer().measure(label.text, label.font).width;
     const bool inside = vertical ? room < label.font.size + 6.0 &&
                                        length - whisker.before >= label.font.size + 6.0
                                  : room < text_w + 8.0 && length - whisker.before >= text_w + 4.0;
@@ -791,13 +845,14 @@ void emit_bar_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx,
 
 /// The value label of one part of a stack: in its middle, since the next part
 /// begins at its end. A part too small for the text has none.
-void emit_segment_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, double value,
-                        const RectF& bar, Color fill) {
+void emit_segment_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx,
+                        const std::string& name, double value, const RectF& bar, Color fill) {
     TextItem label;
     label.text = detail::format_value(value);
     label.font = ctx.theme.tick_font();
     const TextMetrics size = default_text_measurer().measure(label.text, label.font);
-    if (size.width + 2.0 > bar.w || label.font.size + 2.0 > bar.h) return;
+    if (size.width + 2.0 > bar.w || label.font.size + 2.0 > bar.h)
+        return leave_out(ctx, name, label.text);
     label.pos = {bar.x + bar.w / 2.0, bar.y + bar.h / 2.0};
     label.halign = HAlign::Center;
     label.valign = VAlign::Middle;
@@ -1807,6 +1862,11 @@ void BarSeries::build_geometry(const detail::GeomContext& ctx,
     const double bar_width = group_width / static_cast<double>(ctx.bar_group_count);
     const double group_lo = -group_width / 2.0 + static_cast<double>(ctx.bar_group_index) * bar_width;
     const ErrorDeltas deltas = err_.empty() ? ErrorDeltas{} : err_.resolve(values_);
+    // The bars of a group stand side by side, and so do their labels.
+    const RowLabels labels =
+        value_labels_ && !stacked_
+            ? fit_row_labels(ctx, values_, ctx.bar_group_count > 1 ? bar_width : band, !horizontal_)
+            : RowLabels{};
 
     for (std::size_t i = 0; i < values_.size(); ++i) {
         double v = values_[i];
@@ -1836,7 +1896,13 @@ void BarSeries::build_geometry(const detail::GeomContext& ctx,
         out.emplace_back(std::in_place_type<RectItem>, RectItem{box, style});
         if (!value_labels_) continue;
         if (stacked_) {
-            emit_segment_label(out, ctx, v, box, *style.fill);
+            emit_segment_label(out, ctx, categories_[i], v, box, *style.fill);
+            continue;
+        }
+        const std::size_t place =
+            (horizontal_ ? ctx.y_slot(i) : ctx.x_slot(i)) * ctx.bar_group_count + ctx.bar_group_index;
+        if (!labelled(place, places_along(cat_scale, band) * ctx.bar_group_count, labels.every)) {
+            leave_out(ctx, categories_[i], detail::format_value(v));
             continue;
         }
         // Down or right on the screen; a bar without a length grows as the
@@ -1848,7 +1914,7 @@ void BarSeries::build_geometry(const detail::GeomContext& ctx,
                 const double past = (onward ? 1.0 : -1.0) * (val_scale.map(limit) - end);
                 (past > 0.0 ? whisker.beyond : whisker.before) = std::abs(past);
             }
-        emit_bar_label(out, ctx, v, box, *style.fill,
+        emit_bar_label(out, ctx, v, labels.font, box, *style.fill,
                        horizontal_ ? (onward ? BarEnd::Right : BarEnd::Left)
                                    : (onward ? BarEnd::Down : BarEnd::Up),
                        whisker);
@@ -2063,7 +2129,9 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
                 Font font = ctx.theme.tick_font();
                 font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
                 const double text_w = default_text_measurer().measure(bar_labels_[i], font).width;
-                if (text_w + 6.0 <= extent_px) {
+                if (text_w + 6.0 > extent_px) {
+                    leave_out(ctx, {}, bar_labels_[i]);
+                } else {
                     TextItem label;
                     label.pos = {lo + extent_px / 2.0, center + group_lo + bar_width / 2.0};
                     label.text = bar_labels_[i];
@@ -2081,7 +2149,9 @@ void RangeBarSeries::build_geometry(const detail::GeomContext& ctx,
                 Font font = ctx.theme.tick_font();
                 font.size = std::min(font.size, std::max(7.0, bar_width * 0.55));
                 const TextMetrics tm = default_text_measurer().measure(bar_labels_[i], font);
-                if (tm.width + 6.0 <= bar_width && tm.height + 4.0 <= extent_px) {
+                if (tm.width + 6.0 > bar_width || tm.height + 4.0 > extent_px) {
+                    leave_out(ctx, {}, bar_labels_[i]);
+                } else {
                     TextItem label;
                     label.pos = {center + group_lo + bar_width / 2.0, lo + extent_px / 2.0};
                     label.text = bar_labels_[i];
@@ -2845,6 +2915,10 @@ void PopulationPyramidSeries::build_geometry(const detail::GeomContext& ctx,
     ShapeStyle right_style;
     right_style.fill = right_color_.value_or(ctx.theme.series_color(1));
 
+    std::vector<double> both = left_;
+    both.insert(both.end(), right_.begin(), right_.end());
+    const RowLabels labels = value_labels_ ? fit_row_labels(ctx, both, band, false) : RowLabels{};
+
     // One half: bar from the centre line outward, value label at the tip
     // (falls back to inside the bar when the plot edge is too close).
     const auto draw_half = [&](std::size_t i, double v, bool left_side,
@@ -2863,9 +2937,11 @@ void PopulationPyramidSeries::build_geometry(const detail::GeomContext& ctx,
         const double tip = val_scale.map(left_side ? -v : v);
         const RectF box{std::min(base, tip), y0, std::abs(tip - base), bar_h};
         out.emplace_back(std::in_place_type<RectItem>, RectItem{box, style});
-        if (value_labels_)
-            emit_bar_label(out, ctx, v, box, *style.fill,
-                           left_side ? BarEnd::Left : BarEnd::Right);
+        if (!value_labels_) return;
+        if (!labelled(ctx.y_slot(i), places_along(cat_scale, band), labels.every))
+            return leave_out(ctx, categories_[i], detail::format_value(v));
+        emit_bar_label(out, ctx, v, labels.font, box, *style.fill,
+                       left_side ? BarEnd::Left : BarEnd::Right);
     };
 
     for (std::size_t i = 0; i < categories_.size(); ++i) {
@@ -2993,7 +3069,10 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
             out.emplace_back(std::in_place_type<RectItem>, RectItem{{cx - w / 2.0, cy - bar_h / 2.0, w, bar_h}, style});
         }
 
-        if (i % text_every != 0) continue;
+        if (!labelled(i, n, text_every)) {
+            leave_out(ctx, {}, stages_[i]);
+            continue;
+        }
         if (stage_labels_) {
             TextItem stage;
             stage.pos = {funnel_x - kNameGap, cy};
@@ -4106,6 +4185,24 @@ void HeatmapSeries::build_geometry(const detail::GeomContext& ctx,
     const double bh = ctx.y.band_width();
     const double cell = square_cells_ ? std::min(bw, bh) : 0.0;
 
+    // One size for all numbers: that of the ticks, or smaller for narrow cells.
+    Font font = ctx.theme.tick_font();
+    const TextMeasurer& measurer = default_text_measurer();
+    const double room_w = (square_cells_ ? cell : bw) - 2.0;
+    const double room_h = (square_cells_ ? cell : bh) - 2.0;
+    if (cell_labels_) {
+        double widest = 0.0;
+        for (const double v : vals)
+            if (std::isfinite(v))
+                widest = std::max(widest,
+                                  measurer.measure(format_number(v, value_format_), font).width);
+        const double scale = std::min(widest > room_w ? room_w / widest : 1.0,
+                                      font.size > room_h ? room_h / font.size : 1.0);
+        if (scale < 1.0)
+            font.size = std::max(std::min(font.size, kSmallestText),
+                                 std::floor(2.0 * font.size * scale) / 2.0);
+    }
+
     ShapeStyle stroke;
     stroke.stroke = ctx.theme.background;
     stroke.stroke_width = 0.7;
@@ -4125,7 +4222,11 @@ void HeatmapSeries::build_geometry(const detail::GeomContext& ctx,
                 TextItem label;
                 label.pos = {cx, cy};
                 label.text = format_number(value, value_format_);
-                label.font = ctx.theme.tick_font();
+                label.font = font;
+                if (measurer.measure(label.text, font).width > room_w || font.size > room_h) {
+                    leave_out(ctx, y_labels_[r] + ", " + x_labels_[c], label.text);
+                    continue;
+                }
                 label.color = ctx.theme.text_on(*style.fill);
                 label.halign = HAlign::Center;
                 label.valign = VAlign::Middle;
@@ -5166,6 +5267,10 @@ void WaterfallSeries::build_geometry(const detail::GeomContext& ctx,
     double prev_edge_x = 0.0, prev_edge_y = 0.0;
     bool have_prev = false;
     const std::vector<std::pair<double, double>> spans = bar_spans();
+    std::vector<double> written = values_;
+    for (std::size_t i = 0; i < spans.size(); ++i)
+        if (totals_[i]) written[i] = spans[i].second;
+    const RowLabels labels = value_labels_ ? fit_row_labels(ctx, written, band, true) : RowLabels{};
     for (std::size_t i = 0; i < spans.size(); ++i) {
         const auto [from, to] = spans[i];
         const double cx = ctx.x_center(i);
@@ -5186,8 +5291,11 @@ void WaterfallSeries::build_geometry(const detail::GeomContext& ctx,
         prev_edge_y = y1;
         have_prev = true;
 
-        if (value_labels_)
-            emit_bar_label(out, ctx, totals_[i] ? to : values_[i],
+        if (!value_labels_) continue;
+        if (!labelled(ctx.x_slot(i), places_along(ctx.x, band), labels.every))
+            leave_out(ctx, categories_[i], detail::format_value(written[i]));
+        else
+            emit_bar_label(out, ctx, written[i], labels.font,
                            RectF{cx - bar_w / 2.0, top, bar_w, h}, *style.fill, BarEnd::Up);
     }
 }

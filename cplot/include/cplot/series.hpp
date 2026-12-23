@@ -468,6 +468,9 @@ struct GeomContext {
     /// markers and labels drawn by other series too. Null where the panel
     /// has no point-label pass (polar and part-to-whole panels).
     std::vector<PointLabelRequest>* point_labels = nullptr;
+    /// Takes the labels a series has no room for, such as the value of a bar
+    /// that is narrower than the number. Null drops them.
+    std::vector<std::string>* left_out = nullptr;
     /// Every data marker drawn, which point labels must not cover.
     std::vector<MarkBounds>* marker_bounds = nullptr;
     /// Exact pixel segments of every data line drawn: point labels stay off
