@@ -26,7 +26,9 @@ target_include_directories(ckplots_bounds_tests PRIVATE ${CMAKE_CURRENT_SOURCE_D
 target_link_libraries(ckplots_bounds_tests PRIVATE ckplots::ckplots)
 ckplots_target(ckplots_bounds_tests)
 add_test(NAME ckplots_bounds COMMAND ckplots_bounds_tests)
-set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 120 ENVIRONMENT "MICROTEST_TRACE=1")
+# Ten seconds; with sanitizers, on a machine that builds other things as well,
+# some minutes.
+set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 300 ENVIRONMENT "MICROTEST_TRACE=1")
 
 # Every public header compiles on its own and without a warning under the
 # stricter settings a caller may use: one source file per header, with nothing
