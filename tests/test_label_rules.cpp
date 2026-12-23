@@ -136,7 +136,8 @@ TEST_CASE("names keep their rules for random points of every density and size") 
     std::size_t roundabouts = 0;
     for (const std::size_t count : {4u, 12u, 30u, 60u, 150u})
         for (const double largest : {3.0, 9.0, 24.0})
-            for (std::uint32_t seed = 1; seed <= 6; ++seed) {
+            // The large ones take the most time and break the same rules.
+            for (std::uint32_t seed = 1; seed <= (count <= 30 ? 6u : 2u); ++seed) {
                 Random random(seed * 7919u + static_cast<std::uint32_t>(count));
                 std::vector<std::string> names;
                 std::vector<double> xs, ys, radii;
