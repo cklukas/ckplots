@@ -73,7 +73,7 @@ const std::vector<Case>& cases() {
         // S0 correctness sweep: constructs that previously misparsed or
         // vanished in silence now surface as diagnostics.
         {"flowchart trailing tail",
-         "flowchart TD\n  A --> B & C\n", "&"},
+         "flowchart TD\n  A --> B C\n", "C"},
         {"flowchart @{} icon metadata",
          "flowchart TD\n  A@{ icon: \"aws:s3\" }\n", "icon"},
         {"sequence participant lifecycle",

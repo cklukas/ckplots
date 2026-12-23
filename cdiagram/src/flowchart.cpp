@@ -2,96 +2,45 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Flowchart (`flowchart`/`graph`): nodes with shapes and labelled edges,
-// laid out with the layered (dagre-style) engine in dag_layout. Supports
-// the full classic shape set ([] rect, () round, ([]) stadium, {} diamond,
-// (()) circle, ((())) double circle, {{}} hexagon, [()] cylinder,
-// [[]] subroutine, >..] flag, [/../] and [\..\] parallelograms, [/..\]
-// and [\../] trapezoids), the four directions (TD/TB, BT, LR, RL),
-// chained edges (A --> B --> C), both edge-label forms (`A -->|x| B` and
-// `A -- x --> B`), the edge variants (dotted, thick, invisible `~~~`,
-// bidirectional `<-->`, circle/cross terminals `--o`/`--x`), subgraphs
-// (styleable by id), and the styling directives (`style`,
-// `classDef`/`class`/`:::` with a `default` class, `linkStyle`).
+// Flowchart (`flowchart`/`graph`): what is drawn, and where. Four parts work
+// together, and each knows only its own subject:
+//
+//   flow_parser   source statements → the model (nodes, links, subgraphs)
+//   flow_shapes   a shape and the size of its text → outline and strokes
+//   dag_layout    sizes and connections → places and routes
+//   this file     measures the texts, resolves the styles, draws the result
+//
+// docs/mermaid-support.md lists what of Mermaid's flowchart is supported.
 
 #include <algorithm>
-#include <cmath>
-#include <map>
+#include <initializer_list>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <ckplots/math.hpp>
-#include <cworks/app_error.hpp>
-#include <cworks/text.hpp>
 
 #include "builders.hpp"
-#include "frontmatter.hpp"
 #include "canvas.hpp"
-#include "cdiagram/error.hpp"
 #include "dag_layout.hpp"
 #include "diagnostics.hpp"
-#include "links.hpp"
+#include "flow_model.hpp"
+#include "flow_shapes.hpp"
+#include "frontmatter.hpp"
+#include "label.hpp"
 #include "placement_layout.hpp"
-#include "styleprops.hpp"
 #include "source.hpp"
 #include "style.hpp"
+#include "styleprops.hpp"
 
 namespace cdiagram::detail {
 
 namespace {
 
-enum class Shape {
-    Rect, Round, Stadium, Subroutine, Cylinder, Circle, DoubleCircle, Diamond,
-    Hexagon, Flag, LeanRight, LeanLeft, Trapezoid, TrapezoidAlt
-};
-enum class EdgeStyle { Solid, Dotted, Thick };
-/// Edge terminals: Mermaid's arrow (`>`), circle (`o`), and cross (`x`)
-/// ends; None is an open line end.
-enum class EdgeMarker { None, Arrow, Circle, Cross };
-
-
-struct Node {
-    std::string id;
-    std::string label;
-    Shape shape = Shape::Rect;
-    bool shaped = false;               ///< the source gave it a shape/label of its own
-    std::size_t shaped_line = 0;       ///< …on this line
-    int cluster = -1;                  ///< C3: innermost subgraph, -1 = none
-    std::vector<std::string> classes;  ///< C2: class names applied via `class`/`:::`
-    StyleProps direct_style;           ///< C2: `style <id> ...` overrides
-    StyleProps resolved;               ///< C2: classes merged, then direct_style
-};
-struct Edge {
-    /// C3: either end may name a subgraph instead of a node; the link then
-    /// lands on that subgraph's frame.
-    DagEnd from;
-    DagEnd to;
-    std::string label;
-    EdgeStyle style = EdgeStyle::Solid;
-    EdgeMarker start = EdgeMarker::None;  ///< marker at the source end
-    EdgeMarker end = EdgeMarker::Arrow;   ///< marker at the target end
-    bool hidden = false;                  ///< `~~~`: shapes layout, draws nothing
-    StyleProps link;      ///< C2: `linkStyle` override for this edge
-    std::size_t line = 0;  ///< source line, for diagnostics
-};
-/// C3: one `subgraph … end` cluster; `parent` gives nesting (-1 = top).
-struct Cluster {
-    std::string id;      ///< edge-addressable subgraph id (empty if none)
-    std::string title;
-    int parent = -1;
-    std::vector<std::string> classes;  ///< C2: classes applied via `class`
-    StyleProps direct_style;           ///< C2: `style <subgraphId> ...`
-    StyleProps resolved;               ///< C2: classes merged, then direct
-};
-struct FlowModel {
-    FlowDir dir = FlowDir::Down;
-    std::vector<Node> nodes;
-    std::vector<Edge> edges;
-    std::vector<Cluster> clusters;                 ///< C3
-    std::map<std::string, StyleProps> class_defs;  ///< C2: classDef table
-    LinkTable links;                               ///< node id -> hyperlink (click …)
-};
+using flow::Figure;
+using flow::Marker;
 
 /// How much tint ONE cluster frame at `depth` paints, so that the tint
 /// accumulated through its ancestors lands on a bounded ladder rather than
@@ -124,1011 +73,424 @@ double cluster_tint_alpha(int depth) {
     return (cluster_tint_total(depth) - below) / (1.0 - below);
 }
 
-bool ident_char(char c) {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-           (c >= '0' && c <= '9') || c == '_';
-}
-bool link_char(char c) {
-    return c == '-' || c == '=' || c == '.' || c == '<' || c == '>' || c == 'x' ||
-           c == 'o' || c == '~';
-}
+constexpr double kMargin = 22.0;       ///< around the drawing
+constexpr double kClusterPad = 12.0;   ///< between a frame and its members
+constexpr double kTitleGap = 4.0;      ///< above and below a frame's title
 
-int node_index(FlowModel& model, const std::string& id) {
-    for (std::size_t i = 0; i < model.nodes.size(); ++i)
-        if (model.nodes[i].id == id) return static_cast<int>(i);
-    Node node;
-    node.id = id;
-    node.label = id;
-    model.nodes.push_back(std::move(node));
-    return static_cast<int>(model.nodes.size()) - 1;
-}
-
-void skip_spaces(const std::string& s, std::size_t& i) {
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-}
-
-/// Opening → closing shape delimiters, longest first.
-struct Delim {
-    const char* open;
-    const char* close;
-    Shape shape;
+/// What the front matter says about this diagram, with Mermaid's keys.
+struct Settings {
+    double wrap = 200.0;
+    double margin = kMargin;
+    double title_top = 0.0;     ///< extra room above a subgraph's title
+    double title_bottom = 0.0;
+    flow::Padding padding{};
+    DagCurve curve = DagCurve::Smooth;
+    DagParams layout{};
 };
-const std::vector<Delim>& delimiters() {
-    // `[/` and `[\` each open two shapes (the closer decides which), so
-    // parse_node_ref keeps trying later entries when a matched opener's
-    // closer is absent from the line.
-    static const std::vector<Delim> d = {
-        {"(((", ")))", Shape::DoubleCircle},
-        {"([", "])", Shape::Stadium},   {"[[", "]]", Shape::Subroutine},
-        {"[(", ")]", Shape::Cylinder},  {"((", "))", Shape::Circle},
-        {"{{", "}}", Shape::Hexagon},   {"[/", "/]", Shape::LeanRight},
-        {"[/", "\\]", Shape::Trapezoid}, {"[\\", "\\]", Shape::LeanLeft},
-        {"[\\", "/]", Shape::TrapezoidAlt},
-        {"[", "]", Shape::Rect},        {"(", ")", Shape::Round},
-        {"{", "}", Shape::Diamond},     {">", "]", Shape::Flag},
-    };
-    return d;
-}
 
-/// Map a Mermaid v11 `@{ shape: <name> }` name onto the classic shape set.
-/// Names whose geometry the engine does not draw distinctly return nullopt
-/// (the caller diagnoses and falls back to a rectangle).
-std::optional<Shape> shape_by_name(const std::string& name) {
-    static const std::map<std::string, Shape> names = {
-        {"rect", Shape::Rect},           {"rectangle", Shape::Rect},
-        {"proc", Shape::Rect},           {"process", Shape::Rect},
-        {"rounded", Shape::Round},       {"event", Shape::Round},
-        {"stadium", Shape::Stadium},     {"pill", Shape::Stadium},
-        {"terminal", Shape::Stadium},
-        {"subroutine", Shape::Subroutine}, {"subproc", Shape::Subroutine},
-        {"subprocess", Shape::Subroutine}, {"fr-rect", Shape::Subroutine},
-        {"framed-rectangle", Shape::Subroutine},
-        {"cyl", Shape::Cylinder},        {"cylinder", Shape::Cylinder},
-        {"database", Shape::Cylinder},   {"db", Shape::Cylinder},
-        {"circle", Shape::Circle},       {"circ", Shape::Circle},
-        {"dbl-circ", Shape::DoubleCircle}, {"double-circle", Shape::DoubleCircle},
-        {"diam", Shape::Diamond},        {"diamond", Shape::Diamond},
-        {"decision", Shape::Diamond},    {"question", Shape::Diamond},
-        {"hex", Shape::Hexagon},         {"hexagon", Shape::Hexagon},
-        {"prepare", Shape::Hexagon},
-        {"lean-r", Shape::LeanRight},    {"lean-right", Shape::LeanRight},
-        {"in-out", Shape::LeanRight},
-        {"lean-l", Shape::LeanLeft},     {"lean-left", Shape::LeanLeft},
-        {"out-in", Shape::LeanLeft},
-        {"trap-b", Shape::Trapezoid},    {"trapezoid", Shape::Trapezoid},
-        {"trapezoid-bottom", Shape::Trapezoid}, {"priority", Shape::Trapezoid},
-        {"trap-t", Shape::TrapezoidAlt}, {"trapezoid-top", Shape::TrapezoidAlt},
-        {"inv-trapezoid", Shape::TrapezoidAlt}, {"manual", Shape::TrapezoidAlt},
-        {"odd", Shape::Flag},            {"flag", Shape::Flag},
-        {"paper-tape", Shape::Flag},
-    };
-    const auto it = names.find(name);
-    if (it == names.end()) return std::nullopt;
-    return it->second;
-}
-
-/// Parse a node reference at `i`: an identifier and an optional shape
-/// with a label. Returns the node index, or -1 when there is no id.
-int parse_node_ref(FlowModel& model, const std::string& s, std::size_t& i,
-                   std::size_t line_no, const RenderOptions& options) {
-    skip_spaces(s, i);
-    const std::size_t start = i;
-    while (i < s.size() && ident_char(s[i])) ++i;
-    if (i == start) return -1;
-    const std::string id = s.substr(start, i - start);
-    const int index = node_index(model, id);
-
-    const char* unclosed = nullptr;
-    for (const Delim& d : delimiters()) {
-        const std::string open = d.open;
-        if (s.compare(i, open.size(), open) != 0) continue;
-        std::size_t j = i + open.size();
-        std::string label;
-        if (j < s.size() && s[j] == '"') {
-            const std::size_t q = s.find('"', j + 1);
-            if (q == std::string::npos)
-                throw Error(cworks::validation_failed("flowchart (line " + std::to_string(line_no) +
-                            "): unterminated quoted label"));
-            label = s.substr(j + 1, q - j - 1);
-            j = q + 1;
-        }
-        const std::string close = d.close;
-        const std::size_t c = s.find(close, j);
-        if (c == std::string::npos) {
-            // Another delimiter with the same opener may still close this
-            // node (`[/..\]` vs `[/../]`); remember the miss and keep going.
-            if (!unclosed) unclosed = d.close;
-            continue;
-        }
-        if (label.empty()) label = cworks::trim(s.substr(j, c - j));
-        model.nodes[static_cast<std::size_t>(index)].label = label;
-        model.nodes[static_cast<std::size_t>(index)].shape = d.shape;
-        model.nodes[static_cast<std::size_t>(index)].shaped = true;
-        model.nodes[static_cast<std::size_t>(index)].shaped_line = line_no;
-        i = c + close.size();
-        unclosed = nullptr;
-        break;
-    }
-    if (unclosed)
-        throw Error(cworks::validation_failed("flowchart (line " + std::to_string(line_no) +
-                                              "): node '" + id + "' is missing its closing '" +
-                                              std::string(unclosed) + "'"));
-    // C2: inline class assignments, `A:::a` (repeatable: `A:::a:::b`).
-    while (s.compare(i, 3, ":::") == 0) {
-        std::size_t j = i + 3;
-        const std::size_t cstart = j;
-        while (j < s.size() && ident_char(s[j])) ++j;
-        if (j == cstart) break;
-        model.nodes[static_cast<std::size_t>(index)].classes.push_back(
-            s.substr(cstart, j - cstart));
-        i = j;
-    }
-    // v11 node metadata: `A@{ shape: cyl, label: "Store" }`. Shape names
-    // map onto the classic set; icons, images, and animation are
-    // recognised Mermaid the engine does not render.
-    if (s.compare(i, 2, "@{") == 0) {
-        const std::size_t close = s.find('}', i + 2);
-        if (close == std::string::npos)
-            throw Error(cworks::validation_failed("flowchart (line " + std::to_string(line_no) +
-                                                  "): node '" + id + "' has an unterminated '@{'"));
-        const std::string body = s.substr(i + 2, close - i - 2);
-        i = close + 1;
-        for (const std::string& entry : split_style_entries(body)) {
-            const std::size_t colon = entry.find(':');
-            if (colon == std::string::npos) {
-                diagnose_unsupported(options, "flowchart", line_no, entry,
-                                     "expected 'key: value' node metadata");
-                continue;
-            }
-            const std::string key = cworks::trim(entry.substr(0, colon));
-            const std::string value = cworks::trim(entry.substr(colon + 1));
-            if (key == "shape") {
-                if (const std::optional<Shape> shape = shape_by_name(value)) {
-                    model.nodes[static_cast<std::size_t>(index)].shape = *shape;
-                } else {
-                    diagnose_unsupported(options, "flowchart", line_no, value,
-                                         "shape is not drawn distinctly (rendered as a "
-                                         "rectangle)");
-                    model.nodes[static_cast<std::size_t>(index)].shape = Shape::Rect;
-                }
-            } else if (key == "label") {
-                model.nodes[static_cast<std::size_t>(index)].label = unquote(value);
-            } else {
-                diagnose_unsupported(options, "flowchart", line_no, key,
-                                     "icons, images, and animation are not rendered");
-            }
-        }
-    }
-    return index;
-}
-
-/// Parse an edge link at `i`. Returns true and fills the edge style,
-/// the terminal markers (`>` arrow, `o` circle, `x` cross at either end,
-/// `<` an arrow at the source), the hidden flag (`~~~` links shape the
-/// layout but draw nothing), and the label; false when there is no link.
-bool parse_link(const std::string& s, std::size_t& i, EdgeStyle& style,
-                EdgeMarker& start_marker, EdgeMarker& end_marker, bool& hidden,
-                std::string& label) {
-    skip_spaces(s, i);
-    if (i >= s.size()) return false;
-    const char first = s[i];
-    // `o`/`x` open a link only when a dash/equals follows — otherwise they
-    // are ordinary identifier characters of the next node.
-    const bool marker_lead = (first == 'o' || first == 'x') && i + 1 < s.size() &&
-                             (s[i + 1] == '-' || s[i + 1] == '=' || s[i + 1] == '.');
-    if (first != '-' && first != '=' && first != '<' && first != '~' && !marker_lead)
-        return false;
-    const std::size_t lead_start = i;
-    while (i < s.size() && link_char(s[i])) ++i;
-    std::string lead = s.substr(lead_start, i - lead_start);
-    label.clear();
-    hidden = lead.find('~') != std::string::npos;
-    start_marker = EdgeMarker::None;
-    end_marker = EdgeMarker::None;
-    if (!hidden) {
-        if (lead.front() == '<') start_marker = EdgeMarker::Arrow;
-        else if (lead.front() == 'o') start_marker = EdgeMarker::Circle;
-        else if (lead.front() == 'x') start_marker = EdgeMarker::Cross;
-        if (lead.back() == '>') end_marker = EdgeMarker::Arrow;
-        else if (lead.back() == 'o') end_marker = EdgeMarker::Circle;
-        else if (lead.back() == 'x') end_marker = EdgeMarker::Cross;
-    }
-    style = lead.find('.') != std::string::npos
-                ? EdgeStyle::Dotted
-                : (lead.find('=') != std::string::npos ? EdgeStyle::Thick
-                                                       : EdgeStyle::Solid);
-
-    if (i < s.size() && s[i] == '|') {  // pipe label: -->|text|
-        const std::size_t close = s.find('|', i + 1);
-        if (close == std::string::npos)
-            throw Error(cworks::validation_failed("flowchart: unterminated edge label '|'"));
-        label = cworks::trim(s.substr(i + 1, close - i - 1));
-        i = close + 1;
-    } else if (lead.size() == 2 && !hidden && start_marker == EdgeMarker::None &&
-               end_marker == EdgeMarker::None) {  // middle label: -- text -->
-        skip_spaces(s, i);
-        const std::size_t text_start = i;
-        while (i < s.size()) {
-            // The tail run starts with '-' or '=' (`-->`, `--`, `-.->`,
-            // `==>`, `--o`, `--x`) — letter runs like the 'ox' in
-            // `A -- box --> B` are ordinary label text.
-            // A dotted middle label closes with `.->` (or `.-`),
-            // including its first dot. Do not eat punctuation inside the label.
-            const bool dotted_tail = style == EdgeStyle::Dotted && s[i] == '.' &&
-                                     i + 1 < s.size() && s[i + 1] == '-';
-            if (s[i] == '-' || s[i] == '=' || dotted_tail) {
-                std::size_t j = i;
-                while (j < s.size() && link_char(s[j])) ++j;
-                if (j - i >= 2) break;  // the tail run
-            }
-            ++i;
-        }
-        label = cworks::trim(s.substr(text_start, i - text_start));
-        const std::size_t tail_start = i;
-        while (i < s.size() && link_char(s[i])) ++i;
-        const std::string tail = s.substr(tail_start, i - tail_start);
-        if (!tail.empty()) {
-            if (tail.back() == '>') end_marker = EdgeMarker::Arrow;
-            else if (tail.back() == 'o') end_marker = EdgeMarker::Circle;
-            else if (tail.back() == 'x') end_marker = EdgeMarker::Cross;
-        }
-        if (tail.find('.') != std::string::npos) style = EdgeStyle::Dotted;
-        else if (tail.find('=') != std::string::npos) style = EdgeStyle::Thick;
-    }
-    return true;
-}
-
-FlowDir parse_dir(std::string token) {
-    // Legacy `graph LR;` writes a statement terminator after the token.
-    while (!token.empty() && token.back() == ';') token.pop_back();
-    if (token == "TD" || token == "TB") return FlowDir::Down;
-    if (token == "BT") return FlowDir::Up;
-    if (token == "LR") return FlowDir::Right;
-    if (token == "RL") return FlowDir::Left;
-    return FlowDir::Down;
-}
-
-
-
-FlowModel parse_flowchart(const Document& source, const RenderOptions& options) {
-    const std::vector<SourceLine> lines = significant_lines(source);
-    FlowModel model;
-    {  // header: "flowchart TD" / "graph LR"
-        const std::string& head = lines.front().text;
-        std::size_t sp = head.find_first_of(" \t");
-        if (sp != std::string::npos)
-            model.dir = parse_dir(cworks::trim(head.substr(sp + 1)));
-    }
-    std::vector<int> stack;  // C3: open subgraph cluster ids (innermost last)
-    std::map<std::string, int> sub_by_id;  // C3: subgraph id -> cluster index
-    std::vector<std::pair<std::string, StyleProps>> pending_links;  // C2: linkStyle
-
-    // Record `node` as a member of the innermost currently-open cluster.
-    const auto note_membership = [&](int node) {
-        if (stack.empty()) return;
-        if (model.nodes[static_cast<std::size_t>(node)].cluster < 0)
-            model.nodes[static_cast<std::size_t>(node)].cluster = stack.back();
-    };
-
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& line = lines[li].text;
-        const std::size_t number = lines[li].number;
-
-        // C3: subgraph … end grouping.
-        if (line == "subgraph" || line.rfind("subgraph ", 0) == 0) {
-            std::string rest = line.size() > 8 ? cworks::trim(line.substr(8)) : "";
-            std::string id = rest;    // `subgraph id[Title]` or `subgraph Title`
-            std::string title = rest;
-            if (const std::size_t lb = rest.find('['); lb != std::string::npos) {
-                id = cworks::trim(rest.substr(0, lb));
-                const std::size_t rb = rest.find(']', lb);
-                title = rb != std::string::npos ? rest.substr(lb + 1, rb - lb - 1)
-                                                : rest.substr(lb + 1);
-            }
-            id = cworks::trim(id);
-            const int ci = static_cast<int>(model.clusters.size());
-            Cluster cluster;
-            cluster.id = id;
-            cluster.title = unquote(cworks::trim(title));
-            cluster.parent = stack.empty() ? -1 : stack.back();
-            model.clusters.push_back(std::move(cluster));
-            // Only a single-word id is edge-addressable (an edge target is one
-            // identifier); a bracketless multi-word title is not.
-            if (!id.empty() && id.find_first_of(" \t") == std::string::npos)
-                sub_by_id[id] = ci;
-            stack.push_back(ci);
-            continue;
-        }
-        if (line == "end") {
-            if (!stack.empty()) stack.pop_back();
-            else
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", number, "'end' without a matching 'subgraph' (ignored)"));
-            continue;
-        }
-        if (line.rfind("direction ", 0) == 0) {  // per-diagram/subgraph flow direction
-            model.dir = parse_dir(cworks::trim(line.substr(10)));
-            continue;
-        }
-        // C2: classDef <name[,name]> k:v,...
-        if (line.rfind("classDef ", 0) == 0) {
-            const std::string rest = cworks::trim(line.substr(9));
-            const std::size_t sp = rest.find_first_of(" \t");
-            if (sp == std::string::npos) {
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", number, "classDef needs a name and properties (ignored)"));
-                continue;
-            }
-            const StyleProps props =
-                parse_style_props(cworks::trim(rest.substr(sp + 1)), options, "flowchart", number);
-            for (const std::string& name : split_commas(rest.substr(0, sp)))
-                model.class_defs[name].merge(props);
-            continue;
-        }
-        // C2: class <id[,id]> <name>
-        if (line.rfind("class ", 0) == 0) {
-            const std::string rest = cworks::trim(line.substr(6));
-            const std::size_t sp = rest.find_last_of(" \t");
-            if (sp == std::string::npos) {
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", number, "class needs node ids and a class name (ignored)"));
-                continue;
-            }
-            const std::string cls = cworks::trim(rest.substr(sp + 1));
-            for (const std::string& id : split_commas(rest.substr(0, sp))) {
-                if (const auto sub = sub_by_id.find(id); sub != sub_by_id.end())
-                    model.clusters[static_cast<std::size_t>(sub->second)].classes.push_back(cls);
-                else
-                    model.nodes[static_cast<std::size_t>(node_index(model, id))]
-                        .classes.push_back(cls);
-            }
-            continue;
-        }
-        // C2: style <id> k:v,...  — the id may name a node or a subgraph
-        // (a subgraph id styles the cluster frame, never a phantom node).
-        if (line.rfind("style ", 0) == 0) {
-            const std::string rest = cworks::trim(line.substr(6));
-            const std::size_t sp = rest.find_first_of(" \t");
-            if (sp == std::string::npos) {
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", number, "style needs a node id and properties (ignored)"));
-                continue;
-            }
-            const std::string target = rest.substr(0, sp);
-            const StyleProps props =
-                parse_style_props(cworks::trim(rest.substr(sp + 1)), options, "flowchart", number);
-            if (const auto sub = sub_by_id.find(target); sub != sub_by_id.end())
-                model.clusters[static_cast<std::size_t>(sub->second)].direct_style.merge(props);
-            else
-                model.nodes[static_cast<std::size_t>(node_index(model, target))]
-                    .direct_style.merge(props);
-            continue;
-        }
-        // C2: linkStyle <default|index[,index]> k:v,...  (applied after edges).
-        if (line.rfind("linkStyle", 0) == 0) {
-            const std::string rest = cworks::trim(line.substr(9));
-            const std::size_t sp = rest.find_first_of(" \t");
-            const std::string sel = sp == std::string::npos ? rest : rest.substr(0, sp);
-            const std::string body = sp == std::string::npos ? "" : cworks::trim(rest.substr(sp + 1));
-            pending_links.push_back({sel, parse_style_props(body, options, "flowchart", number)});
-            continue;
-        }
-        // Interaction: `click <id> "url" ["tip"] [_target]` (and the `href`
-        // form) attaches a hyperlink to the node. JS callback forms carry no
-        // URL and cannot be exported, so they are reported, not linked.
-        if (is_click_statement(line)) {
-            std::string ref;
-            LinkDirective link;
-            if (parse_click_statement(line, ref, link) && !link.callback) {
-                if (!model.links.emplace(ref, std::move(link)).second)
-                    diagnose(options, cworks::Diagnostic::Severity::Warning,
-                             at_line("flowchart", number,
-                                     "node '" + ref + "' already has a link (kept the first)"));
-            } else {
-                diagnose_unsupported(options, "flowchart", number, "click",
-                                     "callbacks are not rendered in a static export");
-            }
-            continue;
-        }
-
-        std::size_t i = 0;
-        int prev = parse_node_ref(model, line, i, number, options);
-        if (prev < 0) {  // C1: not a node/edge statement and not a known directive
-            const std::string token = line.substr(0, line.find_first_of(" \t"));
-            diagnose_unrecognized(options, "flowchart", number, token,
-                                  {"subgraph", "end", "direction", "classDef", "class", "style",
-                                   "linkStyle", "click"});
-            continue;
-        }
-        note_membership(prev);
-        while (true) {
-            const std::size_t save = i;
-            EdgeStyle style = EdgeStyle::Solid;
-            EdgeMarker start_marker = EdgeMarker::None;
-            EdgeMarker end_marker = EdgeMarker::Arrow;
-            bool hidden = false;
-            std::string label;
-            if (!parse_link(line, i, style, start_marker, end_marker, hidden, label)) {
-                i = save;
-                break;
-            }
-            int next = parse_node_ref(model, line, i, number, options);
-            if (next < 0)
-                throw Error(cworks::validation_failed("flowchart (line " + std::to_string(number) +
-                            "): expected a node after the edge"));
-            note_membership(next);
-            Edge edge;
-            edge.from = DagEnd(prev);
-            edge.to = DagEnd(next);
-            edge.label = label;
-            edge.style = style;
-            edge.start = start_marker;
-            edge.end = end_marker;
-            edge.hidden = hidden;
-            edge.line = number;
-            model.edges.push_back(std::move(edge));
-            prev = next;
-        }
-        // The whole line must have been consumed: an unparsed tail is a
-        // construct this engine does not lay out (`& B` node lists,
-        // `~~~` invisible links, `@{...}` metadata) and silently
-        // dropping it would misrepresent the diagram. Legacy statement
-        // terminators (`A-->B;`) are consumed, not reported.
-        skip_spaces(line, i);
-        while (i < line.size() && line[i] == ';') {
-            ++i;
-            skip_spaces(line, i);
-        }
-        if (i < line.size())
-            diagnose_unsupported(options, "flowchart", number, line.substr(i),
-                                 "this part of the statement is not laid out yet");
-    }
-    if (!stack.empty())
+Settings read_settings(const Document& document, const RenderOptions& options) {
+    const FrontMatter matter(document, options, "flowchart");
+    Settings s;
+    s.wrap = matter.wrap_width("wrappingWidth", s.wrap);
+    // Bounded: a typing error must not make a drawing nobody can open.
+    const auto length = [&](std::string_view key, double fallback, double least) {
+        const std::optional<double> value = matter.number(key);
+        if (!value) return fallback;
+        if (*value >= least && *value <= 1000.0) return *value;
         diagnose(options, cworks::Diagnostic::Severity::Warning,
-                 at_line("flowchart", lines.back().number, "unterminated 'subgraph' (missing 'end')"));
-
-    // C3: a single-word subgraph id names the CLUSTER, so a statement that
-    // uses it addresses the frame — `X --> sub` reaches the boundary, not
-    // some member inside it. The statement parsers cannot know that (the
-    // subgraph may be declared further down), so they fabricate a node and
-    // this pass folds it away: the edge ends become cluster ends, and any
-    // class or style that landed on the phantom moves to the cluster.
-    {
-        std::vector<int> as_cluster(model.nodes.size(), -1);
-        std::vector<int> remap(model.nodes.size(), -1);
-        std::vector<Node> kept;
-        kept.reserve(model.nodes.size());
-        for (std::size_t i = 0; i < model.nodes.size(); ++i) {
-            const auto sub = sub_by_id.find(model.nodes[i].id);
-            if (sub == sub_by_id.end()) {
-                remap[i] = static_cast<int>(kept.size());
-                kept.push_back(std::move(model.nodes[i]));
-                continue;
-            }
-            as_cluster[i] = sub->second;
-            Cluster& cluster = model.clusters[static_cast<std::size_t>(sub->second)];
-            Node& phantom = model.nodes[i];
-            cluster.classes.insert(cluster.classes.end(), phantom.classes.begin(),
-                                   phantom.classes.end());
-            cluster.direct_style.merge(phantom.direct_style);
-            if (phantom.shaped)
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", phantom.shaped_line,
-                                 "'" + phantom.id +
-                                     "' is a subgraph id, so its node shape is not drawn"));
-        }
-        model.nodes = std::move(kept);
-        const auto rebind = [&](DagEnd end) {
-            const std::size_t i = static_cast<std::size_t>(end.index);
-            if (as_cluster[i] >= 0) return DagEnd::on_cluster(as_cluster[i]);
-            return DagEnd(remap[i]);
-        };
-        for (Edge& e : model.edges) {
-            e.from = rebind(e.from);
-            e.to = rebind(e.to);
-        }
+                 "flowchart: config.flowchart." + std::string(key) + " must lie between " +
+                     std::to_string(static_cast<int>(least)) + " and 1000 (ignored)");
+        return fallback;
+    };
+    s.layout.node_sep = length("nodeSpacing", s.layout.node_sep, 1.0);
+    s.layout.rank_sep = length("rankSpacing", s.layout.rank_sep, 1.0);
+    s.margin = length("diagramPadding", s.margin, 0.0);
+    s.title_top = length("subGraphTitleMargin.top", 0.0, 0.0);
+    s.title_bottom = length("subGraphTitleMargin.bottom", 0.0, 0.0);
+    // Mermaid has one padding, 15 by default, for both directions; here text
+    // has less above it than beside it, and both follow the number.
+    if (const double padding = length("padding", -1.0, 0.0); padding >= 0.0)
+        s.padding = {padding * s.padding.x / 15.0, padding * s.padding.y / 15.0};
+    if (const std::optional<std::string> name = matter.text("curve")) {
+        if (const std::optional<DagCurve> curve = flow::curve_by_name(*name)) s.curve = *curve;
+        else
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     "flowchart: unknown curve '" + excerpt(*name) + "' (ignored)");
     }
-
-    // C2: apply linkStyle selectors now that every edge index is known.
-    for (const auto& [sel, props] : pending_links) {
-        if (sel == "default") {
-            for (Edge& e : model.edges) e.link.merge(props);
-            continue;
-        }
-        for (const std::string& tok : split_commas(sel)) {
-            double idx = 0.0;
-            // Guard before the cast: a negative double to size_t is UB.
-            if (parse_number(tok, idx) && idx >= 0.0 &&
-                idx < static_cast<double>(model.edges.size()))
-                model.edges[static_cast<std::size_t>(idx)].link.merge(props);
-        }
-    }
-
-    // C2: resolve each element's style — the `default` class first (Mermaid
-    // applies it to every node), then named classes in application order,
-    // then the direct `style` override on top (last wins).
-    const auto default_class = model.class_defs.find("default");
-    for (Node& n : model.nodes) {
-        if (default_class != model.class_defs.end()) n.resolved.merge(default_class->second);
-        for (const std::string& cls : n.classes) {
-            const auto it = model.class_defs.find(cls);
-            if (it != model.class_defs.end()) n.resolved.merge(it->second);
-        }
-        n.resolved.merge(n.direct_style);
-    }
-    for (Cluster& c : model.clusters) {
-        if (default_class != model.class_defs.end()) c.resolved.merge(default_class->second);
-        for (const std::string& cls : c.classes) {
-            const auto it = model.class_defs.find(cls);
-            if (it != model.class_defs.end()) c.resolved.merge(it->second);
-        }
-        c.resolved.merge(c.direct_style);
-    }
-
-    return model;
+    // A subgraph without a direction follows the one around it, which is what
+    // this key asks for.
+    if (!matter.boolean("inheritDir").value_or(true))
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 "flowchart: a subgraph without a direction always follows the one around it "
+                 "(config.flowchart.inheritDir: false is ignored)");
+    return s;
 }
 
-// -- rendering ----------------------------------------------------------
-
-struct NodeBox {
-    DagNodeSize size;
-    std::vector<std::string> lines;  // label lines
+/// The colours of everything no style says otherwise about: the mode's, or
+/// what `config.themeVariables` sets, by Mermaid's names. A name for one kind
+/// of element goes before the general one.
+struct Colors {
+    StyleProps node{};
+    StyleProps cluster{};
+    StyleProps edge{};
 };
 
-NodeBox size_node(const Node& node, const Font& font, double line_h) {
-    NodeBox box;
-    box.lines = label_lines(node.label);
-    double text_w = 0.0;
-    for (const std::string& line : box.lines)
-        text_w = std::max(text_w, text_width(line, font));
-    const double text_h = static_cast<double>(box.lines.size()) * line_h;
-    const double pad_x = 16.0, pad_y = 9.0;
-    switch (node.shape) {
-    case Shape::Diamond: {
-        // A w×h box inscribes in a rhombus only when text_w/W + text_h/H
-        // <= 1; sizing each side to text_w + text_h guarantees that (the
-        // box corners just reach the edges) with the padding as slack.
-        const double side_w = text_w + text_h + 2.0 * pad_x;
-        const double side_h = text_w + text_h + 2.0 * pad_y;
-        box.size = {std::max(side_w, 66.0), std::max(side_h, 44.0)};
-        break;
-    }
-    case Shape::Circle: {
-        // The text box inscribes in the circle only if the diameter spans
-        // its diagonal, so size from hypot(text_w, text_h), not max(w, h).
-        const double d = ckplots::math::hypot(text_w, text_h) + 2.0 * pad_x;
-        box.size = {d, d};
-        break;
-    }
-    case Shape::DoubleCircle: {
-        // As Circle, plus room for the outer ring.
-        const double d = ckplots::math::hypot(text_w, text_h) + 2.0 * pad_x + 10.0;
-        box.size = {d, d};
-        break;
-    }
-    case Shape::Flag: {
-        // The left-side notch eats into the label area; reserve for it.
-        const double box_h = text_h + 2.0 * pad_y;
-        box.size = {text_w + 2.0 * pad_x + std::min(12.0, box_h / 2.0), box_h};
-        break;
-    }
-    case Shape::LeanRight:
-    case Shape::LeanLeft:
-    case Shape::Trapezoid:
-    case Shape::TrapezoidAlt: {
-        // Slanted sides eat k of width per side at the text extremes,
-        // exactly like the hexagon's insets.
-        const double box_h = text_h + 2.0 * pad_y;
-        const double inset = 2.0 * 14.0 * (text_h / box_h);
-        box.size = {text_w + 2.0 * pad_x + inset, box_h};
-        break;
-    }
-    case Shape::Hexagon: {
-        // draw_shape slants the top/bottom edges inward by k (<= 14). At
-        // the text's extreme lines that eats k*(text_h/box_h) of width per
-        // side, so reserve for k = 14 there on top of the usual padding.
-        const double box_h = text_h + 2.0 * pad_y;
-        const double inset = 2.0 * 14.0 * (text_h / box_h);
-        box.size = {text_w + 2.0 * pad_x + inset, box_h};
-        break;
-    }
-    case Shape::Cylinder:
-        box.size = {text_w + 2.0 * pad_x, text_h + 2.0 * pad_y + 14.0};
-        break;
-    default:
-        box.size = {text_w + 2.0 * pad_x, text_h + 2.0 * pad_y};
-        break;
-    }
-    return box;
+Colors read_colors(const Document& document, const RenderOptions& options) {
+    const FrontMatter variables(document, options, "themeVariables");
+    const auto color = [&](std::initializer_list<std::string_view> names) {
+        std::optional<Color> found;
+        for (const std::string_view name : names) {
+            const std::optional<std::string> value = variables.text(name);
+            if (!value) continue;
+            const std::optional<Color> read = cplot::parse_css_color(*value);
+            if (!read)
+                diagnose(options, cworks::Diagnostic::Severity::Warning,
+                         "flowchart: config.themeVariables." + std::string(name) + ": unrecognized colour '" +
+                             excerpt(*value) + "' (ignored)");
+            else if (!found)
+                found = read;
+        }
+        return found;
+    };
+    Colors colors;
+    colors.node.fill = color({"mainBkg", "primaryColor"});
+    colors.node.stroke = color({"nodeBorder", "primaryBorderColor"});
+    colors.node.text = color({"nodeTextColor", "primaryTextColor"});
+    colors.cluster.fill = color({"clusterBkg"});
+    colors.cluster.stroke = color({"clusterBorder"});
+    colors.cluster.text = color({"titleColor"});
+    colors.edge.stroke = color({"defaultLinkColor", "lineColor"});
+    colors.edge.text = color({"textColor"});
+    return colors;
 }
 
-void draw_shape(Canvas& canvas, const Node& node, Point c, DagNodeSize s,
-                const ShapeStyle& style) {
-    const double hw = s.w / 2.0, hh = s.h / 2.0;
-    const RectF box{c.x - hw, c.y - hh, s.w, s.h};
-    switch (node.shape) {
-    case Shape::Rect:
-    case Shape::Subroutine:
-        canvas.rect(box, style);
-        if (node.shape == Shape::Subroutine) {
-            ShapeStyle bar = style;
-            bar.fill.reset();
-            canvas.line({box.x + 6.0, box.y}, {box.x + 6.0, box.y + box.h}, bar);
-            canvas.line({box.x + box.w - 6.0, box.y},
-                        {box.x + box.w - 6.0, box.y + box.h}, bar);
-        }
-        break;
-    case Shape::Round:
-        canvas.rounded_rect(box, 10.0, style);
-        break;
-    case Shape::Stadium:
-        canvas.rounded_rect(box, hh, style);
-        break;
-    case Shape::Circle:
-        canvas.circle(c, hw, style);
-        break;
-    case Shape::DoubleCircle: {
-        canvas.circle(c, hw, style);
-        ShapeStyle ring = style;
-        ring.fill.reset();
-        canvas.circle(c, hw - 4.0, ring);
-        break;
+/// `over` on top of `under`. A fill that replaces another takes the text
+/// colour that was meant for the other with it.
+StyleProps layered(StyleProps under, const StyleProps& over) {
+    if (over.fill) under.text.reset();
+    under.merge(over);
+    return under;
+}
+
+/// `font` with what a style says about it.
+Font styled(Font font, const StyleProps& style) {
+    if (style.font_size) font.size = *style.font_size;
+    if (style.bold) font.weight = *style.bold ? cplot::FontWeight::Bold : cplot::FontWeight::Normal;
+    if (style.italic) font.style = *style.italic ? cplot::FontStyle::Italic : cplot::FontStyle::Normal;
+    return font;
+}
+
+/// How far a marker reaches back from the tip of its line. The line stops
+/// there, so that only the marker forms the end.
+double reach_of(Marker marker) {
+    switch (marker) {
+    case Marker::Arrow: return 9.0;
+    case Marker::Circle: return 8.0;
+    case Marker::Cross: return 9.0;
+    case Marker::None: break;
     }
-    case Shape::Flag: {
-        // Mermaid's asymmetric shape: flat top, right, and bottom; the
-        // left side notches inward to a mid-height point.
-        const double k = std::min(12.0, box.w / 4.0);
-        canvas.polygon({{box.x, box.y}, {box.x + box.w, box.y},
-                        {box.x + box.w, box.y + box.h}, {box.x, box.y + box.h},
-                        {box.x + k, c.y}},
-                       style);
-        break;
-    }
-    case Shape::LeanRight: {
-        const double k = std::min(14.0, box.w / 4.0);
-        canvas.polygon({{box.x + k, box.y}, {box.x + box.w, box.y},
-                        {box.x + box.w - k, box.y + box.h}, {box.x, box.y + box.h}},
-                       style);
-        break;
-    }
-    case Shape::LeanLeft: {
-        const double k = std::min(14.0, box.w / 4.0);
-        canvas.polygon({{box.x, box.y}, {box.x + box.w - k, box.y},
-                        {box.x + box.w, box.y + box.h}, {box.x + k, box.y + box.h}},
-                       style);
-        break;
-    }
-    case Shape::Trapezoid: {
-        const double k = std::min(14.0, box.w / 4.0);
-        canvas.polygon({{box.x + k, box.y}, {box.x + box.w - k, box.y},
-                        {box.x + box.w, box.y + box.h}, {box.x, box.y + box.h}},
-                       style);
-        break;
-    }
-    case Shape::TrapezoidAlt: {
-        const double k = std::min(14.0, box.w / 4.0);
-        canvas.polygon({{box.x, box.y}, {box.x + box.w, box.y},
-                        {box.x + box.w - k, box.y + box.h}, {box.x + k, box.y + box.h}},
-                       style);
-        break;
-    }
-    case Shape::Diamond:
-        canvas.polygon({{c.x, box.y}, {box.x + box.w, c.y}, {c.x, box.y + box.h},
-                        {box.x, c.y}},
-                       style);
-        break;
-    case Shape::Hexagon: {
-        const double k = std::min(14.0, box.w / 4.0);
-        canvas.polygon({{box.x + k, box.y}, {box.x + box.w - k, box.y},
-                        {box.x + box.w, c.y}, {box.x + box.w - k, box.y + box.h},
-                        {box.x + k, box.y + box.h}, {box.x, c.y}},
-                       style);
-        break;
-    }
-    case Shape::Cylinder: {
-        const double ry = std::min(7.0, box.h / 4.0);
-        // body
-        canvas.rect(RectF{box.x, box.y + ry, box.w, box.h - 2.0 * ry}, style);
-        // the end cap: a real ellipse, not a 24-gon squashed vertically
-        canvas.ellipse(RectF{box.x, box.y, box.w, 2.0 * ry}, style);
-        break;
-    }
+    return 0.0;
+}
+
+/// Draw `marker` with its tip at `tip`, coming from `from`.
+void draw_marker(Canvas& canvas, Marker marker, Point tip, Point from, const Color& color) {
+    const double length = ckplots::math::hypot(tip.x - from.x, tip.y - from.y);
+    const double ux = length > 1e-9 ? (tip.x - from.x) / length : 1.0;
+    const double uy = length > 1e-9 ? (tip.y - from.y) / length : 0.0;
+    if (marker == Marker::Arrow) {
+        canvas.arrow_head(tip, from, 10.0, 8.0, color);
+    } else if (marker == Marker::Circle) {
+        ShapeStyle dot;
+        dot.fill = color;
+        canvas.circle({tip.x - ux * 4.0, tip.y - uy * 4.0}, 4.0, dot);
+    } else if (marker == Marker::Cross) {
+        const Point c{tip.x - ux * 5.0, tip.y - uy * 5.0};
+        ShapeStyle bar;
+        bar.stroke = color;
+        bar.stroke_width = 1.8;
+        canvas.line({c.x - 4.0, c.y - 4.0}, {c.x + 4.0, c.y + 4.0}, bar);
+        canvas.line({c.x - 4.0, c.y + 4.0}, {c.x + 4.0, c.y - 4.0}, bar);
     }
 }
+
+class Builder {
+public:
+    Builder(const Document& document, const RenderOptions& options)
+        : document_(document), options_(options), style_(style_for(options)), font_(options.theme.base_font()),
+          settings_(read_settings(document, options)), colors_(read_colors(document, options)),
+          model_(flow::parse(document, options)) {}
+
+    cplot::Scene build() {
+        describe();
+        lay_out();
+        canvas_.background = style_.page;
+        canvas_.width = layout_.width + 2.0 * settings_.margin;
+        canvas_.height = layout_.height + 2.0 * settings_.margin;
+        draw_clusters();
+        draw_edges();
+        draw_nodes();
+        return canvas_.bake();
+    }
+
+private:
+    Label label(const std::string& text, std::size_t line, const StyleProps& style, double wrap) const {
+        return make_label(text, {&options_, "flowchart", line}, {styled(font_, style), wrap});
+    }
+    Point shift(Point p) const { return {p.x + settings_.margin, p.y + settings_.margin}; }
+    RectF shift(RectF r) const { return {r.x + settings_.margin, r.y + settings_.margin, r.w, r.h}; }
+    void report(cworks::Diagnostic::Severity severity, std::size_t line, std::string_view what) const {
+        diagnose(options_, severity, at_line("flowchart", line, what));
+    }
+
+    /// Measure everything and state it to the layout.
+    void describe() {
+        for (const flow::Cluster& cluster : model_.clusters) {
+            DagCluster frame;
+            frame.parent = cluster.parent;
+            frame.dir = cluster.dir;
+            graph_.clusters.push_back(frame);
+            cluster_styles_.push_back(layered(colors_.cluster, model_.sheet.resolve(cluster.id, false)));
+        }
+        for (const flow::Node& node : model_.nodes) graph_.node_cluster.push_back(node.cluster);
+        for (const flow::Edge& e : model_.edges) {
+            edge_labels_.push_back(label(e.text, e.line, e.style, settings_.wrap));
+            DagEdge edge{e.from, e.to};
+            edge.label = {edge_labels_.back().width(), edge_labels_.back().height()};
+            edge.min_length = e.length;
+            edge.curve = e.curve.value_or(settings_.curve);
+            graph_.edges.push_back(edge);
+        }
+        // A bar lies across the flow, so its shape depends on which way the
+        // subgraph it stands in reads.
+        settings_.layout.dir = model_.dir;
+        graph_.nodes.resize(model_.nodes.size());
+        const std::vector<FlowDir> directions = cluster_directions(graph_, model_.dir);
+        for (std::size_t i = 0; i < model_.nodes.size(); ++i) {
+            const flow::Node& node = model_.nodes[i];
+            node_styles_.push_back(layered(colors_.node, model_.sheet.resolve(node.id)));
+            node_labels_.push_back(label(node.text, node.line, node_styles_.back(), settings_.wrap));
+            const DagNodeSize text{node_labels_.back().width(), node_labels_.back().height()};
+            const FlowDir dir = node.cluster >= 0 ? directions[node.cluster] : model_.dir;
+            figures_.push_back(node.picture ? flow::figure_of(*node.picture, text)
+                                            : flow::figure_of(node.shape, text, settings_.padding, dir));
+            if (!figures_.back().holds_text && node.titled && !node_labels_.back().empty())
+                report(cworks::Diagnostic::Severity::Note, node.line,
+                       "the shape of '" + node.id + "' is a symbol without a text: '" +
+                           excerpt(node_labels_.back().text()) + "' is not drawn");
+            graph_.nodes[i] = figures_.back().size;
+        }
+    }
+
+    /// Titles as wide as `widths` allow, and the room the frames need for them.
+    void set_titles(const std::vector<double>& widths) {
+        titles_.clear();
+        for (std::size_t c = 0; c < model_.clusters.size(); ++c) {
+            const flow::Cluster& cluster = model_.clusters[c];
+            // Reported once, not once for every pass.
+            const LabelSite site{titles_told_ ? nullptr : &options_, "flowchart", cluster.line};
+            titles_.push_back(make_label(cluster.text, site, {styled(font_, cluster_styles_[c]), widths[c]}));
+            const Label& title = titles_.back();
+            DagCluster& frame = graph_.clusters[c];
+            frame.margin = {kClusterPad, kClusterPad, kClusterPad, kClusterPad};
+            frame.min_width = title.width() + 2.0 * kClusterPad;
+            if (title.empty()) continue;
+            frame.margin.top = title.height() + 2.0 * kTitleGap + settings_.title_top + settings_.title_bottom + 6.0;
+        }
+        titles_told_ = true;
+    }
+
+    void lay_out() {
+        std::vector<double> widths(model_.clusters.size(), settings_.wrap);
+        set_titles(widths);
+        layout_ = layout_dag(graph_, settings_.layout);
+        // A title is wrapped so that it does not make its frame wide. Where
+        // the contents make it wide anyway, the title may use that.
+        bool wider = false;
+        for (std::size_t c = 0; c < titles_.size(); ++c) {
+            const double inside = layout_.cluster_rects[c].w - 2.0 * kClusterPad;
+            if (titles_[c].line_count() < 2 || inside <= widths[c]) continue;
+            widths[c] = inside;
+            wider = true;
+        }
+        if (wider) {
+            set_titles(widths);
+            layout_ = layout_dag(graph_, settings_.layout);
+        }
+
+        // Authored placement (the documented front-matter extension) corrects
+        // the computed layout; it never replaces it. A diagram with no block,
+        // or one read by a renderer that ignores the key, draws exactly as it
+        // always did.
+        const Placement placement = Placement::parse(document_.text(), options_.diagnostics);
+        placed_ = !placement.empty();
+        if (placed_) {
+            std::vector<std::string> keys;
+            for (const flow::Node& node : model_.nodes) keys.push_back(node.id);
+            apply_placement(placement, keys, graph_, layout_, options_.diagnostics);
+        }
+
+        // Where the edges run, cut at the outlines of the nodes they join.
+        const auto outline = [&](DagEnd end) {
+            return end.is_cluster ? std::vector<Point>{}
+                                  : flow::outline_at(figures_[end.index], shift(layout_.centers[end.index]));
+        };
+        routes_ = layout_.routes;
+        for (std::size_t k = 0; k < routes_.size(); ++k) {
+            for (Point& p : routes_[k]) p = shift(p);
+            routes_[k] = clip_route(std::move(routes_[k]), outline(model_.edges[k].from), outline(model_.edges[k].to));
+        }
+    }
+
+    /// The frames of the subgraphs, drawn first so that the graph stands on
+    /// them; the outer ones before those inside.
+    void draw_clusters() {
+        std::vector<int> depth(model_.clusters.size(), 0);
+        for (std::size_t c = 0; c < depth.size(); ++c)
+            if (const int p = model_.clusters[c].parent; p >= 0) depth[c] = depth[p] + 1;
+        for (std::size_t c = 0; c < depth.size(); ++c) {
+            const flow::Cluster& cluster = model_.clusters[c];
+            const StyleProps& style = cluster_styles_[c];
+            const RectF frame = shift(layout_.cluster_rects[c]);
+            if (options_.regions != nullptr && !cluster.id.empty())
+                options_.regions->push_back({cluster.id, 2 /* HitRole::Group */, frame});
+            if (const auto it = model_.links.find(cluster.id); it != model_.links.end() && !cluster.id.empty())
+                canvas_.add_link(frame, it->second.href, it->second.title, it->second.target);
+            ShapeStyle fs;
+            fs.stroke = style.stroke.value_or(style_.entity_stroke);
+            fs.stroke_width = style.stroke_width.value_or(1.2);
+            // A faint tint so the group reads as one region — and a tint a
+            // nested frame does not compound into a dark one. An author who
+            // names a fill gets that fill: only the default is derived.
+            fs.fill = style.fill.value_or(style_.grid.with_alpha(cluster_tint_alpha(depth[c])));
+            if (style.dash) fs.dash = *style.dash;
+            canvas_.rounded_rect(frame, 6.0, fs);
+            if (titles_[c].empty()) continue;
+            // The title band is the frame's own: an edge that enters there
+            // passes beside the title if there is room for both.
+            const RectF band{frame.x + kClusterPad, frame.y + kTitleGap + settings_.title_top,
+                             frame.w - 2.0 * kClusterPad, titles_[c].height()};
+            const RectF place = title_place(band, titles_[c].width(), routes_);
+            title_rects_.push_back(place);
+            const Color color = style.text   ? *style.text
+                                : style.fill ? text_on(*style.fill, style_)
+                                             : style_.muted;
+            titles_[c].draw(canvas_, {place.x + place.w / 2.0, place.y + place.h / 2.0}, color);
+        }
+    }
+
+    void draw_edges() {
+        std::size_t ordinal = 0;
+        for (std::size_t k = 0; k < model_.edges.size(); ++k) {
+            const flow::Edge& e = model_.edges[k];
+            if (e.stroke == flow::Stroke::Invisible) continue; // it only shapes the layout
+            const std::vector<Point>& route = routes_[k];
+            if (route.size() < 2) {
+                report(cworks::Diagnostic::Severity::Warning, e.line,
+                       "this link joins a subgraph to something inside it and was not drawn");
+                continue;
+            }
+            StyleProps style = colors_.edge;
+            style.merge(e.style);
+            const Color color = style.stroke.value_or(style_.edge);
+            ShapeStyle line;
+            line.stroke = color;
+            line.stroke_width = style.stroke_width.value_or(e.stroke == flow::Stroke::Thick ? 2.6 : 1.5);
+            if (style.dash) line.dash = *style.dash;
+            else if (e.stroke == flow::Stroke::Dotted) line.dash = cplot::DashPattern{{3.0, 3.0}};
+
+            std::vector<Point> stroke = retract_end(route, reach_of(e.end));
+            std::reverse(stroke.begin(), stroke.end());
+            stroke = retract_end(std::move(stroke), reach_of(e.start));
+            std::reverse(stroke.begin(), stroke.end());
+            const RectF label_rect = shift(layout_.label_rects[k]);
+            std::vector<RectF> gaps = title_rects_;
+            gaps.push_back(label_rect);
+            if (placed_) // by hand, without regard to what the edges pass
+                for (const RectF& r : layout_.label_rects) gaps.push_back(shift(r));
+            canvas_.polyline_around(stroke, gaps, line);
+            draw_marker(canvas_, e.end, route.back(), route[route.size() - 2], color);
+            draw_marker(canvas_, e.start, route.front(), route[1], color);
+            if (options_.regions != nullptr) add_region(route, ordinal++);
+            edge_labels_[k].draw(canvas_, {label_rect.x + label_rect.w / 2.0, label_rect.y + label_rect.h / 2.0},
+                                 style.text.value_or(style_.muted));
+        }
+    }
+
+    /// A connection's clickable region is the box its route occupies, grown so
+    /// a one-pixel line is still something a person can hit. Named by ordinal
+    /// because connections have no key of their own — the model lists them in
+    /// the same source order.
+    void add_region(const std::vector<Point>& route, std::size_t ordinal) const {
+        double min_x = route.front().x, max_x = min_x, min_y = route.front().y, max_y = min_y;
+        for (const Point& p : route) {
+            min_x = std::min(min_x, p.x);
+            max_x = std::max(max_x, p.x);
+            min_y = std::min(min_y, p.y);
+            max_y = std::max(max_y, p.y);
+        }
+        constexpr double kGrip = 5.0;
+        DrawnRegion region{"#" + std::to_string(ordinal), 1 /* HitRole::Edge */,
+                           RectF{min_x - kGrip, min_y - kGrip, (max_x - min_x) + 2.0 * kGrip,
+                                 (max_y - min_y) + 2.0 * kGrip}};
+        region.path = route;
+        options_.regions->push_back(std::move(region));
+    }
+
+    void draw_nodes() {
+        for (std::size_t i = 0; i < model_.nodes.size(); ++i) {
+            const flow::Node& node = model_.nodes[i];
+            const StyleProps& style = node_styles_[i];
+            const Figure& figure = figures_[i];
+            const Point c = shift(layout_.centers[i]);
+            ShapeStyle ink;
+            ink.fill = style.fill.value_or(style_.node_fill);
+            ink.stroke = style.stroke.value_or(style_.node_stroke);
+            ink.stroke_width = style.stroke_width.value_or(1.0);
+            if (style.dash) ink.dash = *style.dash;
+            flow::draw_figure(canvas_, figure, c, ink);
+            // Report where this node landed, so a consumer can turn a point
+            // back into the object rather than guessing from the picture.
+            const RectF box{c.x - figure.size.w / 2.0, c.y - figure.size.h / 2.0, figure.size.w, figure.size.h};
+            if (options_.regions != nullptr) options_.regions->push_back({node.id, 0 /* HitRole::Node */, box});
+            if (figure.holds_text) {
+                const Color color = style.text                        ? *style.text
+                                    : style.fill && figure.text_on_fill ? text_on(*style.fill, style_)
+                                                                      : style_.text;
+                node_labels_[i].draw(canvas_, {c.x + figure.text.x, c.y + figure.text.y}, color);
+            }
+            if (const auto it = model_.links.find(node.id); it != model_.links.end())
+                canvas_.add_link(box, it->second.href, it->second.title, it->second.target);
+        }
+    }
+
+    const Document& document_;
+    const RenderOptions& options_;
+    DiagramStyle style_;
+    Font font_;
+    Settings settings_;
+    Colors colors_;
+    flow::Model model_;
+
+    std::vector<StyleProps> node_styles_{};
+    std::vector<StyleProps> cluster_styles_{};
+    std::vector<Label> node_labels_{};
+    std::vector<Label> edge_labels_{};
+    std::vector<Label> titles_{};
+    std::vector<Figure> figures_{};
+    bool titles_told_ = false;
+
+    DagGraph graph_{};
+    DagResult layout_{};
+    bool placed_ = false;
+    std::vector<std::vector<Point>> routes_{};
+    std::vector<RectF> title_rects_{};
+    Canvas canvas_{};
+};
 
 } // namespace
 
 cplot::Scene build_flowchart(const Document& source, const RenderOptions& options) {
-    const cplot::Theme& theme = options.theme;
-    const FlowModel model = parse_flowchart(source, options);
-    const DiagramStyle sty = style_for(options);
-    const Font font = theme.base_font();
-    const double line_h = font.size * 1.35;
-
-    std::vector<NodeBox> boxes;
-    std::vector<DagNodeSize> sizes;
-    boxes.reserve(model.nodes.size());
-    for (const Node& node : model.nodes) {
-        boxes.push_back(size_node(node, font, line_h));
-        sizes.push_back(boxes.back().size);
-    }
-    DagGraph graph;
-    graph.nodes = sizes;
-    graph.edges.reserve(model.edges.size());
-    for (const Edge& e : model.edges) {
-        DagEdge edge{e.from, e.to};
-        if (!e.label.empty()) edge.label = {text_width(e.label, font), line_h};
-        graph.edges.push_back(edge);
-    }
-
-    // C3: hand the subgraphs to the layout as a CONSTRAINT. The frame's
-    // padding and label band are the room it has to reserve around the
-    // members, and a title that would not fit inside is the smallest frame
-    // it may produce — so the boundary is a region the layout planned for,
-    // not a box drawn around wherever the nodes happened to land.
-    const Font cluster_font = theme.base_font();
-    const double cluster_pad = 12.0;
-    const double cluster_label_h = cluster_font.size * 1.5;
-    graph.clusters.reserve(model.clusters.size());
-    for (const Cluster& c : model.clusters) {
-        DagCluster dc;
-        dc.parent = c.parent;
-        dc.margin = {cluster_pad, cluster_pad, cluster_pad + cluster_label_h, cluster_pad};
-        if (!c.title.empty())
-            dc.min_width = text_width(c.title, cluster_font) + 2.0 * cluster_pad;
-        graph.clusters.push_back(dc);
-    }
-    graph.node_cluster.reserve(model.nodes.size());
-    for (const Node& node : model.nodes) graph.node_cluster.push_back(node.cluster);
-
-    DagParams params;
-    params.dir = model.dir;
-    const FrontMatter matter(source, options, "flowchart");
-    if (const std::optional<double> spacing = matter.number("nodeSpacing"); spacing && *spacing > 0.0)
-        params.node_sep = *spacing;
-    if (const std::optional<double> spacing = matter.number("rankSpacing"); spacing && *spacing > 0.0)
-        params.rank_sep = *spacing;
-    DagResult layout = layout_dag(graph, params);
-
-    // Authored placement (the documented front-matter extension) corrects the
-    // computed layout; it never replaces it. A diagram with no block, or one
-    // read by a renderer that ignores the key, draws exactly as it always did.
-    const Placement placement = Placement::parse(source.text(), options.diagnostics);
-    const bool placed = !placement.empty();
-    if (placed) {
-        std::vector<std::string> keys;
-        keys.reserve(model.nodes.size());
-        for (const Node& node : model.nodes) keys.push_back(node.id);
-        apply_placement(placement, keys, graph, layout, options.diagnostics);
-    }
-
-    const double margin = 22.0;
-    Canvas canvas;
-    canvas.background = sty.page;
-    canvas.width = layout.width + 2.0 * margin;
-    canvas.height = layout.height + 2.0 * margin;
-    const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
-
-    const Color node_fill = sty.node_fill;
-    const Color node_stroke = sty.node_stroke;
-    const Color edge_color = sty.edge;
-    const auto outline = [&](DagEnd end) -> std::vector<Point> {
-        if (end.is_cluster) return {};
-        const std::size_t i = static_cast<std::size_t>(end.index);
-        const Point c = shift(layout.centers[i]);
-        const DagNodeSize s = sizes[i];
-        switch (model.nodes[i].shape) {
-        case Shape::Diamond: return diamond_outline(c, s.w, s.h);
-        case Shape::Circle:
-        case Shape::DoubleCircle: return circle_outline(c, s.w / 2.0);
-        case Shape::Stadium: return pill_outline(c, s.w, s.h);
-        default: return box_outline(c, s.w, s.h);
-        }
-    };
-
-    // Where the edges run, cut at the outlines of the nodes they join.
-    std::vector<std::vector<Point>> routes = layout.routes;
-    for (std::size_t k = 0; k < routes.size(); ++k) {
-        for (Point& p : routes[k]) p = shift(p);
-        routes[k] = clip_route(std::move(routes[k]), outline(model.edges[k].from), outline(model.edges[k].to));
-    }
-    std::vector<RectF> titles;  // of the frames, which the edges leave free
-
-    // C3: subgraph boundary frames, drawn first so the graph sits on top.
-    // The rectangles come from the layout, which reserved the room for
-    // them; outermost frames draw first so nested ones layer over.
-    if (!model.nodes.empty() && !model.clusters.empty()) {
-        std::vector<int> depth(model.clusters.size(), 0);
-        for (std::size_t ci = 0; ci < model.clusters.size(); ++ci)
-            for (int p = model.clusters[ci].parent; p >= 0; p = model.clusters[static_cast<std::size_t>(p)].parent)
-                ++depth[ci];
-        std::vector<int> order(model.clusters.size());
-        for (std::size_t ci = 0; ci < order.size(); ++ci) order[ci] = static_cast<int>(ci);
-        std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return depth[a] < depth[b]; });
-        for (const int c : order) {
-            const RectF& box = layout.cluster_rects[static_cast<std::size_t>(c)];
-            if (box.w <= 0.0 || box.h <= 0.0) continue;  // an empty subgraph frames nothing
-            const RectF frame{box.x + margin, box.y + margin, box.w, box.h};
-            const Cluster& cluster = model.clusters[static_cast<std::size_t>(c)];
-            if (options.regions != nullptr && !cluster.id.empty())
-                options.regions->push_back({cluster.id, 2 /* HitRole::Group */, frame});
-            ShapeStyle fs;
-            fs.stroke = cluster.resolved.stroke.value_or(sty.entity_stroke);
-            fs.stroke_width = cluster.resolved.stroke_width.value_or(1.2);
-            // A faint tint so the group reads as one region — and a tint a
-            // nested frame does not compound into a dark one.
-            //
-            // A frame paints over its ancestors, so a fixed per-frame alpha
-            // accumulates with depth. At sty.grid's own 32% that reached 54%
-            // one level in and 69% two levels in, and the title fell from an
-            // already-marginal 3.1:1 contrast to 1.5:1 and then 1.2:1 — a
-            // heading nobody can read. The weight below is the one kanban
-            // gives a lane, which is the same visual job, and the cumulative
-            // tint is CAPPED so that the title stays above the 4.5:1 its size
-            // needs however deep the nesting goes. An author who names a fill
-            // gets that fill: only the default is derived.
-            fs.fill = cluster.resolved.fill.value_or(
-                sty.grid.with_alpha(cluster_tint_alpha(depth[static_cast<std::size_t>(c)])));
-            if (cluster.resolved.dash) fs.dash = *cluster.resolved.dash;
-            canvas.rounded_rect(frame, 6.0, fs);
-            if (cluster.title.empty()) continue;
-            // The title band is the frame's own: an edge that enters there
-            // passes beside the title if there is room for both.
-            const double height = cluster_font.size * 1.2;
-            titles.push_back(title_place({frame.x + cluster_pad,
-                                          frame.y + (cluster_label_h - height) / 2.0,
-                                          frame.w - 2.0 * cluster_pad, height},
-                                         text_width(cluster.title, cluster_font), routes));
-            canvas.text_in(titles.back(), cluster.title, cluster_font,
-                           cluster.resolved.text.value_or(sty.muted));
-        }
-    }
-
-    // A terminal marker at `tip`, approached from `from`; the stroke is
-    // retracted by marker_inset() so only the marker forms the line end.
-    const auto draw_marker = [&](EdgeMarker marker, Point tip, Point from, const Color& col) {
-        switch (marker) {
-        case EdgeMarker::Arrow:
-            canvas.arrow_head(tip, from, 10.0, 8.0, col);
-            break;
-        case EdgeMarker::Circle: {
-            const double len = ckplots::math::hypot(tip.x - from.x, tip.y - from.y);
-            const double ux = len > 1e-9 ? (tip.x - from.x) / len : 1.0;
-            const double uy = len > 1e-9 ? (tip.y - from.y) / len : 0.0;
-            ShapeStyle dot;
-            dot.fill = col;
-            canvas.circle({tip.x - ux * 4.0, tip.y - uy * 4.0}, 4.0, dot);
-            break;
-        }
-        case EdgeMarker::Cross: {
-            const double len = ckplots::math::hypot(tip.x - from.x, tip.y - from.y);
-            const double ux = len > 1e-9 ? (tip.x - from.x) / len : 1.0;
-            const double uy = len > 1e-9 ? (tip.y - from.y) / len : 0.0;
-            const Point c{tip.x - ux * 5.0, tip.y - uy * 5.0};
-            ShapeStyle bar;
-            bar.stroke = col;
-            bar.stroke_width = 1.8;
-            canvas.line({c.x - 4.0, c.y - 4.0}, {c.x + 4.0, c.y + 4.0}, bar);
-            canvas.line({c.x - 4.0, c.y + 4.0}, {c.x + 4.0, c.y - 4.0}, bar);
-            break;
-        }
-        case EdgeMarker::None:
-            break;
-        }
-    };
-    const auto marker_inset = [](EdgeMarker marker) {
-        switch (marker) {
-        case EdgeMarker::Arrow: return 9.0;
-        case EdgeMarker::Circle: return 8.0;
-        case EdgeMarker::Cross: return 9.0;
-        case EdgeMarker::None: return 0.0;
-        }
-        return 0.0;
-    };
-
-    // Edges first (behind nodes).
-    std::size_t edge_ordinal = 0;
-    for (std::size_t k = 0; k < model.edges.size(); ++k) {
-        const Edge& e = model.edges[k];
-        if (e.hidden) continue;  // `~~~`: shapes the layout, draws nothing
-        // C2: linkStyle overrides the theme edge colour/width/dash.
-        const Color arrow_col = e.link.stroke.value_or(edge_color);
-        ShapeStyle line_style;
-        line_style.stroke = arrow_col;
-        line_style.stroke_width =
-            e.link.stroke_width.value_or(e.style == EdgeStyle::Thick ? 2.6 : 1.5);
-        if (e.link.dash) line_style.dash = *e.link.dash;
-        else if (e.style == EdgeStyle::Dotted) line_style.dash = cplot::DashPattern{{3.0, 3.0}};
-
-        const std::vector<Point>& route = routes[k];
-        if (route.size() < 2) {
-            diagnose(options, cworks::Diagnostic::Severity::Warning,
-                     at_line("flowchart", e.line,
-                             "this link names a subgraph with nothing of its own to "
-                             "attach to and was not drawn"));
-            continue;
-        }
-        RectF label_rect = layout.label_rects[k];
-        label_rect.x += margin;
-        label_rect.y += margin;
-        const Point tip = route.back();
-        const Point from = route[route.size() - 2];
-        // Stop the stroke at each marker's base so only the marker forms
-        // the line end; the line no longer pokes through it.
-        std::vector<Point> stroke_route = route;
-        if (const double inset = marker_inset(e.end); inset > 0.0)
-            stroke_route = retract_end(std::move(stroke_route), inset);
-        if (const double inset = marker_inset(e.start); inset > 0.0) {
-            std::reverse(stroke_route.begin(), stroke_route.end());
-            stroke_route = retract_end(std::move(stroke_route), inset);
-            std::reverse(stroke_route.begin(), stroke_route.end());
-        }
-        std::vector<RectF> gaps = titles;
-        gaps.push_back(label_rect);
-        if (placed)  // by hand, without regard to what the edges pass
-            for (const RectF& r : layout.label_rects) gaps.push_back({r.x + margin, r.y + margin, r.w, r.h});
-        canvas.polyline_around(stroke_route, gaps, line_style);
-        draw_marker(e.end, tip, from, arrow_col);
-        draw_marker(e.start, route.front(), route[1], arrow_col);
-
-        // A connection's clickable region is the box its route occupies, grown
-        // so a one-pixel line is still something a person can hit. Named by
-        // ordinal because connections have no key of their own — the model
-        // lists them in the same source order.
-        if (options.regions != nullptr) {
-            double min_x = route.front().x, max_x = route.front().x;
-            double min_y = route.front().y, max_y = route.front().y;
-            for (const Point& p : route) {
-                min_x = std::min(min_x, p.x);
-                max_x = std::max(max_x, p.x);
-                min_y = std::min(min_y, p.y);
-                max_y = std::max(max_y, p.y);
-            }
-            constexpr double kEdgeGrip = 5.0;
-            DrawnRegion region{
-                "#" + std::to_string(edge_ordinal++), 1 /* HitRole::Edge */,
-                RectF{min_x - kEdgeGrip, min_y - kEdgeGrip,
-                      (max_x - min_x) + 2 * kEdgeGrip,
-                      (max_y - min_y) + 2 * kEdgeGrip}};
-            region.path = route;
-            options.regions->push_back(std::move(region));
-        }
-
-        // C2: linkStyle `color:` styles the edge label text.
-        canvas.text_in(label_rect, e.label, font, e.link.text.value_or(sty.muted));
-    }
-
-    // Nodes.
-    ShapeStyle node_style;
-    node_style.fill = node_fill;
-    node_style.stroke = node_stroke;
-    node_style.stroke_width = 1.0;
-    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
-        const Point c = shift(layout.centers[i]);
-        // C2: layer per-node style (from class/style directives) over the theme.
-        ShapeStyle ns = node_style;
-        const StyleProps& sp = model.nodes[i].resolved;
-        if (sp.fill) ns.fill = sp.fill;
-        if (sp.stroke) ns.stroke = sp.stroke;
-        if (sp.stroke_width) ns.stroke_width = *sp.stroke_width;
-        draw_shape(canvas, model.nodes[i], c, sizes[i], ns);
-        // Report where this node landed, so a consumer can turn a point back
-        // into the object rather than guessing from the picture.
-        if (options.regions != nullptr)
-            options.regions->push_back(
-                {model.nodes[i].id, 0 /* HitRole::Node */,
-                 RectF{c.x - sizes[i].w / 2.0, c.y - sizes[i].h / 2.0, sizes[i].w, sizes[i].h}});
-        const double text_h = static_cast<double>(boxes[i].lines.size()) * line_h;
-        canvas.text_block({c.x, c.y - text_h / 2.0}, boxes[i].lines, font,
-                          sp.text.value_or(sty.text), HAlign::Center, line_h);
-        if (const auto it = model.links.find(model.nodes[i].id); it != model.links.end())
-            canvas.add_link(RectF{c.x - sizes[i].w / 2.0, c.y - sizes[i].h / 2.0, sizes[i].w,
-                                  sizes[i].h},
-                            it->second.href, it->second.title, it->second.target);
-    }
-
-    return canvas.bake();
+    return Builder(source, options).build();
 }
 
 } // namespace cdiagram::detail

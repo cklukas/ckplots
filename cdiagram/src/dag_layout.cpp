@@ -46,6 +46,61 @@ DagCurve to_axes(DagCurve curve, FlowDir dir) {
     return curve;
 }
 
+/// How the clusters of a graph lie in each other.
+struct Nesting {
+    explicit Nesting(const DagGraph& g)
+        : graph(g), n(static_cast<int>(g.nodes.size())), cn(static_cast<int>(g.clusters.size())),
+          parent(g.clusters.size(), -1), first_node(g.clusters.size(), n) {
+        // Parents precede children by contract; anything else would let a walk
+        // up the nesting go on forever, so it is read as top level.
+        for (int c = 0; c < cn; ++c)
+            if (g.clusters[c].parent >= 0 && g.clusters[c].parent < c) parent[c] = g.clusters[c].parent;
+        for (int i = n; i-- > 0;)
+            for (int c = cluster_of(i); c >= 0; c = parent[c]) first_node[c] = i;
+    }
+    int cluster_of(int node) const {
+        const int c = static_cast<std::size_t>(node) < graph.node_cluster.size() ? graph.node_cluster[node] : -1;
+        return c >= 0 && c < cn ? c : -1;
+    }
+    bool exists(DagEnd end) const { return end.index >= 0 && end.index < (end.is_cluster ? cn : n); }
+    /// The cluster an end lies in. One that names a cluster lies around it.
+    int around(DagEnd end) const { return end.is_cluster ? parent[end.index] : cluster_of(end.index); }
+    bool covers(int c, int inner) const {
+        for (int x = inner; x >= 0; x = parent[x])
+            if (x == c) return true;
+        return false;
+    }
+
+    const DagGraph& graph;
+    int n = 0;
+    int cn = 0;
+    std::vector<int> parent;
+    std::vector<int> first_node; ///< of each cluster, n for an empty one
+};
+
+/// The direction of each cluster: its own where it has one and nothing inside
+/// is joined to the outside, else that around it.
+std::vector<FlowDir> directions(const Nesting& nesting, FlowDir dir) {
+    std::vector<char> linked(nesting.parent.size(), 0);
+    for (const DagEdge& e : nesting.graph.edges) {
+        if (!nesting.exists(e.from) || !nesting.exists(e.to)) continue;
+        const auto mark = [&](DagEnd inside, DagEnd outside) {
+            for (int c = nesting.around(inside); c >= 0 && !nesting.covers(c, nesting.around(outside));
+                 c = nesting.parent[c])
+                if (!(outside.is_cluster && nesting.covers(outside.index, c))) linked[c] = 1;
+        };
+        mark(e.from, e.to);
+        mark(e.to, e.from);
+    }
+    std::vector<FlowDir> out(nesting.parent.size(), dir);
+    for (int c = 0; c < nesting.cn; ++c) {
+        if (nesting.parent[c] >= 0) out[c] = out[nesting.parent[c]];
+        const std::optional<FlowDir> own = nesting.graph.clusters[c].dir;
+        if (own && !linked[c] && nesting.first_node[c] < nesting.n) out[c] = *own;
+    }
+    return out;
+}
+
 /// A part of the graph that flows in one direction: the whole of it, or a
 /// cluster with a direction of its own, which the level around it sees as a
 /// single node.
@@ -81,6 +136,10 @@ struct Level {
 
 } // namespace
 
+std::vector<FlowDir> cluster_directions(const DagGraph& graph, FlowDir dir) {
+    return directions(Nesting(graph), dir);
+}
+
 DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     if (graph.nodes.size() > 1024 || graph.edges.size() > 4096 || graph.clusters.size() > 128)
         throw Error(cworks::validation_failed("graph exceeds 1024 nodes, 4096 edges, or 128 clusters"));
@@ -90,55 +149,19 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     const int m = static_cast<int>(graph.edges.size());
     if (n == 0) return result;
 
-    // Parents precede children by contract; anything else would let a walk
-    // up the nesting go on forever, so it is read as top level.
-    std::vector<int> parent(static_cast<std::size_t>(cn), -1);
-    for (int c = 0; c < cn; ++c)
-        if (graph.clusters[c].parent >= 0 && graph.clusters[c].parent < c)
-            parent[c] = graph.clusters[c].parent;
-    const auto cluster_of_node = [&](int i) {
-        const int c = static_cast<std::size_t>(i) < graph.node_cluster.size() ? graph.node_cluster[i] : -1;
-        return c >= 0 && c < cn ? c : -1;
-    };
-    std::vector<int> first_node(static_cast<std::size_t>(cn), n);
-    for (int i = n; i-- > 0;)
-        for (int c = cluster_of_node(i); c >= 0; c = parent[c]) first_node[c] = i;
-    const auto exists = [&](DagEnd end) {
-        return end.index >= 0 && end.index < (end.is_cluster ? cn : n);
-    };
-    // The cluster an end lies in. One that names a cluster lies around it.
-    const auto around = [&](DagEnd end) {
-        return end.is_cluster ? parent[end.index] : cluster_of_node(end.index);
-    };
-    const auto covers = [&](int c, int inner) {
-        for (int x = inner; x >= 0; x = parent[x])
-            if (x == c) return true;
-        return false;
-    };
+    const Nesting nesting(graph);
+    const std::vector<int>& parent = nesting.parent;
+    const std::vector<int>& first_node = nesting.first_node;
 
     // Which clusters are levels of their own: those with another direction
-    // than what is around them, and nothing inside joined to the outside.
-    std::vector<char> linked(static_cast<std::size_t>(cn), 0);
-    for (const DagEdge& e : graph.edges) {
-        if (!exists(e.from) || !exists(e.to)) continue;
-        const auto mark = [&](DagEnd inside, DagEnd outside) {
-            for (int c = around(inside); c >= 0 && !covers(c, around(outside)); c = parent[c])
-                if (!(outside.is_cluster && covers(outside.index, c))) linked[c] = 1;
-        };
-        mark(e.from, e.to);
-        mark(e.to, e.from);
-    }
-    std::vector<FlowDir> dir_of(static_cast<std::size_t>(cn), params.dir);
+    // than what is around them.
+    const std::vector<FlowDir> dir_of = directions(nesting, params.dir);
     std::vector<int> level_of(static_cast<std::size_t>(cn), 0);  // the level a cluster's members are in
     std::vector<int> isolated;                                   // level number - 1 → its cluster
     std::vector<char> is_level(static_cast<std::size_t>(cn), 0);
     for (int c = 0; c < cn; ++c) {
-        const FlowDir outside = parent[c] >= 0 ? dir_of[parent[c]] : params.dir;
-        dir_of[c] = outside;
         level_of[c] = parent[c] >= 0 ? level_of[parent[c]] : 0;
-        const std::optional<FlowDir> own = graph.clusters[c].dir;
-        if (!own || *own == outside || linked[c] || first_node[c] == n) continue;
-        dir_of[c] = *own;
+        if (dir_of[c] == (parent[c] >= 0 ? dir_of[parent[c]] : params.dir)) continue;
         is_level[c] = 1;
         isolated.push_back(c);
         level_of[c] = static_cast<int>(isolated.size());
@@ -170,7 +193,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     for (int i = 0; i < n; ++i) {
         // The levels that begin with this node, from the outside in.
         std::vector<int> opened;
-        for (int c = cluster_of_node(i); c >= 0; c = parent[c])
+        for (int c = nesting.cluster_of(i); c >= 0; c = parent[c])
             if (is_level[c] && first_node[c] == i) opened.push_back(c);
         for (std::size_t j = opened.size(); j-- > 0;) {
             const int c = opened[j];
@@ -179,7 +202,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
             level.graph.nodes.push_back({{}, frame_in_level(parent[c])});
             level.node_of.push_back(-1 - c);
         }
-        const int c = cluster_of_node(i);
+        const int c = nesting.cluster_of(i);
         Level& level = levels[c >= 0 ? level_of[c] : 0];
         local_node[i] = static_cast<int>(level.graph.nodes.size());
         level.graph.nodes.push_back({to_axes(graph.nodes[i], level.dir), frame_in_level(c)});
@@ -187,9 +210,9 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     }
     for (int k = 0; k < m; ++k) {
         const DagEdge& e = graph.edges[k];
-        if (!exists(e.from) || !exists(e.to)) continue;
+        if (!nesting.exists(e.from) || !nesting.exists(e.to)) continue;
         const auto level_at = [&](DagEnd end) {
-            const int c = around(end);
+            const int c = nesting.around(end);
             return c >= 0 ? level_of[c] : 0;
         };
         // Only a line between a cluster and its own contents spans two levels.

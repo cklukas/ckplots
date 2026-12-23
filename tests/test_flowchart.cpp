@@ -116,8 +116,7 @@ TEST_CASE("flowchart reports errors") {
 }
 
 TEST_CASE("empty flowcharts render a bounded page without semantic content") {
-    for (const std::string source : {"flowchart TD\n", "flowchart LR\n%% empty\n",
-                                    "flowchart TD\nsubgraph Group\nend\n"}) {
+    for (const std::string source : {"flowchart TD\n", "flowchart LR\n%% empty\n"}) {
         const auto scene = render(source);
         CHECK(scene.width > 0.0);
         CHECK(scene.height > 0.0);
@@ -270,16 +269,22 @@ TEST_CASE("flowchart edges leave a subgraph id and forward references resolve (C
     CHECK(cdiagram::check(src).empty());
 }
 
-TEST_CASE("flowchart reports a subgraph endpoint it cannot attach to (C3)") {
-    // An empty subgraph has nothing for the link to reach; the charter
-    // forbids dropping it in silence.
+TEST_CASE("flowchart reports a link it cannot draw (C3)") {
+    // Between a subgraph and a node inside it there is nowhere for a line to
+    // run; the charter forbids dropping it in silence.
     const cworks::Diagnostics d = cdiagram::check("flowchart TD\n"
-                                                  "  subgraph hollow[Nothing]\n"
+                                                  "  subgraph s[Group]\n"
+                                                  "    A --> B\n"
                                                   "  end\n"
-                                                  "  A --> hollow\n");
-    REQUIRE(!d.empty());
+                                                  "  A --> s\n");
+    REQUIRE(d.size() == 1u);
     CHECK(d[0].severity == cworks::Diagnostic::Severity::Warning);
+    CHECK(d[0].message.find("(line 5)") != std::string::npos);
     CHECK(d[0].message.find("subgraph") != std::string::npos);
+    // An empty subgraph is a box with its title, which a link can reach.
+    const std::string hollow = "flowchart TD\n  subgraph hollow[Nothing]\n  end\n  A --> hollow\n";
+    CHECK(cdiagram::check(hollow).empty());
+    CHECK(std::isfinite(label_pos(render(hollow), "Nothing").x));
 }
 
 TEST_CASE("check() reports unsupported and malformed flowchart lines (C1)") {
@@ -361,8 +366,8 @@ TEST_CASE("flowchart renders the full classic shape set with clean labels (S0)")
 
 TEST_CASE("flowchart consumes legacy ';' terminators, reports unparsed tails (S0)") {
     CHECK(cdiagram::check("flowchart TD\n  A --> B;\n").empty());
-    // `& C` node lists are recognised Mermaid the engine does not lay out.
-    const cworks::Diagnostics tail = cdiagram::check("flowchart TD\n  A --> B & C\n");
+    CHECK(cdiagram::check("flowchart TD\n  A --> B & C\n").empty());
+    const cworks::Diagnostics tail = cdiagram::check("flowchart TD\n  A --> B C\n");
     CHECK(!tail.empty());
 }
 
@@ -456,9 +461,10 @@ TEST_CASE("v11 @{ shape, label } node metadata maps onto the shape set (S6)") {
                "  A@{ shape: cyl, label: \"Store\" } --> B@{ shape: hex }\n"));
     CHECK(svg.find(">Store<") != std::string::npos);
     CHECK(cdiagram::check("flowchart TD\n  A@{ shape: diam } --> B\n").empty());
-    // Unmapped shapes fall back to a rectangle WITH a diagnostic.
+    CHECK(cdiagram::check("flowchart TD\n  A@{ shape: hourglass }\n").empty());
+    // Unknown shapes fall back to a rectangle WITH a diagnostic.
     const cworks::Diagnostics d =
-        cdiagram::check("flowchart TD\n  A@{ shape: hourglass }\n");
+        cdiagram::check("flowchart TD\n  A@{ shape: dodecahedron }\n");
     CHECK(!d.empty());
 }
 
