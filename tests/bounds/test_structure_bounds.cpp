@@ -11,6 +11,7 @@
 
 #include <cworks/microtest.hpp>
 
+#include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 
 namespace {
@@ -65,4 +66,21 @@ TEST_CASE("bounds: 60 blocks in one another are drawn") {
     source += "  a\n";
     for (int i = 0; i < 60; ++i) source += "  end\n";
     check_drawn(source);
+}
+
+TEST_CASE("bounds: blocks that grow with every level are refused, not drawn a billion wide") {
+    // Every column is as wide as the widest, so each level is three times as
+    // wide as the one inside it.
+    for (const int depth : {20, 60}) {
+        std::string source = "block\n";
+        for (int i = 0; i < depth; ++i) source += "  block\n  a" + std::to_string(i) + " b" + std::to_string(i) + "\n";
+        for (int i = 0; i < depth; ++i) source += "  end\n";
+        bool refused = false;
+        try {
+            (void)cdiagram::render(source);
+        } catch (const cdiagram::Error& error) {
+            refused = std::string(error.what()).find("too large to be drawn") != std::string::npos;
+        }
+        CHECK(refused);
+    }
 }

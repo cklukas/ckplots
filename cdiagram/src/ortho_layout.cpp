@@ -38,6 +38,9 @@ constexpr int kCompany = 2;
 
 /// Bounds on the work, for hostile input: beyond them the drawing is refused.
 constexpr std::size_t kMaxCells = 1000000;
+/// Pixels from one end to the other. Blocks inside blocks can grow with every
+/// level, and the search counts in whole numbers.
+constexpr double kMaxExtent = 1e7;
 constexpr long long kMaxSteps = 30000000;
 /// After this much work the search heads for the goal and takes the first way
 /// it finds. That one keeps clear of every box like any other, but it may make
@@ -242,6 +245,10 @@ private:
 
 void Ortho::cut_into_cells() {
     const auto add = [&](const RectF& r) {
+        // Also true for what is not a number any more.
+        for (const double end : {r.x, r.y, r.x + r.w, r.y + r.h})
+            if (!(std::abs(end) <= kMaxExtent))
+                throw Error(cworks::validation_failed("the diagram is too large to be drawn"));
         if (r.w <= 0.0 || r.h <= 0.0) return;
         axis_[0].borders.insert(axis_[0].borders.end(), {r.x, r.x + r.w});
         axis_[1].borders.insert(axis_[1].borders.end(), {r.y, r.y + r.h});

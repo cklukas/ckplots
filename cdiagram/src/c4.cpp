@@ -276,7 +276,10 @@ private:
             const Relation& relation = model_.relations[k];
             RichText text = parse_label(relation.label, site(relation.line));
             if (model_.numbered) {
-                text = enclosed(std::to_string(k + 1) + (text.empty() ? "" : ": "), std::move(text), "");
+                // In a statement of its own: beside the move it could look at
+                // the text when that is gone already.
+                const std::string number = std::to_string(k + 1) + (text.empty() ? "" : ": ");
+                text = enclosed(number, std::move(text), "");
             }
             if (!relation.technology.empty())
                 append(text, restyled(enclosed("[", parse_label(relation.technology, site(relation.line)), "]"), italic));
