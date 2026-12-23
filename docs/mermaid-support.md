@@ -525,7 +525,7 @@ or a bend of the level one. The same source always gives the same picture, so
 | Parameters by name, `$techn="C++"` | Yes, for all of them. `$link` puts a link over the element. |
 | `$sprite`, `$tags`, `$legendText`, `$legendSprite`, `$shadowing`, `$shape` | Reported. |
 | `UpdateElementStyle` | `$bgColor`, `$fontColor`, `$borderColor`, `$techn`, for boundaries too. |
-| `UpdateRelStyle` | `$textColor`, `$lineColor`, `$offsetX`, `$offsetY`. A label moves as far as nothing is in its way and it stays closest to its own line. |
+| `UpdateRelStyle` | `$textColor`, `$lineColor`, `$offsetX`, `$offsetY`. A label moves as far as nothing is in its way and it stays closest to its own line. Of several thousand labels that are moved in a crowd, the last ones may stay where they were, with a warning. |
 | `UpdateLayoutConfig` | `$c4ShapeInRow` (4), `$c4BoundaryInRow` (2). |
 | `config.c4` | `c4BoundaryInRow c4ShapeInRow wrap` |
 | `AddElementTag`, `AddRelTag`, `Lay_D` and other macros of C4-PlantUML | Reported; Mermaid has none of them either. |

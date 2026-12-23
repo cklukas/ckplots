@@ -148,9 +148,17 @@ TEST_CASE("bounds: a thousand services that four thousand lines want side by sid
 
 TEST_CASE("bounds: four thousand lines side by side, with labels") {
     check_drawn("block\na b\n" + repeated(4096, [](int) { return std::string("a--\"x\"-->b\n"); }));
-    check_drawn("C4Context\nSystem(a, \"A\")\nSystem(b, \"B\")\n" +
-                repeated(4096, [](int) { return std::string("Rel(a,b,\"x\")\n"); }) +
-                "UpdateRelStyle(a, b, $offsetX=\"4\", $offsetY=\"4\")\n");
+    // Every one of the labels is moved, and each looks for a place among the
+    // others and all lines. Beside straight lines they find one; around loops
+    // they would look for it much longer.
+    const std::string left = "more labels are moved than can be placed";
+    const auto moved = [](const std::string& ends, const std::string& by) {
+        return "C4Context\nSystem(a, \"A\")\nSystem(b, \"B\")\n" +
+               repeated(4090, [&](int) { return "Rel(" + ends + ",\"x\")\n"; }) + "UpdateRelStyle(" + ends + "," + by +
+               ")\n";
+    };
+    CHECK_EQ(check_soon(moved("a,b", "$offsetX=\"4\",$offsetY=\"4\"")), std::string());
+    CHECK(has(check_soon(moved("a,a", "$offsetX=\"0\",$offsetY=\"30\"")), left));
 }
 
 TEST_CASE("bounds: thousands of lines through frames inside frames") {
