@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="472.89" height="453" viewBox="0 0 472.89 453" role="img" aria-roledescription="State diagram" aria-label="State diagram">
+  <metadata>cdiagram</metadata>
+  <path d="M 30 90 L 442.89 90 C 447.3 90 450.89 93.58 450.89 98 L 450.89 351 C 450.89 355.42 447.3 359 442.89 359 L 30 359 C 25.58 359 22 355.42 22 351 L 22 98 C 22 93.58 25.58 90 30 90 Z" fill="#ECECFF"/>
+  <path d="M 22 116.2 L 450.89 116.2 L 450.89 351 C 450.89 355.42 447.3 359 442.89 359 L 30 359 C 25.58 359 22 355.42 22 351 Z" fill="#FFFFFF"/>
+  <line x1="22" y1="116.2" x2="450.89" y2="116.2" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <path d="M 30 90 L 442.89 90 C 447.3 90 450.89 93.58 450.89 98 L 450.89 351 C 450.89 355.42 447.3 359 442.89 359 L 30 359 C 25.58 359 22 355.42 22 351 L 22 98 C 22 93.58 25.58 90 30 90 Z" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="52.34" y="105.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Active</text>
+  <line x1="128.43" y1="116.2" x2="128.43" y2="359" fill="none" stroke="#595959" stroke-width="1.2" stroke-dasharray="6,4"/>
+  <polyline points="177.35,36 177.35,82" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="177.35,90 173.35,81 181.35,81" fill="#33333A"/>
+  <polyline points="70.67,153.3 70.67,208.4" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="70.67,216.4 66.67,207.4 74.67,207.4" fill="#33333A"/>
+  <polyline points="63.17,248.6 63.17,253.4 63.06,254.64 62.73,255.95 62.17,257.34 61.4,258.8 60.4,260.34 59.18,261.95 57.75,263.64 56.08,265.4 54.42,267.21 52.99,269.06 52.63,269.6" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="52.63,291.8 52.99,292.34 54.42,294.19 56.08,296 57.75,297.76 59.18,299.45 60.4,301.06 61.4,302.6 62.17,304.06 62.5,304.89" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="63.17,312.8 59.17,303.8 67.17,303.8" fill="#33333A"/>
+  <text x="49" y="283.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">num</text>
+  <polyline points="78.17,312.8 78.17,308 78.28,306.76 78.61,305.45 79.17,304.06 79.94,302.6 80.94,301.06 82.16,299.45 83.59,297.76 85.25,296 86.92,294.19 88.35,292.34 88.71,291.8" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="88.71,269.6 88.35,269.06 86.92,267.21 85.25,265.4 83.59,263.64 82.16,261.95 80.94,260.34 79.94,258.8 79.17,257.34 78.84,256.51" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="78.17,248.6 82.17,257.6 74.17,257.6" fill="#33333A"/>
+  <text x="92.34" y="283.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">num</text>
+  <polyline points="165.51,146.3 211.51,146.3" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="219.51,146.3 210.51,150.3 210.51,142.3" fill="#33333A"/>
+  <polyline points="291.53,146.3 312.53,146.3" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="343.87,146.3 356.87,146.3" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="364.87,146.3 355.87,150.3 355.87,142.3" fill="#33333A"/>
+  <text x="328.2" y="149.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">caps</text>
+  <polyline points="70.67,359 70.67,405" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="70.67,413 66.67,404 74.67,404" fill="#33333A"/>
+  <circle cx="177.35" cy="29" r="7" fill="#33333A"/>
+  <circle cx="70.67" cy="146.3" r="7" fill="#33333A"/>
+  <path d="M 44 216.4 L 97.34 216.4 C 101.76 216.4 105.34 219.98 105.34 224.4 L 105.34 240.6 C 105.34 245.02 101.76 248.6 97.34 248.6 L 44 248.6 C 39.58 248.6 36 245.02 36 240.6 L 36 224.4 C 36 219.98 39.58 216.4 44 216.4 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="70.67" y="235.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">NumOff</text>
+  <path d="M 44 312.8 L 97.34 312.8 C 101.76 312.8 105.34 316.38 105.34 320.8 L 105.34 337 C 105.34 341.42 101.76 345 97.34 345 L 44 345 C 39.58 345 36 341.42 36 337 L 36 320.8 C 36 316.38 39.58 312.8 44 312.8 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="70.67" y="331.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">NumOn</text>
+  <circle cx="158.51" cy="146.3" r="7" fill="#33333A"/>
+  <path d="M 227.51 130.2 L 283.53 130.2 C 287.94 130.2 291.53 133.78 291.53 138.2 L 291.53 154.4 C 291.53 158.82 287.94 162.4 283.53 162.4 L 227.51 162.4 C 223.09 162.4 219.51 158.82 219.51 154.4 L 219.51 138.2 C 219.51 133.78 223.09 130.2 227.51 130.2 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="255.52" y="149.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">CapsOff</text>
+  <path d="M 372.87 130.2 L 428.89 130.2 C 433.3 130.2 436.89 133.78 436.89 138.2 L 436.89 154.4 C 436.89 158.82 433.3 162.4 428.89 162.4 L 372.87 162.4 C 368.45 162.4 364.87 158.82 364.87 154.4 L 364.87 138.2 C 364.87 133.78 368.45 130.2 372.87 130.2 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="400.88" y="149.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">CapsOn</text>
+  <circle cx="70.67" cy="422" r="9" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <circle cx="70.67" cy="422" r="4.5" fill="#33333A"/>
+</svg>
