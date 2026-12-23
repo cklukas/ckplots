@@ -75,7 +75,7 @@ public:
         BoxGraph graph;
         for (const er::Entity& entity : model_.entities) {
             boxes_.push_back(measure(entity, smallest));
-            graph.boxes.push_back({entity.name, {}, boxes_.back().size, entity.group});
+            graph.boxes.push_back({entity.name, {}, boxes_.back().size, entity.group, entity.line});
         }
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
             const er::Relation& one = model_.relations[k];

@@ -261,6 +261,7 @@ private:
         for (std::size_t k = 0; k < model_.edges.size(); ++k) {
             const flow::Edge& e = model_.edges[k];
             DagEdge edge{e.from, e.to};
+            edge.line = model_.link_words[e.words].line;
             edge.label = {edge_label(k).width(), edge_label(k).height()};
             edge.min_length = e.length;
             edge.curve = e.curve.value_or(settings_.curve);
@@ -269,6 +270,7 @@ private:
         // A bar lies across the flow, so its shape depends on which way the
         // subgraph it stands in reads.
         settings_.layout.dir = model_.dir;
+        settings_.layout.type = "flowchart";
         graph_.nodes.resize(model_.nodes.size());
         directions_ = cluster_directions(graph_, model_.dir);
         for (std::size_t i = 0; i < model_.nodes.size(); ++i) {

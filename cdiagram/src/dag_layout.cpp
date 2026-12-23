@@ -76,6 +76,7 @@ level::Edge to_axes(const DagEdge& e, FlowDir dir) {
     edge.from_mark = mark_length(e.from_mark);
     edge.to_mark = mark_length(e.to_mark);
     edge.min_length = e.min_length;
+    edge.line = e.line;
     edge.curve = to_axes(e.curve, dir);
     return edge;
 }
@@ -190,8 +191,14 @@ std::vector<double> loop_sides(const DagGraph& graph, FlowDir dir) {
 }
 
 DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
-    if (graph.nodes.size() > 1024 || graph.edges.size() > 4096 || graph.clusters.size() > 128)
-        throw Error(cworks::validation_failed("graph exceeds 1024 nodes, 4096 edges, or 128 clusters"));
+    level::Account account{params.type};
+    if (graph.nodes.size() > kMaxDagNodes)
+        account.refuse(kMaxDagNodes < graph.node_lines.size() ? graph.node_lines[kMaxDagNodes] : 0,
+                       "more than 1024 boxes cannot be drawn");
+    if (graph.edges.size() > kMaxDagEdges)
+        account.refuse(graph.edges[kMaxDagEdges].line, "more than 4096 connections cannot be drawn");
+    if (graph.clusters.size() > kMaxDagClusters)
+        account.refuse(graph.clusters[kMaxDagClusters].line, "more than 128 frames cannot be drawn");
     DagResult result;
     const int n = static_cast<int>(graph.nodes.size());
     const int cn = static_cast<int>(graph.clusters.size());
@@ -336,7 +343,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
                 frames[c] = frame_around(c);
                 level.graph.nodes[i].size = to_axes(frames[c].size, level.dir);
             }
-        level.layout = level::lay_out(level.graph, spacing);
+        level.layout = level::lay_out(level.graph, spacing, account);
     }
 
     // And put them into each other from the outside in.

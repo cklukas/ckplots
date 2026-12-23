@@ -63,11 +63,11 @@ public:
         // Boxes of the graph in this order: classes, interfaces, notes.
         for (const uml::Class& one : model_.classes) {
             boxes_.push_back(measure(one, hide_empty));
-            graph.boxes.push_back({one.name, {}, boxes_.back().size, one.space});
+            graph.boxes.push_back({one.name, {}, boxes_.back().size, one.space, one.line});
         }
         for (const uml::Interface& one : model_.interfaces) {
             rings_.push_back(Label(literal_label(uml::with_generics(one.name, "<", ">")), {font_}));
-            graph.boxes.push_back({one.name, "interface", ring_size(rings_.back()), one.space});
+            graph.boxes.push_back({one.name, "interface", ring_size(rings_.back()), one.space, one.line});
         }
         for (const uml::Note& note : model_.notes) {
             notes_.push_back(make_label(note.text, site(note.line), {font_, kLabelWrap}));
@@ -75,7 +75,8 @@ public:
             graph.boxes.push_back({"note" + std::to_string(notes_.size() - 1), "note",
                                    {text.width() + 2.0 * kNotePad, text.height() + 2.0 * kNotePad},
                                    note.target < 0 ? note.space
-                                                   : model_.classes[static_cast<std::size_t>(note.target)].space});
+                                                   : model_.classes[static_cast<std::size_t>(note.target)].space,
+                                   note.line});
         }
         join(graph);
         for (const uml::Namespace& space : model_.spaces) {

@@ -18,6 +18,7 @@
 #include <cworks/app_error.hpp>
 
 #include "cdiagram/error.hpp"
+#include "diagnostics.hpp"
 #include "title_place.hpp"
 
 namespace cdiagram::detail::level {
@@ -40,9 +41,6 @@ namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-/// How many bends and labels one level may hold. Every one of them is an item
-/// of a layer, so this bounds the time and the memory of all that follows.
-constexpr std::size_t kMaxItems = 65536;
 /// Above this many items the ordering does without its most expensive step.
 constexpr std::size_t kMaxTransposed = 6000;
 /// A round of the ordering sorts every item once at each level it is nested in.
@@ -378,8 +376,8 @@ std::vector<Spot> trace(const std::vector<Turn>& turns, DagCurve curve) {
 /// edge can be drawn.
 class Component {
 public:
-    Component(const Graph& graph, const Spacing& spacing)
-        : g_(graph), s_(spacing), n_(static_cast<int>(graph.nodes.size())),
+    Component(const Graph& graph, const Spacing& spacing, Account& account)
+        : g_(graph), s_(spacing), account_(account), n_(static_cast<int>(graph.nodes.size())),
           cn_(static_cast<int>(graph.clusters.size())), m_(static_cast<int>(graph.edges.size())) {}
 
     Layout run() {
@@ -414,7 +412,7 @@ private:
     void tighten(const std::vector<Arc>& arcs, const std::vector<int>& order,
                  std::vector<int>& rank) const;
     void build_layers();
-    int add_item(Item item);
+    int add_item(Item item, std::size_t line);
     void link(int upper, int lower);
     void order_layers();
     void order_end_labels();
@@ -522,6 +520,7 @@ private:
 
     const Graph& g_;
     const Spacing& s_;
+    Account& account_;
     const int n_;
     const int cn_;
     const int m_;
@@ -862,10 +861,8 @@ void Component::assign_ranks() {
 
 // -- 2. layers ------------------------------------------------------------------
 
-int Component::add_item(Item item) {
-    if (items_.size() >= kMaxItems + static_cast<std::size_t>(n_))
-        throw Error(cworks::validation_failed("graph exceeds " + std::to_string(kMaxItems) +
-                                              " routing points"));
+int Component::add_item(Item item, std::size_t line) {
+    account_.add_bend(line);
     items_.push_back(item);
     up_.emplace_back();
     down_.emplace_back();
@@ -1021,7 +1018,7 @@ void Component::build_layers() {
                 item.cluster = home(w.head, w.b - 1);
                 end_item_[k] = static_cast<int>(items_.size());
             }
-            const int id = add_item(item);
+            const int id = add_item(item, e.line);
             if (!chain.empty()) link(chain.back(), id);
             chain.push_back(id);
         }
@@ -1057,7 +1054,7 @@ void Component::build_layers() {
                 item.layer = l;
                 item.cluster = c;
                 item.sep = s_.edge / 2.0;
-                own.push_back(add_item(item));
+                own.push_back(add_item(item, 0));
                 layers_[l].push_back(own.back());
                 pull_up_.emplace_back();
                 pull_down_.emplace_back();
@@ -2601,7 +2598,19 @@ double crowded_side(int lines, double apart) {
     return lines < 2 ? 0.0 : static_cast<double>(lines - 1) * apart + 2.0 * kNodeCorner;
 }
 
-Layout lay_out(const Graph& graph, const Spacing& spacing) {
+void Account::refuse(std::size_t line, std::string_view what) const {
+    throw Error(cworks::validation_failed(line > 0 ? at_line(type, line, what)
+                                                   : std::string(type) + ": " + std::string(what)));
+}
+
+/// Every bend and every label is an item of a layer, so this bounds the time
+/// and the memory of all that follows.
+void Account::add_bend(std::size_t line) {
+    if (++bends > kMaxDagBends)
+        refuse(line, "too many connections pass too many ranks: more than 65536 bends cannot be drawn");
+}
+
+Layout lay_out(const Graph& graph, const Spacing& spacing, Account& account) {
     const int n = static_cast<int>(graph.nodes.size());
     const int cn = static_cast<int>(graph.clusters.size());
     const int m = static_cast<int>(graph.edges.size());
@@ -2699,7 +2708,7 @@ Layout lay_out(const Graph& graph, const Spacing& spacing) {
 
     double at = 0.0;
     for (const Part& p : parts) {
-        Layout done = Component(p.graph, spacing).run();
+        Layout done = Component(p.graph, spacing, account).run();
         const auto shifted = [&](Box box) {
             box.b_lo += at;
             box.b_hi += at;

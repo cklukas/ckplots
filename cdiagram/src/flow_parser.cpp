@@ -438,9 +438,13 @@ private:
     /// The layout's own limits, checked while reading: a line of a few hundred
     /// names can ask for a million links.
     void check_size(std::size_t line) const {
-        if (model_.nodes.size() > 1024 || model_.edges.size() > 4096 || clusters_.size() > 128)
+        const char* many = model_.nodes.size() > kMaxDagNodes     ? "1024 nodes"
+                           : model_.edges.size() > kMaxDagEdges   ? "4096 links"
+                           : clusters_.size() > kMaxDagClusters ? "128 subgraphs"
+                                                                : nullptr;
+        if (many != nullptr)
             throw Error(cworks::validation_failed(
-                at_line("flowchart", line, "graph exceeds 1024 nodes, 4096 edges, or 128 clusters")));
+                at_line("flowchart", line, std::string("more than ") + many + " cannot be drawn")));
     }
 
     // -- before the statements ---------------------------------------------------

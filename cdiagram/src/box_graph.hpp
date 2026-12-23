@@ -49,6 +49,7 @@ struct BoxGraph {
         std::string kind{}; ///< DrawnRegion::object_kind
         DagNodeSize size{};
         int frame = -1;    ///< the innermost frame around it
+        std::size_t line = 0;  ///< where the source has it
     };
     struct Relation {
         std::string key;  ///< as Box::key

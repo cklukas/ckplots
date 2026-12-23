@@ -19,6 +19,7 @@
 // led to the place its label was given.
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "dag_layout.hpp"
@@ -100,9 +101,20 @@ struct Edge {
     double from_mark = 0.0;
     double to_mark = 0.0;
     int min_length = 1;
+    std::size_t line = 0; ///< see DagEdge::line
     /// StepBefore goes across the flow first and along it then, StepAfter the
     /// other way round.
     DagCurve curve = DagCurve::Smooth;
+};
+
+/// What the layout of one diagram uses up, all levels and parts of it together.
+struct Account {
+    std::string_view type;  ///< of the diagram, for messages
+    std::size_t bends = 0;  ///< at most kMaxDagBends
+
+    /// A bend or a label more, for the edge from `line`, 0 = for a frame.
+    void add_bend(std::size_t line);
+    [[noreturn]] void refuse(std::size_t line, std::string_view what) const;
 };
 
 struct Graph {
@@ -139,7 +151,7 @@ struct Layout {
 
 /// Lay out `graph`. Edges with an end in an empty cluster, or that join a
 /// cluster with its own contents, get no route.
-Layout lay_out(const Graph& graph, const Spacing& spacing);
+Layout lay_out(const Graph& graph, const Spacing& spacing, Account& account);
 
 /// How long the side of a node has to be along the flow for these self-loops,
 /// from the innermost out, to pass around each other's labels.
