@@ -380,6 +380,45 @@ TEST_CASE("a self-loop has room for the labels of its ends, each at its own end"
         }
 }
 
+TEST_CASE("self-loops pass around each other's labels on a node of the size they ask for") {
+    for (const FlowDir dir : kDirections)
+        for (const double mark : {0.0, 21.0}) {
+            DagGraph graph;
+            graph.nodes = {kBox, kBox, kBox};
+            graph.clusters.resize(1);
+            graph.clusters[0].margin = {8.0, 8.0, 20.0, 8.0};
+            graph.clusters[0].dir = FlowDir::Right;  // the side is another one in here
+            graph.node_cluster = {-1, 0, -1};
+            for (const int node : {0, 1})
+                for (int i = 0; i < 3; ++i) {
+                    DagEdge loop = labelled(node, node);
+                    loop.from_label = {24.0, 14.0};
+                    loop.to_label = {40.0, 14.0};
+                    loop.from_mark = loop.to_mark = mark;
+                    graph.edges.push_back(loop);
+                }
+            const std::vector<double> sides = cdiagram::detail::loop_sides(graph, dir);
+            REQUIRE(sides.size() == 3u);
+            CHECK(sides[0] > 100.0 && sides[1] > 100.0);
+            CHECK_EQ(sides[2], 0.0);
+            (dir == FlowDir::Down || dir == FlowDir::Up ? graph.nodes[0].h : graph.nodes[0].w) = sides[0];
+            graph.nodes[1].w = sides[1];
+            const DagResult result = laid_out(graph, dir);
+            for (const std::size_t k : {0u, 1u, 3u, 4u}) {
+                RectF around{result.routes[k + 1][0].x, result.routes[k + 1][0].y, 0.0, 0.0};
+                for (const Point p : result.routes[k + 1]) {
+                    const double right = std::max(around.x + around.w, p.x), low = std::max(around.y + around.h, p.y);
+                    around = {std::min(around.x, p.x), std::min(around.y, p.y), 0.0, 0.0};
+                    around.w = right - around.x;
+                    around.h = low - around.y;
+                }
+                for (const std::vector<RectF>* rects :
+                     {&result.label_rects, &result.from_label_rects, &result.to_label_rects})
+                    CHECK(contains(around, (*rects)[k]));
+            }
+        }
+}
+
 namespace {
 
 /// Where the line of edge `k` meets what it joins, first and last, and the line

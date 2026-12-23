@@ -159,6 +159,21 @@ std::vector<FlowDir> cluster_directions(const DagGraph& graph, FlowDir dir) {
     return directions(Nesting(graph), dir);
 }
 
+std::vector<double> loop_sides(const DagGraph& graph, FlowDir dir) {
+    const Nesting nesting(graph);
+    const std::vector<FlowDir> dir_of = directions(nesting, dir);
+    std::vector<std::vector<level::Edge>> loops(graph.nodes.size());
+    for (const DagEdge& e : graph.edges) {
+        if (!(e.from == e.to) || e.from.is_cluster || !nesting.exists(e.from)) continue;
+        const int c = nesting.around(e.from);
+        loops[static_cast<std::size_t>(e.from.index)].push_back(
+            to_axes(e, c >= 0 ? dir_of[static_cast<std::size_t>(c)] : dir));
+    }
+    std::vector<double> out;
+    for (const std::vector<level::Edge>& own : loops) out.push_back(level::loop_side(own));
+    return out;
+}
+
 DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     if (graph.nodes.size() > 1024 || graph.edges.size() > 4096 || graph.clusters.size() > 128)
         throw Error(cworks::validation_failed("graph exceeds 1024 nodes, 4096 edges, or 128 clusters"));

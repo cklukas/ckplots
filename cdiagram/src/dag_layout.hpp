@@ -167,6 +167,12 @@ struct DagResult {
 /// For a node whose size depends on it. The sizes in `graph` are not read.
 std::vector<FlowDir> cluster_directions(const DagGraph& graph, FlowDir dir);
 
+/// How long the side of each node that its self-loops leave from should at
+/// least be — the height where it flows down or up, else the width — so that
+/// they pass around each other's labels; 0 without loops. A smaller node gets
+/// their labels beyond the outermost loop, where they are harder to tell apart.
+std::vector<double> loop_sides(const DagGraph& graph, FlowDir dir);
+
 /// Lay out `graph`. Everything in the result lies between (0, 0) and
 /// (width, height), loops and labels included.
 ///

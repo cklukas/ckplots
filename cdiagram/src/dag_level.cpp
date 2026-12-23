@@ -106,53 +106,64 @@ struct LoopSet {
     double depth = 0.0;   ///< the same along the side
 };
 
+/// The labels of the two ends of a loop stand outside it, one on either side,
+/// each in this room.
+Extent ends_of(const Edge& e) {
+    Extent ends;
+    for (const Extent& label : {e.from_label, e.to_label})
+        if (!label.empty()) ends = {std::max(ends.b, label.b), std::max(ends.d, label.d)};
+    return ends;
+}
+
+double longest_mark(const Edge& e) { return std::max(e.from_mark, e.to_mark); }
+
+bool any_marked(const std::vector<Edge>& loops) {
+    return std::any_of(loops.begin(), loops.end(), [](const Edge& e) { return longest_mark(e) > 0.0; });
+}
+
+/// Half the opening of each loop when it passes around the labels of the one
+/// before it: `first` for the innermost, then at least `apart` more each time.
+std::vector<double> nested_openings(const std::vector<Edge>& loops, double first, double apart) {
+    std::vector<double> out;
+    double half = first;
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        if (i > 0) {
+            const Edge& inner = loops[i - 1];
+            const Extent ends = ends_of(inner);
+            half += apart;
+            if (!inner.label.empty()) half = std::max(half, inner.label.d / 2.0 + kClearance);
+            if (!ends.empty()) half = std::max(half, out.back() + kEndLabelGap + ends.d + kClearance);
+        }
+        out.push_back(half);
+    }
+    return out;
+}
+
 /// `half_depth` is half the length of the side they leave from.
 LoopSet nest_loops(const std::vector<int>& edges, const std::vector<Edge>& all, double half_depth) {
     LoopSet set;
-    const auto edge_of = [&](const Loop& loop) -> const Edge& { return all[static_cast<std::size_t>(loop.edge)]; };
-    // The labels of the two ends stand outside the loop, one on either side.
-    const auto ends_of = [](const Edge& e) {
-        Extent ends;
-        for (const Extent& label : {e.from_label, e.to_label})
-            if (!label.empty()) ends = {std::max(ends.b, label.b), std::max(ends.d, label.d)};
-        return ends;
-    };
+    if (edges.empty()) return set;
+    std::vector<Edge> own;
+    for (const int edge : edges) own.push_back(all[static_cast<std::size_t>(edge)]);
     const double step =
         std::min(kLoopHalf, std::max(1.0, (half_depth - 2.0) / static_cast<double>(edges.size())));
     // Loops with marks at their ends stand as far apart as lines with marks do.
-    const auto mark_of = [&](int edge) {
-        const Edge& e = all[static_cast<std::size_t>(edge)];
-        return std::max(e.from_mark, e.to_mark);
-    };
-    const bool marked = std::any_of(edges.begin(), edges.end(), [&](int e) { return mark_of(e) > 0.0; });
+    const bool marked = any_marked(own);
     double apart = step;
     if (marked && edges.size() > 1)
         apart = std::min(kPortStep, std::max(1.0, (half_depth - 2.0 - step) / static_cast<double>(edges.size() - 1)));
     // The labels stand right beside their own loop if the next loop can pass
     // around them, and beyond all loops, in their order, if one cannot.
-    bool around = true;
-    double half = 0.0;
-    for (const int edge : edges) {
-        half += set.loops.empty() ? step : apart;
-        if (!set.loops.empty()) {
-            const Edge& inner = edge_of(set.loops.back());
-            const Extent ends = ends_of(inner);
-            if (!inner.label.empty()) half = std::max(half, inner.label.d / 2.0 + kClearance);
-            if (!ends.empty())
-                half = std::max(half, set.loops.back().half + kEndLabelGap + ends.d + kClearance);
-        }
-        around = around && half <= std::max(half_depth - 2.0, step);
-        Loop loop;
-        loop.edge = edge;
-        loop.half = half;
-        set.loops.push_back(loop);
-    }
+    const std::vector<double> openings = nested_openings(own, step, apart);
+    const bool around = openings.back() <= std::max(half_depth - 2.0, step);
     double at = kLoopReach;
-    for (std::size_t i = 0; i < set.loops.size(); ++i) {
-        Loop& loop = set.loops[i];
-        const Extent label = edge_of(loop).label, ends = ends_of(edge_of(loop));
+    for (std::size_t i = 0; i < own.size(); ++i) {
+        Loop& loop = set.loops.emplace_back();
+        const Extent label = own[i].label, ends = ends_of(own[i]);
+        loop.edge = edges[i];
+        loop.half = openings[i];
         if (!around) loop.half = marked ? step + apart * static_cast<double>(i) : step * static_cast<double>(i + 1);
-        loop.reach = std::max(at, marked ? mark_of(loop.edge) + kLoopCorner + 4.0 : 0.0);
+        loop.reach = std::max(at, marked ? longest_mark(own[i]) + kLoopCorner + 4.0 : 0.0);
         set.extent = loop.reach + 2.0;
         set.depth = std::max(set.depth, label.d);
         if (around) {
@@ -170,9 +181,10 @@ LoopSet nest_loops(const std::vector<int>& edges, const std::vector<Edge>& all, 
         at = set.extent + kLoopStep;
     }
     if (!around)
-        for (Loop& loop : set.loops) {
+        for (std::size_t i = 0; i < own.size(); ++i) {
             // One above the other: that of the one end, of the line, of the other.
-            const Extent label = edge_of(loop).label, ends = ends_of(edge_of(loop));
+            Loop& loop = set.loops[i];
+            const Extent label = own[i].label, ends = ends_of(own[i]);
             if (label.empty() && ends.empty()) continue;
             loop.label_lo = loop.ends_lo = set.extent + kLoopLabelGap;
             loop.ends_half = label.d / 2.0 + kClearance;
@@ -2004,6 +2016,12 @@ Layout Component::finish() {
 }
 
 } // namespace
+
+double loop_side(const std::vector<Edge>& loops) {
+    if (loops.empty()) return 0.0;
+    // Half a pixel to spare: nest_loops compares sums of the same numbers.
+    return 2.0 * (nested_openings(loops, kLoopHalf, any_marked(loops) ? kPortStep : kLoopHalf).back() + 2.5);
+}
 
 Layout lay_out(const Graph& graph, const Spacing& spacing) {
     const int n = static_cast<int>(graph.nodes.size());

@@ -115,4 +115,8 @@ struct Layout {
 /// cluster with its own contents, get no route.
 Layout lay_out(const Graph& graph, const Spacing& spacing);
 
+/// How long the side of a node has to be along the flow for these self-loops,
+/// from the innermost out, to pass around each other's labels.
+double loop_side(const std::vector<Edge>& loops);
+
 } // namespace cdiagram::detail::level
