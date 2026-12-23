@@ -1,7 +1,64 @@
 # Changes
 
-## Unreleased
+## 0.2.0 — DATE
 
+### Mermaid diagrams
+
+Every diagram type follows the syntax Mermaid documents. What has no effect, or
+is written differently than Mermaid allows, is reported with its line instead of
+being dropped in silence. [Mermaid support](docs/mermaid-support.md) lists it
+type by type.
+
+- **Flowcharts:** `A & B --> C & D`, several statements on a line, names with
+  hyphens, dots or any script, link ids and lengths, `@{ }` properties, and all
+  shapes of Mermaid's table. A subgraph may have its own `direction`.
+- **State diagrams:** composite states are frames of their own, nested to any
+  depth; concurrent regions, forks, joins, choices and notes are drawn.
+- **Class and ER diagrams:** namespaces, notes, generics, labels at both ends,
+  self-relations, attribute keys and comments. Lines run straight through the
+  marks at their ends.
+- **Architecture diagrams** show the connections of the source and no others.
+  Lines run at right angles around services, and crossings are visible. Icons
+  other than the five built-in ones get a placeholder and a warning.
+- **Block diagrams:** nested blocks, widths, `columns auto`, spaces, all shapes,
+  block arrows, styles and classes.
+- **C4 diagrams:** all five kinds, all elements, boundaries and relations,
+  parameters by name, and the `Update…` statements.
+- **Gantt charts:** end dates, `until`, several `after`, every duration unit and
+  date format, `excludes`, `includes`, `weekend`, `tickInterval`, `vert`, links
+  and compact mode. A task may refer to a later one; unknown ids and circular
+  dependencies are errors. The limit of 3,650 days is gone.
+- **Sequence diagrams, ZenUML, Git graphs, timelines, journeys, mind maps, kanban,
+  requirement and packet diagrams** read their whole documented syntax as well.
+- **Sankey:** `linkColor: gradient` is one smooth gradient, without stripes.
+
+### Layout
+
+- Lines meet boxes in the middle of their side and keep apart from each other.
+  They no longer run through boxes, labels or the titles of frames, and no
+  arrowhead covers another.
+- A drawing that is too large or too dense is refused with a message instead of
+  running for a long time.
+
+### Charts
+
+- A name belongs to the mark it is nearest to, in quadrant, scatter, bubble and
+  line charts, pies and Sankey diagrams: beside it, or with a short connector. A
+  name without room is left out and reported.
+- Values in bars, stacks and cells, and names on a crowded axis, no longer lie on
+  each other.
+- Numbers are written out for readers: 100000 instead of 1e+05.
+- Radar charts end at a ring, so no value stands outside.
+- Text is readable on every coloured area, in every theme.
+
+### Library
+
+- Pictures are the same, byte for byte, on macOS, Linux and Windows.
+- `PolygonItem::gradient` fills a polygon with a colour gradient. A backend without
+  gradients paints `style.fill`.
+- **Changed:** in architecture, block and C4 diagrams the key of a `DrawnRegion` is
+  the id of the element, and `#n` is the nth connection. `#n` used to count the
+  elements.
 - New `QuiverSeries` (`Axes::quiver`): a vector field, with arrows whose length
   shows the size of the vector or is the same everywhere, or plain dashes for a
   slope field.
