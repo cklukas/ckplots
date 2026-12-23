@@ -6,6 +6,7 @@
 // `"Label" : value` lines. cplot owns validation and all chart geometry.
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,7 @@ PieModel parse_pie(const Document& source, const RenderOptions& options) {
     else if (!rest.empty())
         diagnose_unrecognized(options, "pie", header.number, rest, kKnown);
     model.title = plain_text(source.title(), {&options, "pie", 0});
+    std::set<std::string> labels;
 
     for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
         if (line.text == "showData") {
@@ -100,6 +102,11 @@ PieModel parse_pie(const Document& source, const RenderOptions& options) {
         if (line.text.front() != '"' && line.text.front() != '\'') return false;
         Slice slice = read_slice(line, options);
         slice.source_ordinal = model.slices.size();
+        if (!labels.insert(slice.label).second)
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line("pie", line.number,
+                             "the label '" + excerpt(slice.label) +
+                                 "' is used twice (both slices are drawn; Mermaid keeps the first)"));
         model.slices.push_back(std::move(slice));
         return true;
     });

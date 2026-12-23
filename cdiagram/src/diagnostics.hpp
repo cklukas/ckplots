@@ -20,6 +20,8 @@
 // whether it arrived as an error or a diagnostic.
 #pragma once
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -99,5 +101,25 @@ inline void diagnose_unrecognized(const RenderOptions& options, std::string_view
     what += " (ignored)";
     diagnose(options, cworks::Diagnostic::Severity::Warning, at_line(type, line, what));
 }
+
+/// Statements that set one thing for the whole diagram, such as `title`. The
+/// last one counts, as in Mermaid; when one of them is written twice, the
+/// author is told, because the text of the first is gone from the picture.
+class OncePerDiagram {
+public:
+    void operator()(const RenderOptions& options, std::string_view type, std::size_t line,
+                    std::string_view keyword) {
+        const auto [at, first] = lines_.emplace(std::string(keyword), line);
+        if (first) return;
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 at_line(type, line,
+                         "'" + at->first + "' stands in line " + std::to_string(at->second) +
+                             " already; where the two differ, this one counts"));
+        at->second = line;
+    }
+
+private:
+    std::map<std::string, std::size_t, std::less<>> lines_;
+};
 
 } // namespace cdiagram::detail

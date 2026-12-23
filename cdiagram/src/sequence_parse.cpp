@@ -205,7 +205,15 @@ private:
         const std::size_t index = participant(id, line);
         Participant& declared = model_.participants[index];
         if (!known || kind != ActorKind::Box) declared.kind = kind;
-        if (label && !label->source.empty()) declared.label = *label;
+        if (label && !label->source.empty()) {
+            // Until it is given a name, a participant is called by its id.
+            const std::string& before = declared.label.source;
+            if (before != declared.id && before != label->source)
+                warn(line, "participant '" + excerpt(id) + "' is called '" + excerpt(before) +
+                               "' in line " + std::to_string(declared.label.line) +
+                               "; this name counts");
+            declared.label = *label;
+        }
         if (group_open_) {
             Group& group = model_.groups.back();
             group.first = group.has_members ? std::min(group.first, index) : index;
