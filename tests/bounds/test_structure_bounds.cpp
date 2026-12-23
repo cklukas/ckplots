@@ -117,6 +117,8 @@ TEST_CASE("bounds: lines that cross a million times are drawn without gaps, whic
     // Loops around one block: each crosses all the others.
     CHECK(has(check_soon("block\na" + repeated(4096, line("-->a"))), "block: " + said));
     CHECK(has(check_soon("C4Context\nSystem(a, \"A\")\n" + repeated(4096, line("Rel(a,a,\"x\")\n"))), "c4: " + said));
+    CHECK(has(check_soon("architecture-beta\nservice a(server)\n" + repeated(4096, line("a:R--L:a\n"))),
+              "architecture: " + said));
     std::string source = "architecture-beta\n";
     for (int i = 0; i < 30; ++i) source += "  service s" + std::to_string(i) + "(server)\n";
     CHECK(has(check_soon(source + pairs(1200, 30, [](const std::string& a, const std::string& b, int sides) {

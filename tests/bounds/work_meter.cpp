@@ -12,9 +12,11 @@ namespace {
 std::atomic<std::size_t> in_use{0};
 std::atomic<std::size_t> peak{0};
 
-/// In front of every block its size, as much room as any alignment needs.
-constexpr std::size_t kHead = alignof(std::max_align_t) < sizeof(std::size_t) ? sizeof(std::size_t)
-                                                                              : alignof(std::max_align_t);
+/// In front of every block its size, in as much room as operator new promises
+/// to align to, which can be more than std::max_align_t needs.
+constexpr std::size_t kHead = __STDCPP_DEFAULT_NEW_ALIGNMENT__ < sizeof(std::size_t)
+                                  ? sizeof(std::size_t)
+                                  : __STDCPP_DEFAULT_NEW_ALIGNMENT__;
 
 void* take(std::size_t size) noexcept {
     void* const block = std::malloc(size + kHead);
