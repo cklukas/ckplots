@@ -112,6 +112,15 @@ struct DagEdge {
     /// Small labels beside the line, next to its two ends.
     DagNodeSize from_label{};
     DagNodeSize to_label{};
+    /// How far the marks drawn at its two ends reach along the line, in px. The
+    /// line runs straight that far from the node, frame or loop's side it ends
+    /// at, and the ranks stand far enough apart for it. Lines at the same side
+    /// that have marks spread over it, 15 px apart where it is long enough: a
+    /// node with many of them should be sized for that. With 0 a line may bend
+    /// after a few px, which is enough for a plain arrowhead. More than 64 px,
+    /// or no number, is no mark's length and is read as 64 and as 0.
+    double from_mark = 0.0;
+    double to_mark = 0.0;
     /// How many ranks the edge spans at least (Mermaid's extra dashes).
     int min_length = 1;
     DagCurve curve = DagCurve::Smooth;
@@ -133,7 +142,8 @@ struct DagParams {
     double rank_sep = 54.0;  ///< gap between ranks
     double edge_sep = 20.0;  ///< gap between edges side by side
     /// Gap between a label on an edge and the node the edge comes from: room
-    /// for the marker at its end and a piece of line.
+    /// for the marker at its end and a piece of line. More where the edges
+    /// state longer marks.
     double label_sep = 24.0;
 };
 

@@ -46,6 +46,25 @@ DagCurve to_axes(DagCurve curve, FlowDir dir) {
     return curve;
 }
 
+/// See DagEdge::from_mark.
+double mark_length(double stated) {
+    constexpr double kLongest = 64.0;
+    return stated > 0.0 ? std::min(stated, kLongest) : 0.0;  // not a number: 0
+}
+
+/// All but its two ends, which every level numbers for itself.
+level::Edge to_axes(const DagEdge& e, FlowDir dir) {
+    level::Edge edge;
+    edge.label = to_axes(e.label, dir);
+    edge.from_label = to_axes(e.from_label, dir);
+    edge.to_label = to_axes(e.to_label, dir);
+    edge.from_mark = mark_length(e.from_mark);
+    edge.to_mark = mark_length(e.to_mark);
+    edge.min_length = e.min_length;
+    edge.curve = to_axes(e.curve, dir);
+    return edge;
+}
+
 /// How the clusters of a graph lie in each other.
 struct Nesting {
     explicit Nesting(const DagGraph& g)
@@ -223,14 +242,9 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
             if (is_level[end.index]) return DagEnd(local_cluster[end.index]);
             return DagEnd::on_cluster(local_cluster[end.index]);
         };
-        level::Edge edge;
+        level::Edge edge = to_axes(e, level.dir);
         edge.from = end_in_level(e.from);
         edge.to = end_in_level(e.to);
-        edge.label = to_axes(e.label, level.dir);
-        edge.from_label = to_axes(e.from_label, level.dir);
-        edge.to_label = to_axes(e.to_label, level.dir);
-        edge.min_length = e.min_length;
-        edge.curve = to_axes(e.curve, level.dir);
         level.graph.edges.push_back(edge);
         level.edge_of.push_back(k);
     }

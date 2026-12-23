@@ -77,6 +77,10 @@ struct Edge {
     Extent label{};
     Extent from_label{};
     Extent to_label{};
+    /// How far the marks at its two ends reach along it, 0 = nothing to keep
+    /// the line straight for.
+    double from_mark = 0.0;
+    double to_mark = 0.0;
     int min_length = 1;
     /// StepBefore goes across the flow first and along it then, StepAfter the
     /// other way round.
