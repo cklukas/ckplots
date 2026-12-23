@@ -33,12 +33,19 @@ drawn in part.
 `NaN` means that a value is missing. A line has a gap there, a bar is left out,
 and `missing(...)` chooses another behaviour. Infinite values count as missing
 too. A line, scatter, bar chart or histogram without any value is allowed and
-draws nothing. Charts that share a whole need something to share: a pie, funnel,
-heat map, radar chart, sankey or treemap without data is refused.
+draws nothing. Other charts are nothing without their values: a pie, funnel,
+heat map, radar chart, sankey or treemap without data is refused. A heat map may
+have gaps between its values. A pie, funnel or radar chart may not, since each
+part is read against the others; one missing value is an error there.
 
 Values may be as large as 1e150 in size. Larger ones are refused, since their
-squares are no longer numbers. Below 1e-300 a value counts as zero. An axis
-whose stated ends are closer together than a double can tell apart is refused.
+squares are no longer numbers. On a linear axis and on a colour scale all values
+below 1e-300 in size are zero. A logarithmic axis still tells them apart, and so
+do the shares of a pie; a sankey with no larger flow is refused.
+
+Data that is all the same leaves an axis no range, so it is opened to both sides
+of the value, and so is an axis whose two stated ends are equal. Stated ends that
+differ by no more than rounding error are a mistake and refused.
 
 ## Limits
 
@@ -59,7 +66,8 @@ figure.limits(limits);
 ```
 
 A warning is written to standard error once for each figure, and is in
-`Scene::diagnostics`. `downsample` on a line brings the number of points down.
+`Scene::diagnostics`. `downsample` on a line brings the number of points down,
+unless the line has error bars, a band or names, which are drawn for every point.
 
 Some settings ask for work without any data, and have fixed limits:
 

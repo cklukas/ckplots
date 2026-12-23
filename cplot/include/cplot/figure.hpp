@@ -97,10 +97,8 @@ public:
     /// Record a compatibility profile ("cplot-0.3"); it is embedded in
     /// SVG metadata so output provenance is traceable.
     Figure& compatibility(std::string profile);
-    /// Render-resource bounds (see RenderLimits). The library default
-    /// is RenderLimits::defaults(); the config engine (build_figure)
-    /// additionally honors the central config and the chart config's
-    /// `limits:` block.
+    /// Render-resource bounds (see RenderLimits); those of
+    /// RenderLimits::defaults() until set.
     Figure& limits(const RenderLimits& limits);
     const RenderLimits& render_limits() const { return limits_; }
 

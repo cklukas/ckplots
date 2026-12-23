@@ -8,11 +8,9 @@
 // (a million-point line, a hundred-gigabyte raster), not to
 // constrain real charts.
 //
-// Resolution order, later wins:
-//   1. built-in defaults (below)
-//   2. a host's own configuration, read through RenderLimits::from_yaml
-//   3. the chart config's top-level `limits:` block
-//   4. Figure::limits() set by the host program
+// A figure has the built-in defaults below until the program sets others with
+// Figure::limits(), its own or those RenderLimits::from_yaml reads from a
+// configuration.
 #pragma once
 
 #include <cworks/limits.hpp>

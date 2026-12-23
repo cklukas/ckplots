@@ -556,9 +556,12 @@ public:
                                           bool /*on_y*/) const {
         return {};
     }
-    /// Number of data points the series carries — drives the
-    /// large-data limits (RenderLimits, checked in Figure::build_scene).
+    /// Number of data points the series carries.
     virtual std::size_t point_count() const = 0;
+    /// Number of them the picture shows — what the large-data limits count
+    /// (RenderLimits, checked in Figure::build_scene). Fewer than
+    /// point_count() for a line that is thinned.
+    virtual std::size_t drawn_point_count() const { return point_count(); }
     virtual void build_geometry(const detail::GeomContext& ctx,
                                 std::vector<SceneItem>& out) const = 0;
     /// Marks the panel draws after every series' own geometry, with the
@@ -725,6 +728,8 @@ public:
     LineSeries& band(std::span<const double> lower, std::span<const double> upper);
     LineSeries& band_alpha(double alpha);
     /// Reduce to ~points using largest-triangle-three-buckets before drawing.
+    /// The line and its markers then have only these points; error bars, bands
+    /// and points with names keep all. Fewer than 3 leaves the line as it is.
     LineSeries& downsample(std::size_t points);
     /// Draw a smooth spline through the points (monotone cubic, no
     /// overshoot). Markers and error bars stay at the data points.
@@ -756,6 +761,7 @@ public:
     void build_geometry(const detail::GeomContext& ctx,
                         std::vector<SceneItem>& out) const override;
     std::size_t point_count() const override { return x_.size(); }
+    std::size_t drawn_point_count() const override;
     Marker legend_marker() const override { return marker_; }
     bool requests_point_labels() const override { return point_labels_; }
     bool wants_category_x() const override { return !categories_.empty() && !horizontal_; }
@@ -783,6 +789,12 @@ protected:
     Marker marker_ = Marker::None;
     double marker_size_ = 3.0;
     double band_alpha_ = 0.18;
+    /// Whether the line is drawn with fewer points: three are the fewest that
+    /// can keep its shape.
+    bool thinned() const { return downsample_ >= 3 && x_.size() > downsample_; }
+    /// Whether its markers stand at all points all the same: a name needs its mark.
+    bool marks_all() const { return marker_ != Marker::None && point_labels_; }
+
     std::size_t downsample_ = 0; ///< 0 = off
     bool smooth_ = false;
     DashPattern dash_;

@@ -260,12 +260,11 @@ void Limits::check(std::uint64_t value, const Bound& bound, const std::string& s
     if (value > bound.hard) {
         // The hard tier of the two-tier limits IS validation by design: the
         // input is refused against a configured bound, and the fix is the
-        // input or the config — not a retry, not a bug report. cplot's limit
-        // passthroughs (figure/raster) carry this code out unchanged.
+        // input or the bound — not a retry, not a bug report. Where the bound
+        // is set only the caller knows, and says.
         throw Error(validation_failed(
             "limit exceeded: " + std::to_string(value) + " " + subject + " in " +
-            context + " (hard limit " + std::to_string(bound.hard) +
-            "; raise it in the central config under limits: if this is intended)"));
+            context + " (hard limit " + std::to_string(bound.hard) + ")"));
     }
     if (value > bound.soft) {
         out.push_back({Diagnostic::Severity::Warning,

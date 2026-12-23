@@ -121,7 +121,7 @@ TEST_CASE("bounds: tick counts are held to what an axis can show") {
     }
 }
 
-TEST_CASE("bounds: a treemap has at most 500 levels") {
+TEST_CASE("bounds: a treemap a thousand levels deep is refused") {
     check_refused(
         [](Figure& f) {
             TreemapNode node{"leaf", "leaf", 1.0, {}, {}, 0};

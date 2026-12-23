@@ -44,7 +44,7 @@ ax.line(hour, std::vector<double>{6, 5, 5, 8, 12, 14, 12, 9, 7}).label("ridge").
 draws a curve through the points. A missing value (`NaN`) breaks the line;
 `missing(MissingPolicy::Interpolate)` bridges it, and the other policies drop
 it, take it as zero or refuse it. `downsample(n)` thins a line with very many
-points to `n` that keep its shape.
+points to `n`, at least 3, that keep its shape.
 
 A line can also run over names instead of numbers: `ax.line({"a", "b"}, {1, 2})`.
 

@@ -291,7 +291,7 @@ cworks::Diagnostics Figure::check_point_limits() const {
         } else for (const auto& cell : cells_) {
             for (const auto& series : cell->series_list()) {
                 ++ordinal;
-                const std::uint64_t points = series->point_count();
+                const std::uint64_t points = series->drawn_point_count();
                 figure_points += points;
                 const std::string& label = series->label_text();
                 const std::string context =
@@ -310,7 +310,7 @@ cworks::Diagnostics Figure::check_point_limits() const {
         // is out of range, not an engine fault.
         cworks::AppError err = e.structured() != nullptr ? *e.structured()
                                                          : cworks::validation_failed({});
-        err.summary = e.what();
+        err.summary = std::string(e.what()) + "; Figure::limits() sets another limit";
         throw Error(std::move(err));
     }
 

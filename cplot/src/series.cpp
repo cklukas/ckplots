@@ -1288,6 +1288,12 @@ LineSeries& LineSeries::downsample(std::size_t points) {
     return *this;
 }
 
+std::size_t LineSeries::drawn_point_count() const {
+    const bool all = !thinned() || point_labels_ || !err_x_.empty() || !err_y_.empty() ||
+                     !band_lo_.empty();
+    return all ? x_.size() : downsample_;
+}
+
 LineSeries& LineSeries::trendline(FitKind kind, int degree) {
     check_trend_degree(kind, degree);
     fit_ = kind;
@@ -1557,7 +1563,7 @@ void LineSeries::build_geometry(const detail::GeomContext& ctx,
     const std::vector<double>* px = &x_;
     const std::vector<double>* py = &y_;
     std::vector<double> ds_x, ds_y;
-    if (downsample_ > 0 && x_.size() > downsample_) {
+    if (thinned()) {
         lttb(x_, y_, downsample_, ds_x, ds_y);
         px = &ds_x;
         py = &ds_y;
@@ -1591,9 +1597,11 @@ void LineSeries::build_geometry(const detail::GeomContext& ctx,
         }
     }
     if (marker_ != Marker::None) {
-        for (std::size_t i = 0; i < x_.size() && i < y_.size(); ++i) {
-            if (is_missing(x_[i]) || is_missing(y_[i])) continue;
-            emit_data_marker(out, ctx, marker_, {ctx.x.map(x_[i]), ctx.y.map(y_[i])},
+        const std::vector<double>& mx = marks_all() ? x_ : *px;
+        const std::vector<double>& my = marks_all() ? y_ : *py;
+        for (std::size_t i = 0; i < mx.size() && i < my.size(); ++i) {
+            if (is_missing(mx[i]) || is_missing(my[i])) continue;
+            emit_data_marker(out, ctx, marker_, {ctx.x.map(mx[i]), ctx.y.map(my[i])},
                              marker_size_, ctx.color, ctx.stroke_width);
         }
     }
@@ -4182,6 +4190,8 @@ Extent HeatmapSeries::extent() const {
 void HeatmapSeries::build_geometry(const detail::GeomContext& ctx,
                                    std::vector<SceneItem>& out) const {
     const std::vector<double> vals = normalized_values();
+    if (std::all_of(vals.begin(), vals.end(), is_missing))
+        throw Error(cworks::validation_failed("heatmap: none of its values is a number"));
     const auto [vmin, vmax] = finite_value_range();
     const double bw = ctx.x.band_width();
     const double bh = ctx.y.band_width();
