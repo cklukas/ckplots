@@ -113,7 +113,7 @@ double nice_step(double range, int target_count) {
 }
 
 NiceRange nice_range(double lo, double hi, int target_count) {
-    if (!std::isfinite(lo) || !std::isfinite(hi)) return {0.0, 1.0, 0.2};
+    if (!std::isfinite(hi - lo)) return {0.0, 1.0, 0.2};
     if (lo > hi) std::swap(lo, hi);
     const double magnitude = std::max(std::abs(lo), std::abs(hi));
     if (magnitude < kNegligible) {
@@ -237,7 +237,8 @@ void label_ticks(TickSet& set, const std::string& format, double step) {
 TickSet linear_ticks(double lo, double hi, int target_count, const std::string& format,
                      bool minor_ticks) {
     TickSet set;
-    if (!std::isfinite(lo) || !std::isfinite(hi)) return set;
+    // Two finite ends may still be farther apart than a number can say.
+    if (!std::isfinite(hi - lo)) return set;
     if (lo > hi) std::swap(lo, hi);
     const double step = nice_step(hi - lo, target_count);
     set.step = step;

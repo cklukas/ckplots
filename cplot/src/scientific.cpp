@@ -336,6 +336,7 @@ SpectrogramSeries& SpectrogramSeries::set_data(std::span<const double> x,
                                                 std::span<const double> values,
                                                 std::size_t rows, std::size_t cols) {
     require_grid(x, y, values.size(), rows, cols, "spectrogram");
+    detail::check_drawable(values, "spectrogram");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     values_.assign(values.begin(), values.end());

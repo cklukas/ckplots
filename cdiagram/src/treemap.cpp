@@ -163,6 +163,11 @@ cplot::Scene build_treemap(const Document& source, const RenderOptions& options)
         node.value = statement->value;
         node.line = line.number;
         while (!stack.empty() && stack.back().first >= line.indent) stack.pop_back();
+        if (stack.size() >= static_cast<std::size_t>(cplot::kMaxTreemapLevels))
+            throw Error(cworks::validation_failed(
+                at_line(kType, line.number, "the tree has more than " +
+                                                std::to_string(cplot::kMaxTreemapLevels) +
+                                                " levels")));
         node.parent = stack.empty() ? -1 : stack.back().second;
         if (node.parent >= 0)
             parsed[static_cast<std::size_t>(node.parent)].children.push_back(index);

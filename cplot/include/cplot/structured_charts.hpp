@@ -117,6 +117,10 @@ struct TreemapNode {
     std::string caption{};
 };
 
+/// The most levels a treemap can have. Each takes 4 px off the sides of a
+/// tile, so no picture shows more; a deeper tree is refused.
+inline constexpr int kMaxTreemapLevels = 64;
+
 struct TreemapChart {
     std::string title;
     std::vector<TreemapNode> roots;

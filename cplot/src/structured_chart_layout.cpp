@@ -277,6 +277,9 @@ SankeyModel validate_sankey(const SankeyChart& chart) {
         outgoing_sum[static_cast<std::size_t>(link.source)] += link.value;
         incoming[static_cast<std::size_t>(link.target)] += link.value;
     }
+    double largest = 0.0;
+    for (const double sum : outgoing_sum) largest = std::max(largest, sum);
+    check_measurable(largest, "sankey chart");
     model.flow.resize(static_cast<std::size_t>(count));
     for (int node = 0; node < count; ++node) {
         model.flow[static_cast<std::size_t>(node)] =
@@ -289,15 +292,11 @@ SankeyModel validate_sankey(const SankeyChart& chart) {
     return model;
 }
 
-/// Levels a treemap may have. Each takes 4 px off the tile's sides, so no
-/// canvas shows nearly as many; the walks over the tree are recursive.
-constexpr int kMaxTreemapDepth = 500;
-
 double validate_treemap_node(const TreemapNode& node, std::set<std::string>& ids,
                              std::map<const TreemapNode*, double>& weights, int depth = 1) {
-    if (depth > kMaxTreemapDepth)
+    if (depth > kMaxTreemapLevels)
         throw Error(cworks::validation_failed("treemap has more than " +
-                                              std::to_string(kMaxTreemapDepth) + " levels"));
+                                              std::to_string(kMaxTreemapLevels) + " levels"));
     if (node.id.empty()) throw Error(cworks::validation_failed(
         "treemap node IDs must not be empty"));
     if (node.label.empty()) throw Error(cworks::validation_failed("treemap node '" + node.id +
