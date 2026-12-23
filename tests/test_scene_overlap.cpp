@@ -131,6 +131,39 @@ TEST_CASE("the overlap checker follows every line from end to end") {
     CHECK(reports(canvas({stroke({{10, 156}, {48, 156}}), head_at(50, 160)}), {}, "stands at no line"));
 }
 
+TEST_CASE("the overlap checker finds lines that look like one") {
+    const auto pair = [](std::vector<cplot::Point> a, std::vector<cplot::Point> b) {
+        DrawnRegion one{"#0", 1, RectF{0, 0, 200, 200}, {}}, two{"#1", 1, RectF{0, 0, 200, 200}, {}};
+        one.path = a;
+        two.path = b;
+        return overlap_problems(canvas({stroke(std::move(a)), stroke(std::move(b))}), {one, two});
+    };
+    const auto merge = [](const std::vector<std::string>& problems) {
+        return problems.size() == 1 && problems[0].find("connections #0 and #1 run on top of each other") == 0;
+    };
+    CHECK(merge(pair({{10, 50}, {190, 50}}, {{10, 53}, {190, 53}})));
+    // In opposite directions, or a little aslant.
+    CHECK(merge(pair({{10, 50}, {190, 50}}, {{190, 53}, {10, 53}})));
+    CHECK(merge(pair({{10, 50}, {190, 50}}, {{10, 50}, {190, 62}})));
+    // On tracks of their own, only for a moment, or crossing.
+    CHECK(pair({{10, 50}, {190, 50}}, {{10, 57}, {190, 57}}).empty());
+    CHECK(pair({{10, 50}, {100, 50}}, {{85, 53}, {190, 53}}).empty());
+    CHECK(pair({{10, 50}, {190, 50}}, {{100, 10}, {110, 90}}).empty());
+    // They meet at a dot, and nowhere else; for longer when they go the same way.
+    const auto at_dot = [](double x, bool same_way) {
+        DrawnRegion one{"#0", 1, RectF{0, 0, 200, 200}, {}}, two{"#1", 1, RectF{0, 0, 200, 200}, {}};
+        one.path = {{10, 50}, {190, 50}};
+        two.path = {{x, 10}, {x, 53}, {190, 53}};
+        if (!same_way) std::reverse(two.path.begin(), two.path.end());
+        return overlap_problems(canvas({stroke(one.path), stroke(two.path)}),
+                                {one, two, DrawnRegion{"dot", 0, RectF{188, 47, 8, 8}, {}}});
+    };
+    CHECK(at_dot(150, false).empty());
+    CHECK(merge(at_dot(100, false)));
+    CHECK(at_dot(100, true).empty());
+    CHECK(merge(at_dot(20, true)));
+}
+
 TEST_CASE("no label of a graph covers anything, in all four directions") {
     for (const char* dir : {"TD", "BT", "LR", "RL"}) {
         const std::string head = std::string("flowchart ") + dir + "\n";

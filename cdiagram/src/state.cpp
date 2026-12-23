@@ -558,6 +558,21 @@ private:
         params_.dir = model_.dir;
         set_titles();
         layout_ = layout_dag(graph_, params_);
+        // A state at which many transitions end is as long as they need. The
+        // circles of the start and the end keep their size.
+        bool grown = false;
+        const std::vector<DagNodeSize> missing = missing_room(graph_, params_, layout_);
+        for (std::size_t s = 0; s < model_.states.size() && !missing.empty(); ++s) {
+            const Kind kind = model_.states[s].kind;
+            const int node = node_of_[s];
+            if (node < 0 || kind == Kind::Start || kind == Kind::End) continue;
+            const DagNodeSize more = missing[static_cast<std::size_t>(node)];
+            if (more.w <= 0.0 && more.h <= 0.0) continue;
+            for (DagNodeSize* size : {&sizes_[s], &graph_.nodes[static_cast<std::size_t>(node)]})
+                *size = {size->w + more.w, size->h + more.h};
+            grown = true;
+        }
+        if (grown) layout_ = layout_dag(graph_, params_);
     }
 
     RectF frame_rect(std::size_t c) const {

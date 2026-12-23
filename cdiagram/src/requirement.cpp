@@ -329,7 +329,16 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
 
     DagParams params;
     params.dir = model.direction;
-    const DagResult layout = layout_dag(DagGraph{sizes, edges, {}, {}}, params);
+    DagGraph graph{sizes, edges, {}, {}};
+    DagResult layout = layout_dag(graph, params);
+    // A box at which many relations end is as long as they need.
+    if (const std::vector<DagNodeSize> missing = missing_room(graph, params, layout); !missing.empty()) {
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            boxes[i].size = {sizes[i].w + missing[i].w, sizes[i].h + missing[i].h};
+            graph.nodes[i] = sizes[i] = boxes[i].size;
+        }
+        layout = layout_dag(graph, params);
+    }
 
     const double margin = 24.0;
     Canvas canvas;

@@ -192,6 +192,9 @@ struct DagResult {
     /// broken into lines was chosen; a zero rectangle and -1 without a title.
     std::vector<RectF> title_rects;
     std::vector<int> title_ways;
+    /// Per node, how many lines end at the busier of the two sides at which
+    /// they do (see missing_room).
+    std::vector<int> crowd;
     double width = 0.0;
     double height = 0.0;
 };
@@ -217,5 +220,13 @@ std::vector<double> loop_sides(const DagGraph& graph, FlowDir dir);
 /// is nothing to draw it between: an end names a cluster without members, or
 /// one end is a cluster and the other is inside it.
 DagResult layout_dag(const DagGraph& graph, const DagParams& params);
+
+/// What the nodes lack in size for the lines at their sides to end `apart` from
+/// each other, across the flow; empty when nothing is missing. How many lines
+/// end at which side depends on the ranks, so it is read from the finished
+/// `layout`. A caller that can draw its nodes larger does so and lays the graph
+/// out again; the number of lines at each side does not depend on the sizes.
+std::vector<DagNodeSize> missing_room(const DagGraph& graph, const DagParams& params, const DagResult& layout,
+                                      double apart = 8.0);
 
 } // namespace cdiagram::detail

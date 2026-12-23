@@ -30,6 +30,7 @@ using cdiagram::detail::DagParams;
 using cdiagram::detail::DagResult;
 using cdiagram::detail::FlowDir;
 using cdiagram::detail::layout_dag;
+using cdiagram::detail::missing_room;
 using cplot::Point;
 using cplot::RectF;
 
@@ -285,9 +286,17 @@ TEST_CASE("the label of an end stands near its node, however far the line goes")
             graph.edges.push_back(out);
             graph.edges.push_back(in);
         }
+        // The nodes are as long as six lines need, as they are in every diagram.
+        DagParams params;
+        params.dir = dir;
+        const std::vector<DagNodeSize> missing = missing_room(graph, params, layout_dag(graph, params));
+        for (std::size_t i = 0; i < missing.size(); ++i)
+            graph.nodes[i] = {graph.nodes[i].w + missing[i].w, graph.nodes[i].h + missing[i].h};
         const DagResult result = laid_out(graph, dir);
         // Side by side, six of them take this much to either side of the node.
         const double room = 3.0 * (14.0 + 8.0 + DagParams{}.edge_sep);
+        // Three lines to each side turn there on tracks of their own.
+        const double turn = 20.0 + 2.0 * 7.0;
         for (std::size_t k = 0; k < graph.edges.size(); ++k)
             for (const bool first : {true, false}) {
                 const DagEnd end = first ? graph.edges[k].from : graph.edges[k].to;
@@ -299,7 +308,7 @@ TEST_CASE("the label of an end stands near its node, however far the line goes")
                 const double along = upright ? std::max(box.y - label.y - label.h, label.y - box.y - box.h)
                                              : std::max(box.x - label.x - label.w, label.x - box.x - box.w);
                 CHECK(std::abs(across) < room);
-                CHECK(along > 0.0 && along < 20.0);
+                CHECK(along > 0.0 && along < turn);
             }
     }
 }
