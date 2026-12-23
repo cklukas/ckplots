@@ -17,7 +17,7 @@
 
 using cdiagram::detail::layout_ortho;
 using cdiagram::detail::line_jumps;
-using cdiagram::detail::meet_outline;
+using cdiagram::detail::meet_outlines;
 using cdiagram::detail::OrthoBox;
 using cdiagram::detail::OrthoEdge;
 using cdiagram::detail::OrthoEnd;
@@ -42,6 +42,22 @@ struct Dice {
         return static_cast<int>((state >> 16U) % static_cast<std::uint32_t>(sides));
     }
 };
+
+/// One line alone at a shape.
+void meet_outline(std::vector<Point>& route, bool at_front, Point center, const std::vector<Point>& outline) {
+    std::vector<std::vector<Point>> routes = {route};
+    meet_outlines(routes, {{0, at_front, 0, center, outline}}, {});
+    route = routes.front();
+}
+
+std::vector<Point> circle_of(double radius) {
+    std::vector<Point> circle;
+    for (int i = 0; i < 72; ++i) {
+        const double angle = 3.14159265358979323846 * i / 36.0;
+        circle.push_back({radius * ckplots::math::cos(angle), radius * ckplots::math::sin(angle)});
+    }
+    return circle;
+}
 
 std::string name_of(const OrthoEnd& end) {
     return (end.is_frame ? "frame " : "box ") + std::to_string(end.index);
@@ -272,11 +288,7 @@ TEST_CASE("ortho: lines from all sides reach a round shape without meeting") {
     for (const double radius : {4.5, 20.0, 34.0, 48.0, 60.0, 100.0})
         for (int count = 1; count <= 8; ++count) {
             const double half = std::max(radius, 7.0 * (count - 1) + 16.0);
-            std::vector<Point> circle;
-            for (int i = 0; i < 72; ++i) {
-                const double angle = 3.14159265358979323846 * i / 36.0;
-                circle.push_back({radius * ckplots::math::cos(angle), radius * ckplots::math::sin(angle)});
-            }
+            std::vector<cdiagram::detail::ShapeEnd> ends;
             std::vector<std::vector<Point>> routes;
             for (int side = 0; side < 4; ++side)
                 for (int k = 0; k < count; ++k) {
@@ -285,18 +297,75 @@ TEST_CASE("ortho: lines from all sides reach a round shape without meeting") {
                         return side == 0 ? Point{-far, off} : side == 1 ? Point{far, off}
                                : side == 2 ? Point{off, -far} : Point{off, far};
                     };
-                    std::vector<Point> route = {turned(half + 50.0), turned(half)};
-                    meet_outline(route, false, {0.0, 0.0}, circle);
-                    const Point end = route.back();
-                    CHECK_APPROX_EPS(std::sqrt(end.x * end.x + end.y * end.y), radius, 0.01 * radius);
-                    routes.push_back(route);
+                    ends.push_back({routes.size(), false, 0, {0.0, 0.0}, circle_of(radius)});
+                    routes.push_back({turned(half + 50.0), turned(half)});
                 }
+            meet_outlines(routes, ends, {});
+            for (const std::vector<Point>& route : routes) {
+                const Point end = route.back();
+                CHECK_APPROX_EPS(std::sqrt(end.x * end.x + end.y * end.y), radius, 0.01 * radius);
+            }
             for (std::size_t a = 0; a < routes.size(); ++a)
                 for (std::size_t b = a + 1; b < routes.size(); ++b)
                     for (std::size_t i = 0; i + 1 < routes[a].size(); ++i)
                         for (std::size_t j = 0; j + 1 < routes[b].size(); ++j)
                             CHECK(!cross(routes[a][i], routes[a][i + 1], routes[b][j], routes[b][j + 1]));
         }
+}
+
+TEST_CASE("ortho: lines at one side of a small circle keep their arrowheads apart") {
+    // A label pushes two of them far aside; alone, each would arrive close to
+    // the corner of the sector, 2 px from its neighbour.
+    const std::vector<double> offs = {5.0, 19.0, 45.0};
+    std::vector<std::vector<Point>> routes;
+    std::vector<cdiagram::detail::ShapeEnd> ends;
+    for (const double off : offs) {
+        ends.push_back({routes.size(), routes.size() == 1, 0, {0.0, 0.0}, circle_of(22.0)});
+        routes.push_back({{-150.0, off}, {-61.0, off}});
+        if (routes.size() == 2) std::reverse(routes.back().begin(), routes.back().end());
+    }
+    meet_outlines(routes, ends, {});
+    std::reverse(routes[1].begin(), routes[1].end());
+    for (std::size_t i = 0; i < routes.size(); ++i) {
+        CHECK_APPROX(routes[i].front().y, offs[i]);
+        CHECK(routes[i].back().x < 0.0);
+        if (i > 0) CHECK(routes[i].back().y - routes[i - 1].back().y > 9.9);
+    }
+}
+
+TEST_CASE("ortho: a line that is led on to a shape stays level to the last digit") {
+    // Else nobody would see any more that it crosses another one.
+    const double y = 107.52, middle = 93.0999999;
+    std::vector<std::vector<Point>> routes = {{{360.95, y}, {252.02, y}}};
+    meet_outlines(routes, {{0, true, 0, {397.96, middle}, cdiagram::detail::box_outline({397.96, middle}, 74.0, 66.2)}}, {});
+    CHECK(routes[0].front().y == y);
+    CHECK_EQ(line_jumps({routes[0], {{300.0, 0.0}, {300.0, 200.0}}})[0].size(), 1U);
+}
+
+TEST_CASE("ortho: a line turns to a shape below a label, not beside it") {
+    // A loop over a circle with its label on top.
+    std::vector<std::vector<Point>> routes = {{{-7.0, -28.0}, {-7.0, -44.0}, {32.0, -44.0}, {32.0, -28.0}}};
+    const RectF label{0.0, -51.0, 25.0, 14.0};
+    const cdiagram::detail::ShapeEnd end{0, false, 0, {0.0, 0.0}, circle_of(28.0)};
+    std::vector<std::vector<Point>> alone = routes;
+    meet_outlines(alone, {end}, {});
+    const std::vector<Point> plain(alone[0].end() - 2, alone[0].end());
+    CHECK_APPROX(plain[0].y, -40.0);
+    CHECK_EQ(cdiagram::detail::split_route(plain, {label}).size(), 2U);  // the text interrupts it
+    meet_outlines(routes, {end}, {label});
+    const std::vector<Point> last(routes[0].end() - 2, routes[0].end());
+    const std::vector<std::vector<Point>> drawn = cdiagram::detail::split_route(last, {label});
+    CHECK_EQ(drawn.size(), 1U);
+    CHECK(drawn[0].front().y == last[0].y && drawn[0].back().y == last[1].y);
+    CHECK(last[0].y > plain[0].y && last[0].y < -32.0);  // no later than the text asks for
+}
+
+TEST_CASE("ortho: a crossing does not hide where a line turns to a shape") {
+    // The level line bends 4 px behind the crossing: the upright one gives way.
+    const std::vector<std::vector<RectF>> jumps =
+        line_jumps({{{0.0, 50.0}, {104.0, 50.0}, {130.0, 60.0}, {160.0, 60.0}}, {{100.0, 0.0}, {100.0, 100.0}}});
+    CHECK(jumps[0].empty());
+    CHECK_EQ(jumps[1].size(), 1U);
 }
 
 TEST_CASE("ortho: whether a route comes near a text") {

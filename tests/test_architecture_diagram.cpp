@@ -227,6 +227,17 @@ TEST_CASE("architecture: a label stands on its line, which stops for it") {
     CHECK(!d.mentions("<b>"));
 }
 
+TEST_CASE("architecture: a crossing beside a junction does not hide where the line turns to it") {
+    // The last connection but one contradicts the third, so that lines are led around.
+    const std::string source = "architecture-beta\n  group g(cloud)[Group]\n  junction a in g\n  junction b in g\n  a:L --> B:a\n"
+                               "  a:R --> R:a\n  b:R --> B:a\n  a:L --> B:b\n  b:L -[label]-> R:b\n";
+    const Drawing d = drawn(source);
+    CHECK(d.report().find("line 8") != std::string::npos);
+    CHECK_NOTHING(cdiagram_test::joined(cdiagram_test::line_problems(
+                      d, {{"a", "a"}, {"a", "a"}, {"b", "a"}, {"a", "b"}, {"b", "b"}})), source);
+    CHECK_NO_OVERLAPS(source);
+}
+
 TEST_CASE("architecture: align puts services into a row or a column in its order") {
     // Three services under one: without align two of them share a place.
     const std::string fan = "architecture-beta\n  service top(server)[Top]\n  service x(disk)[X]\n"

@@ -244,6 +244,35 @@ TEST_CASE("block: lines go around the blocks between their ends") {
     CHECK_EQ(blocks(d), 9U);
 }
 
+TEST_CASE("block: several lines at one side of a small circle can be told apart") {
+    const Drawing d = check_clean("block\n  columns 3\n  b0((\"B 0\")) space b1[\"Box one\"]\n  b0 --> b1\n  b0 --> b1\n"
+                                  "  b1 -- \"back again\" --> b0\n",
+                                  {{"b0", "b1"}, {"b0", "b1"}, {"b1", "b0"}});
+    std::vector<double> at;
+    for (const cdiagram::DrawnRegion& region : d.regions)
+        if (region.role == 1) at.push_back((region.path.front().x < region.path.back().x ? region.path.front() : region.path.back()).y);
+    std::sort(at.begin(), at.end());
+    CHECK_EQ(at.size(), 3U);
+    for (std::size_t i = 1; i < at.size(); ++i) CHECK(at[i] - at[i - 1] >= 9.99);
+}
+
+TEST_CASE("block: a labelled line from a circle to itself has an arrowhead at a line") {
+    // The text over the loop takes most of its width.
+    check_clean("block\n  columns 1\n  a((\"B 1\"))\n  a -- \"no. 0\" --> a\n", {{"a", "a"}});
+    check_clean("block\n  columns 2\n  a((\"B 0\"))\n  space\n  b[(\"B 1\")]\n  c\n  a --> b\n  a -- \"no. 1\" --> a\n"
+                "  a -- \"no. 2\" --> c\n",
+                {{"a", "b"}, {"a", "a"}, {"a", "c"}});
+}
+
+TEST_CASE("block: lines that end at a cylinder still show where they cross") {
+    // They are led on from the box to the round border, and stay level.
+    check_clean("block\n  columns 4\n  b0\n  b1[\"B 1\"]\n  block:g2\n    columns 1\n    b2[(\"B 2\")]\n    block:g3\n"
+                "      columns 1\n      b3\n      b4[(\"B 4\")]\n      b5[(\"B 5\")]\n    end\n    b6\n  end\n  b6 --> b0\n"
+                "  b0 -- \"no. 1\" --> b3\n  b2 -- \"no. 2\" --> b3\n  b4 --> b0\n  b1 --> b2\n  b3 --> b0\n"
+                "  b2 -- \"no. 6\" --> b1\n",
+                {{"b6", "b0"}, {"b0", "b3"}, {"b2", "b3"}, {"b4", "b0"}, {"b1", "b2"}, {"b3", "b0"}, {"b2", "b1"}});
+}
+
 TEST_CASE("block: a circle and a diamond keep their form in a wide cell") {
     const Drawing d = check_clean("block\n  columns 1\n  wide[\"A block that makes the column a good deal wider\"]\n"
                                   "  c((\"C\"))\n  r{\"R\"}\n  wide --> c\n  c --> r\n",

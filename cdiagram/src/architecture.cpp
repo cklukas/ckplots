@@ -668,22 +668,20 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
     }
     // A junction is a dot, and the lines go on through its cell to the dot.
     const auto middle = [](const RectF& r) { return Point{r.x + r.w / 2.0, r.y + r.h / 2.0}; };
-    std::vector<std::vector<Point>> routes;
+    std::vector<std::vector<Point>> routes = layout.routes;
+    std::vector<ShapeEnd> dots;
     for (std::size_t k = 0; k < model.edges.size(); ++k) {
-        std::vector<Point> route = layout.routes[k];
-        for (Point& p : route) p = {p.x + kEdgeOfPage, p.y + kEdgeOfPage};
-        if (route.size() >= 2) {
-            const auto dot = [&](const End& end) -> std::optional<Point> {
-                if (end.group || !model.services[idx(end.service)].junction) return std::nullopt;
-                return middle(moved(layout.boxes[idx(end.service)]));
-            };
-            if (const std::optional<Point> at = dot(model.edges[k].from))
-                meet_outline(route, true, *at, circle_outline(*at, kJunction));
-            if (const std::optional<Point> at = dot(model.edges[k].to))
-                meet_outline(route, false, *at, circle_outline(*at, kJunction));
+        for (Point& p : routes[k]) p = {p.x + kEdgeOfPage, p.y + kEdgeOfPage};
+        for (const bool at_front : {true, false}) {
+            const End& end = at_front ? model.edges[k].from : model.edges[k].to;
+            if (end.group || !model.services[idx(end.service)].junction) continue;
+            const Point at = middle(moved(layout.boxes[idx(end.service)]));
+            dots.push_back({k, at_front, end.service, at, circle_outline(at, kJunction)});
         }
-        routes.push_back(std::move(route));
     }
+    std::vector<RectF> texts;
+    for (const RectF& label : layout.label_rects) texts.push_back(moved(label));
+    meet_outlines(routes, dots, texts);
     std::vector<RectF> title_texts;
     for (std::size_t g = 0; g < groups; ++g) {
         const RectF place = moved(layout.titles[g]);
