@@ -5,13 +5,16 @@
 // A few hundred bytes can ask a layered layout for a lot: `a & b --> c & d` is
 // four edges, a link across many ranks bends in each of them, and every bend
 // lies in as many frames as there are around it. The time must follow the
-// bends alone, not the bends times the frames.
+// bends alone, not the bends times the frames, and a text that a link writes
+// once must not be laid out and kept for each of its edges.
 #include <chrono>
 #include <cstdint>
 #include <string>
 
+#include <cworks/app_error.hpp>
 #include <cworks/microtest.hpp>
 
+#include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 
 namespace {
@@ -25,6 +28,21 @@ void check_soon(const std::string& source) {
     CHECK(cdiagram::render(source).height > 0.0);
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
     CHECK(elapsed.count() < kSoonSeconds);
+}
+
+/// Why `source` is refused; nothing if it is drawn.
+std::string refusal(const std::string& source) {
+    const auto started = std::chrono::steady_clock::now();
+    std::string why;
+    try {
+        (void)cdiagram::render(source);
+    } catch (const cdiagram::Error& e) {
+        CHECK(e.structured() != nullptr && e.structured()->is(cworks::ErrorCode::ValidationFailed));
+        if (e.structured() != nullptr) why = e.structured()->summary;
+    }
+    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+    CHECK(elapsed.count() < kSoonSeconds);
+    return why;
 }
 
 /// `name & name & …`: `count` links for every other end there is.
@@ -94,4 +112,21 @@ TEST_CASE("bounds: 110 nested frames that are longer than what they hold") {
     }
     source += chain(18) + joined("a0", 60) + " --> " + joined("a17", 58) + "\n";
     check_soon(source + repeated("end\n", 110));
+}
+
+TEST_CASE("bounds: a link's text is not copied without end") {
+    const std::string all = joined("a", 64), others = joined("b", 64);
+    const std::string text(1200, 'x');
+    CHECK_EQ(refusal("flowchart TD\n" + all + " -->|" + text + "| " + others + "\n"),
+             std::string("flowchart (line 2): the text of this link would be drawn 4096 times, once on each of its "
+                         "edges, and all such texts together have more than 40000 lines: shorten the text, or join "
+                         "fewer nodes with one link"));
+    // The same for the name of a link, which is not drawn.
+    CHECK_EQ(refusal("flowchart TD\n" + all + " " + std::string(20000, 'e') + "@--> " + others + "\n"),
+             std::string());
+    CHECK_EQ(refusal("flowchart TD\n" + all + " -->|a short text| " + others + "\n"), std::string());
+    // A text for a single edge is as long as its author made it.
+    std::string lines = "flowchart TD\n";
+    for (int i = 0; i < 12; ++i) lines += "a -->|" + repeated("1<br>", 1000) + "1| b\n";
+    CHECK_EQ(refusal(lines), std::string());
 }

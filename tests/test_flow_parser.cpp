@@ -67,7 +67,8 @@ struct Read {
             if (!all.empty()) all += "; ";
             all += end(e.from) + " " + marker(e.start, '<') + std::string(static_cast<std::size_t>(e.length), stroke) +
                    marker(e.end, '>') + " " + end(e.to);
-            if (!e.text.empty()) all += " '" + e.text + "'";
+            const std::string& text = model.link_words[e.words].text;
+            if (!text.empty()) all += " '" + text + "'";
         }
         return all;
     }
@@ -534,7 +535,7 @@ TEST_CASE("flowchart grammar: ids and properties of links") {
     linkStyle 0 stroke-width: 5px)");
     CHECK_EQ(r.drawn(), std::string("A -> B; B -> C 'text'; B -> D 'text'"));
     CHECK_EQ(r.ids(), std::string("A B C D"));
-    CHECK_EQ(r.model.edges.at(0).id, std::string("e1"));
+    CHECK_EQ(r.model.link_words.at(r.model.edges.at(0).words).id, std::string("e1"));
     CHECK(r.model.edges.at(0).curve == DagCurve::Linear);
     CHECK(r.model.edges.at(0).style.stroke == cplot::parse_css_color("#ff0000"));
     CHECK_EQ(r.model.edges.at(0).style.stroke_width.value_or(0.0), 5.0);

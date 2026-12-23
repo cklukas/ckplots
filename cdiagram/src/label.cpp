@@ -890,6 +890,12 @@ std::vector<std::string> Label::line_texts() const {
 
 std::string Label::text() const { return cworks::joined(line_texts(), " "); }
 
+std::size_t Label::run_count() const {
+    std::size_t runs = 0;
+    for (const Line& line : lines_) runs += line.runs.size();
+    return runs;
+}
+
 double Label::top_of(Point anchor, VAlign valign) const {
     switch (valign) {
     case VAlign::Top: return anchor.y;
