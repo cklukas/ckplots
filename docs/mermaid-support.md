@@ -310,7 +310,13 @@ where they cross.
 | `"Branch"`, `"Leaf": value`, `"Leaf", value` | Nested by indentation. |
 | `:::class`, `classDef` | `fill` and `color`; other properties are reported. |
 | A leaf without a value, or with 0 | Reported and not drawn; a negative or unreadable value is an error. |
-| `config.treemap` | `showValues`, `valueFormat` (`$ , .2f % $0,0` and combinations of them) |
+| `config.treemap` | `borderWidth diagramPadding height labelFontSize nodeHeight nodeWidth padding showValues valueFontSize width`, `valueFormat` (`$ , .2f % $0,0` and combinations of them) |
+
+`width` and `height` are those of the picture. `nodeWidth` and `nodeHeight` are
+a tenth of the treemap in it, as in Mermaid. `padding` lies between two tiles and
+`diagramPadding` around all of them. The font sizes are the largest: a text gets
+smaller, down to 8 px, before it is left out. A tile without its name or its
+value shows both under the pointer, and the names left out are reported.
 
 ## Packet
 

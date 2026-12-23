@@ -158,6 +158,14 @@ struct LinkRegion {
     std::string target;
 };
 
+/// What a mark says while the pointer rests on it, for a text the picture has
+/// no room for: a `<title>` over a transparent rectangle in SVG, nothing in
+/// formats without a pointer. In the local space of the group that owns it.
+struct TooltipRegion {
+    RectF bbox;
+    std::string text;
+};
+
 /// A producer-owned identity and its laid-out hit geometry. Unlike a link,
 /// this has no navigation action and is never embedded in exported graphics.
 struct HitRegion {
@@ -664,6 +672,7 @@ struct Group {
     std::vector<Node> children;           ///< paint order
     std::vector<LinkRegion> link_regions; ///< local space; transform with the group
     std::vector<HitRegion> hit_regions;   ///< local space; native interaction only
+    std::vector<TooltipRegion> tooltips;  ///< local space; transform with the group
     std::optional<EmbeddedSvg> svg;       ///< what an SVG backend writes instead
     std::optional<StrokeReveal> reveal;   ///< SVG only: the strokes draw themselves
 
@@ -827,6 +836,10 @@ struct PlacedLink {
 /// Boxes are axis-aligned in every target format, so a region under a
 /// rotated group reduces to the bounding box of its mapped rectangle.
 std::vector<PlacedLink> collect_links(const Scene& scene);
+
+/// Every tooltip a scene carries, its box in device space, in paint order: the
+/// last matching one is what the pointer shows.
+std::vector<TooltipRegion> collect_tooltips(const Scene& scene);
 
 /// Native interaction regions in device-space CSS pixels. The order is paint
 /// order; a consumer resolves overlap from the last matching region.

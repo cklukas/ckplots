@@ -61,6 +61,7 @@ struct PanelLayers {
     std::vector<SceneItem> over;          ///< axes, tick labels, title, legend
     std::vector<LinkRegion> link_regions; ///< per-element hyperlinks
     std::vector<HitRegion> hit_regions;   ///< native hit targets, not exported
+    std::vector<TooltipRegion> tooltips;  ///< texts the picture has no room for
 
     /// The three layers as one group, in paint order: the panel, with its
     /// marks as a subgroup between the layers drawn under and over them.
@@ -83,6 +84,7 @@ struct PanelLayers {
         Group group;
         group.link_regions = std::move(link_regions);
         group.hit_regions = std::move(hit_regions);
+        group.tooltips = std::move(tooltips);
         group.add(std::move(under));
         group.add(std::move(data));
         if (!edge_marks.empty()) {

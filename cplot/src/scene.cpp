@@ -393,6 +393,15 @@ void collect_group_hits(const Group& group, const Transform& parent_ctm,
         if (child.is_group()) collect_group_hits(child.group(), ctm, out);
 }
 
+void collect_group_tooltips(const Group& group, const Transform& parent_ctm,
+                            std::vector<TooltipRegion>& out) {
+    const Transform ctm = group.transform.then(parent_ctm);
+    for (const TooltipRegion& region : group.tooltips)
+        out.push_back({ctm.apply_bounds(region.bbox), region.text});
+    for (const Node& child : group.children)
+        if (child.is_group()) collect_group_tooltips(child.group(), ctm, out);
+}
+
 void collect_group_links(const Group& group, const Transform& parent_ctm,
                          std::vector<PlacedLink>& out) {
     const Transform ctm = group.transform.then(parent_ctm);
@@ -478,6 +487,12 @@ std::vector<HitRegion> collect_hit_regions(const Scene& scene) {
     std::vector<HitRegion> hits;
     collect_group_hits(scene.root, Transform{}, hits);
     return hits;
+}
+
+std::vector<TooltipRegion> collect_tooltips(const Scene& scene) {
+    std::vector<TooltipRegion> tooltips;
+    collect_group_tooltips(scene.root, Transform{}, tooltips);
+    return tooltips;
 }
 
 std::vector<PlacedLink> collect_links(const Scene& scene) {

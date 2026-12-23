@@ -571,6 +571,11 @@ chart.roots = {{"photos", "photos", 52.0, {}, {}},
 figure.treemap(chart);
 ```
 
+A name gets smaller, down to 8 px, to fit its tile. Where that is not enough the
+tile shows it under the pointer, and it is in `Scene::unplaced_labels`. `gap`,
+`margin`, `border_width`, `label_size` and `caption_size` set the distances and
+the largest sizes of the texts.
+
 ### Quadrants
 
 <picture>

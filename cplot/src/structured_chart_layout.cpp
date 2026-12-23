@@ -456,92 +456,177 @@ std::vector<std::pair<const TreemapNode*, RectF>> layout_children(
     return result;
 }
 
+/// The texts of a treemap are set no smaller than this to make them fit.
 constexpr double kSmallestTileFont = 8.0;
 
-void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_index,
-                       const Theme& theme, const TextMeasurer& text,
-                       const std::map<const TreemapNode*, double>& weights,
-                       const ColorScale& color_scale, const TreemapColorModel& color_model,
-                       PanelLayers& panel, bool diversify_children = false) {
-    constexpr double gap = 2.0;
-    if (rect.w <= gap * 2.0 || rect.h <= gap * 2.0) return;
-    rect.x += gap;
-    rect.y += gap;
-    rect.w -= gap * 2.0;
-    rect.h -= gap * 2.0;
+/// `font` smaller by as many whole points as it takes for `text` to be at most
+/// `width` wide and for the size to be at most `most`; nothing when even the
+/// smallest size is too large.
+std::optional<Font> font_that_fits(const std::string& text, const Font& font, double width,
+                                   double most, const TextMeasurer& measurer) {
+    if (!(width > 0.0)) return std::nullopt;
+    const double needed = measurer.measure(text, font).width;
+    // The width of a text goes with its size; the margin is for rounding.
+    if (needed > width) most = std::min(most, font.size * width / needed * (1.0 - 1e-9));
+    if (most >= font.size) return font;
+    const double least = std::min(kSmallestTileFont, font.size);
+    if (!(most >= least)) return std::nullopt;
+    return font.with_size(std::max(least, font.size - std::ceil(font.size - most)));
+}
 
-    if (node.hit_id != 0) panel.hit_regions.push_back({rect, node.hit_id});
+/// Draws the tiles of a treemap and keeps what it has no room to say.
+class TreemapPainter {
+public:
+    TreemapPainter(const TreemapChart& chart, const Theme& theme, const TextMeasurer& text,
+                   const std::map<const TreemapNode*, double>& weights,
+                   const TreemapColorModel& colors, PanelLayers& panel)
+        : chart_(chart), theme_(theme), text_(text), weights_(weights), colors_(colors),
+          panel_(panel), label_font_(theme.base_font()) {
+        if (chart.label_size) label_font_.size = *chart.label_size;
+    }
+
+    void draw(const TreemapNode& node, RectF rect, std::size_t color_index,
+              bool diversify_children = false) {
+        const double inset = chart_.gap / 2.0;
+        if (rect.w <= chart_.gap || rect.h <= chart_.gap) {
+            leave_out(node);
+            return;
+        }
+        rect.x += inset;
+        rect.y += inset;
+        rect.w -= inset * 2.0;
+        rect.h -= inset * 2.0;
+        if (node.hit_id != 0) panel_.hit_regions.push_back({rect, node.hit_id});
+
+        const Color color = color_of(node, color_index);
+        if (node.children.empty()) {
+            draw_leaf(node, rect, color);
+            return;
+        }
+        const double header = draw_frame(node, rect, color);
+        const RectF content{rect.x, rect.y + header, rect.w, rect.h - header};
+        for (const auto& [child, child_rect] : layout_children(node.children, content, weights_)) {
+            const auto child_index = static_cast<std::size_t>(child - node.children.data());
+            draw(*child, child_rect, diversify_children ? child_index : color_index);
+        }
+    }
+
+    /// The labels without room, in drawing order.
+    std::vector<std::string> take_unplaced() { return std::move(unplaced_); }
+
+private:
+    static std::string whole_text(const TreemapNode& node) {
+        if (node.label.empty() || node.caption.empty()) return node.label + node.caption;
+        return node.label + ": " + node.caption;
+    }
+
+    /// A tile that is no larger than its gap is not drawn, and neither is what
+    /// it holds.
+    void leave_out(const TreemapNode& node) {
+        if (!node.label.empty()) unplaced_.push_back(whole_text(node));
+        for (const TreemapNode& child : node.children) leave_out(child);
+    }
+
+    /// What the tile at `rect` did not say: by pointer, and a label in the
+    /// list of those left out.
+    void say_missing(const TreemapNode& node, const RectF& rect, bool labelled, bool captioned) {
+        const bool no_label = !labelled && !node.label.empty();
+        if (no_label) unplaced_.push_back(whole_text(node));
+        if (no_label || (!captioned && !node.caption.empty()))
+            panel_.tooltips.push_back({rect, whole_text(node)});
+    }
 
     // Purely additive: with no color measure resolved anywhere in the
     // chart this reproduces the original rotating-palette color exactly,
     // byte for byte. Once a measure is in use, unresolved nodes (a leaf
     // with no color_value, or a branch whose children are all uncolored)
     // fall back to the scale's `missing` color instead of the palette.
-    Color color;
-    if (color_model.active) {
-        const auto resolved = color_model.resolved.find(&node);
-        color = resolved != color_model.resolved.end()
-                    ? color_scale.color(resolved->second, color_model.data_min,
-                                        color_model.data_max)
-                    : color_scale.missing;
-    } else {
-        color = node.fill.value_or(chart_color(theme, color_index));
+    Color color_of(const TreemapNode& node, std::size_t color_index) const {
+        if (!colors_.active) return node.fill.value_or(chart_color(theme_, color_index));
+        const auto resolved = colors_.resolved.find(&node);
+        return resolved != colors_.resolved.end()
+                   ? chart_.color_scale.color(resolved->second, colors_.data_min, colors_.data_max)
+                   : chart_.color_scale.missing;
     }
-    const Font label_font = theme.base_font();
 
-    if (node.children.empty()) {
+    /// The font of a caption beside a label in `label`: `usual` large, or as
+    /// much smaller than the size asked for as the label is.
+    Font caption_font(const Font& label, double usual) const {
+        double least = std::min(kSmallestTileFont, label.size);
+        if (chart_.caption_size) {
+            usual = *chart_.caption_size * label.size / label_font_.size;
+            least = std::min(least, *chart_.caption_size);
+        }
+        return label.with_size(std::max(least, usual));
+    }
+
+    void draw_leaf(const TreemapNode& node, const RectF& rect, Color color) {
         ShapeStyle tile;
-        tile.fill = node.fill && !color_model.active ? color : color.with_alpha(0.72);
-        tile.stroke = theme.background;
-        tile.stroke_width = 1.0;
-        panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{rect, tile});
-        const Color label_color = node.text_color.value_or(theme.text_on(*tile.fill));
+        tile.fill = node.fill && !colors_.active ? color : color.with_alpha(0.72);
+        tile.stroke = theme_.background;
+        tile.stroke_width = chart_.border_width;
+        panel_.marks.emplace_back(std::in_place_type<RectItem>, RectItem{rect, tile});
+        const Color label_color = node.text_color.value_or(theme_.text_on(*tile.fill));
         const double available = rect.w - 10.0;
-        // A label too wide for its tile is set smaller before it is left out.
-        Font font = label_font;
-        while (font.size > kSmallestTileFont &&
-               text.measure(node.label, font).width > available)
-            font.size -= 1.0;
-        if (rect.h >= font.size * 1.8 && available > 0.0 &&
-            text.measure(node.label, font).width <= available) {
-            const Font small = font.with_size(std::max(kSmallestTileFont, font.size - 2.0));
-            const bool captioned = !node.caption.empty() && rect.h >= font.size * 3.0 &&
-                                   text.measure(node.caption, small).width <= available;
+        // A label too large for its tile is set smaller before it is left out.
+        const std::optional<Font> font =
+            font_that_fits(node.label, label_font_, available, rect.h / 1.8, text_);
+        bool captioned = false;
+        if (font) {
+            const Font small = caption_font(*font, font->size - 2.0);
+            captioned = !node.caption.empty() &&
+                        rect.h >= font->size * 1.5 + std::max(font->size, small.size) * 1.5 &&
+                        text_.measure(node.caption, small).width <= available;
             const Point middle{rect.x + rect.w / 2.0, rect.y + rect.h / 2.0};
             const double up = captioned ? small.size * 0.7 : 0.0;
-            add_text(panel.over, {middle.x, middle.y - up}, node.label, font, label_color,
+            add_text(panel_.over, {middle.x, middle.y - up}, node.label, *font, label_color,
                      HAlign::Center, VAlign::Middle);
             if (captioned)
-                add_text(panel.over, {middle.x, middle.y + font.size * 0.7}, node.caption, small,
+                add_text(panel_.over, {middle.x, middle.y + font->size * 0.7}, node.caption, small,
                          label_color, HAlign::Center, VAlign::Middle);
         }
-        return;
+        say_missing(node, rect, font.has_value(), captioned);
     }
 
-    ShapeStyle boundary;
-    boundary.stroke = color.with_alpha(0.8);
-    boundary.stroke_width = 1.0;
-    panel.over.emplace_back(std::in_place_type<RectItem>, RectItem{rect, boundary});
-    double header = 0.0;
-    if (rect.h >= 42.0 && text.measure(node.label, label_font).width <= rect.w - 10.0) {
-        header = label_font.size * 1.55;
-        const Color header_color = node.text_color.value_or(theme.text_color);
-        add_text(panel.over, {rect.x + 5.0, rect.y + 3.0}, node.label, label_font,
-                 header_color, HAlign::Left, VAlign::Top);
-        if (!node.caption.empty() &&
-            text.measure(node.label, label_font).width +
-                    text.measure(node.caption, label_font).width <= rect.w - 24.0)
-            add_text(panel.over, {rect.x + rect.w - 5.0, rect.y + 3.0}, node.caption, label_font,
-                     header_color, HAlign::Right, VAlign::Top);
+    /// The outline of a group with its label along the top; returns the height
+    /// that label takes.
+    double draw_frame(const TreemapNode& node, const RectF& rect, Color color) {
+        ShapeStyle boundary;
+        boundary.stroke = color.with_alpha(0.8);
+        boundary.stroke_width = chart_.border_width;
+        panel_.over.emplace_back(std::in_place_type<RectItem>, RectItem{rect, boundary});
+        // Two thirds of a low group stay with its tiles.
+        const std::optional<Font> font =
+            font_that_fits(node.label, label_font_, rect.w - 10.0, rect.h / 3.0, text_);
+        bool captioned = false;
+        double header = 0.0;
+        if (font) {
+            const Color color_of_text = node.text_color.value_or(theme_.text_color);
+            const Font small = caption_font(*font, font->size);
+            add_text(panel_.over, {rect.x + 5.0, rect.y + 3.0}, node.label, *font, color_of_text,
+                     HAlign::Left, VAlign::Top);
+            captioned = !node.caption.empty() &&
+                        text_.measure(node.label, *font).width +
+                                text_.measure(node.caption, small).width <=
+                            rect.w - 24.0;
+            if (captioned)
+                add_text(panel_.over, {rect.x + rect.w - 5.0, rect.y + 3.0}, node.caption, small,
+                         color_of_text, HAlign::Right, VAlign::Top);
+            header = (captioned ? std::max(font->size, small.size) : font->size) * 1.55;
+        }
+        say_missing(node, rect, font.has_value(), captioned);
+        return header;
     }
-    RectF content{rect.x, rect.y + header, rect.w, rect.h - header};
-    for (const auto& [child, child_rect] : layout_children(node.children, content, weights)) {
-        const auto child_index = static_cast<std::size_t>(child - node.children.data());
-        draw_treemap_node(*child, child_rect,
-                          diversify_children ? child_index : color_index, theme, text,
-                          weights, color_scale, color_model, panel);
-    }
-}
+
+    const TreemapChart& chart_;
+    const Theme& theme_;
+    const TextMeasurer& text_;
+    const std::map<const TreemapNode*, double>& weights_;
+    const TreemapColorModel& colors_;
+    PanelLayers& panel_;
+    Font label_font_;
+    std::vector<std::string> unplaced_;
+};
 
 void validate_quadrant(const QuadrantChart& chart) {
     // The axes and the quadrants with their texts are a picture of their own.
@@ -1255,24 +1340,35 @@ Scene build_scene(const Figure& fig, const TreemapChart& chart) {
     for (const TreemapNode& root : chart.roots) (void)validate_treemap_node(root, ids, weights);
     const TreemapColorModel color_model = resolve_treemap_colors(chart, weights);
     const bool show_colorbar = chart.colorbar && color_model.active;
+    const auto check_length = [](const std::optional<double>& length, double least,
+                                 const char* what) {
+        if (length && !(*length >= least && *length <= kReachPx))
+            throw Error(cworks::validation_failed(std::string("treemap chart: ") + what +
+                                                  " is out of range"));
+    };
+    check_length(chart.gap, 0.0, "the gap between tiles");
+    check_length(chart.margin, 0.0, "the margin");
+    check_length(chart.border_width, 0.0, "the border width");
+    check_length(chart.label_size, 1.0, "the size of the labels");
+    check_length(chart.caption_size, 1.0, "the size of the captions");
 
     Scene scene = base_scene(fig, chart.title);
     PanelLayers panel;
     const Theme& theme = fig.current_theme();
     const TextMeasurer& text = default_text_measurer();
-    const double padding = std::max(12.0, theme.padding);
+    const double padding = chart.margin.value_or(std::max(12.0, theme.padding));
     const ChartTitle title = fit_chart_title(fig, chart.title);
     RectF content{padding, padding + title.height, fig.width() - 2.0 * padding,
                   fig.height() - 2.0 * padding - title.height};
     if (show_colorbar) content.w -= 56.0; // matches the axes colorbar reservation
     if (content.w <= 40.0 || content.h <= 40.0)
         throw Error(cworks::validation_failed("figure is too small for the treemap chart"));
+    TreemapPainter painter(chart, theme, text, weights, color_model, panel);
     for (const auto& [root, rect] : layout_children(chart.roots, content, weights)) {
         const auto color = static_cast<std::size_t>(root - chart.roots.data());
-        draw_treemap_node(*root, rect, color, theme, text, weights, chart.color_scale,
-                          color_model, panel,
-                          chart.roots.size() == 1 && !root->children.empty());
+        painter.draw(*root, rect, color, chart.roots.size() == 1 && !root->children.empty());
     }
+    report_unplaced(scene, painter.take_unplaced());
     if (show_colorbar)
         append_colorbar_scale(panel.over, chart.color_scale, color_model.data_min,
                               color_model.data_max, content, theme);

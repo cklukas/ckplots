@@ -113,12 +113,14 @@ struct TreemapNode {
     std::optional<Color> fill{};
     std::optional<Color> text_color{};
     /// A second line under the label (the value, say), left out where there
-    /// is no room for it.
+    /// is no room for it. A tile without its label or its caption shows both
+    /// as a tooltip in SVG, and is among Scene::unplaced_labels when it is the
+    /// label that is missing.
     std::string caption{};
 };
 
-/// The most levels a treemap can have. Each takes 4 px off the sides of a
-/// tile, so no picture shows more; a deeper tree is refused.
+/// The most levels a treemap can have. Each takes TreemapChart::gap off the
+/// sides of a tile, so no picture shows more; a deeper tree is refused.
 inline constexpr int kMaxTreemapLevels = 64;
 
 struct TreemapChart {
@@ -133,6 +135,18 @@ struct TreemapChart {
     /// Draw a colorbar legend beside the treemap when a color measure is
     /// resolved anywhere in the chart (mirrors HeatmapSeries::colorbar).
     bool colorbar = false;
+
+    /// Space between two tiles, and between a group's outline and its tiles.
+    double gap = 4.0;
+    /// Space around the whole treemap; that of the theme, and at least 12 px,
+    /// when absent.
+    std::optional<double> margin{};
+    double border_width = 1.0; ///< of the tiles and the outlines of groups
+    /// The font sizes of labels and captions; that of the theme when absent.
+    /// They are the largest: a text is set smaller, down to 8 px, before it is
+    /// left out.
+    std::optional<double> label_size{};
+    std::optional<double> caption_size{};
 
     std::size_t mark_count() const noexcept;
 };

@@ -494,21 +494,25 @@ void collect_definitions(const Group& group, Definitions& out) {
     }
 }
 
-/// Emit one `<a>` wrapping a transparent, fully hit-testable rectangle. A
-/// `fill="none"` rect with `pointer-events="all"` is clickable across its whole
-/// interior without altering the drawing. A tooltip becomes a nested `<title>`.
+/// Emit a transparent rectangle that takes the pointer: one with `fill="none"`
+/// and `pointer-events="all"` does so across its whole interior without
+/// altering the drawing. A tooltip becomes a nested `<title>`.
+void render_hit_box(std::ostringstream& o, const RectF& box, const std::string& title) {
+    o << "<rect x=\"" << svg_num(box.x) << "\" y=\"" << svg_num(box.y) << "\" width=\""
+      << svg_num(box.w) << "\" height=\"" << svg_num(box.h)
+      << "\" fill=\"none\" pointer-events=\"all\"";
+    if (title.empty()) o << "/>";
+    else o << "><title>" << escape_xml(title) << "</title></rect>";
+}
+
+/// Emit one `<a>` around the box of a link.
 void render_link(std::ostringstream& o, const RectF& box, const std::string& href,
                  const std::string& title, const std::string& target) {
     o << "  <a xlink:href=\"" << escape_xml(href) << "\"";
     if (!target.empty()) o << " target=\"" << escape_xml(target) << "\"";
-    o << "><rect x=\"" << svg_num(box.x) << "\" y=\"" << svg_num(box.y) << "\" width=\""
-      << svg_num(box.w) << "\" height=\"" << svg_num(box.h)
-      << "\" fill=\"none\" pointer-events=\"all\"";
-    if (title.empty()) {
-        o << "/></a>\n";
-    } else {
-        o << "><title>" << escape_xml(title) << "</title></rect></a>\n";
-    }
+    o << ">";
+    render_hit_box(o, box, title);
+    o << "</a>\n";
 }
 
 /// Paint one group and everything under it.
@@ -728,6 +732,13 @@ std::string SvgRenderer::render(const Scene& scene) const {
 
     RenderContext context{options_.cancellation, options_.id_prefix, 0, 0, fonts.get()};
     render_group(o, scene.root, Transform{}, context);
+
+    // Tooltips lie below the anchors, so that none takes a click from a link.
+    for (const TooltipRegion& tooltip : collect_tooltips(scene)) {
+        o << "  ";
+        render_hit_box(o, tooltip.bbox, tooltip.text);
+        o << "\n";
+    }
 
     // Anchors are painted last, above all geometry, and in collect_links()
     // order — least specific first. A viewer hands an overlapped click to

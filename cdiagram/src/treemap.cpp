@@ -11,6 +11,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -26,12 +27,17 @@
 #include "frontmatter.hpp"
 #include "label.hpp"
 #include "source.hpp"
+#include "style.hpp"
 #include "styleprops.hpp"
 
 namespace cdiagram::detail {
 namespace {
 
 constexpr const char* kType = "treemap";
+
+/// How many times `nodeWidth` and `nodeHeight` go into the sides of a treemap:
+/// Mermaid gives it ten times the size they state.
+constexpr double kNodesPerSide = 10.0;
 
 struct ParsedNode {
     std::string label;
@@ -226,7 +232,37 @@ cplot::Scene build_treemap(const Document& source, const RenderOptions& options)
         throw Error(cworks::validation_failed("treemap: none of the nodes has a size"));
     chart.title = plain_text(source.title(), {&options, kType, 0});
 
-    cplot::Scene scene = render_chart(options, kType, 660.0, 440.0,
+    chart.gap = matter.length("padding").value_or(chart.gap);
+    chart.border_width = matter.length("borderWidth").value_or(chart.border_width);
+    const auto font_size = [&](std::string_view key) {
+        const std::optional<double> size = matter.number(key);
+        if (!size || (*size >= 4.0 && *size <= 72.0)) return size;
+        diagnose_unsupported(options, kType, 1, key, "it has to lie between 4 and 72 px");
+        return std::optional<double>();
+    };
+    chart.label_size = font_size("labelFontSize");
+    chart.caption_size = font_size("valueFontSize");
+
+    // `diagramPadding` lies around the tiles and `nodeWidth` and `nodeHeight`
+    // are about them; `width` and `height` are those of the whole picture.
+    const double usual_margin = std::max(12.0, chart_theme_for(options).padding);
+    const double margin = matter.length("diagramPadding").value_or(usual_margin);
+    chart.margin = margin;
+    const auto side = [&](std::string_view whole_key, std::string_view node_key, double usual) {
+        double tiles = usual - 2.0 * usual_margin;
+        if (const std::optional<double> node = matter.length(node_key)) {
+            if (*node * kNodesPerSide >= 60.0)
+                tiles = *node * kNodesPerSide;
+            else
+                diagnose_unsupported(options, kType, 1, node_key,
+                                     "is too small for a treemap and was ignored");
+        }
+        return matter.dimension(whole_key, std::min(tiles + 2.0 * margin, kLargestCanvas));
+    };
+    const double width = side("width", "nodeWidth", 660.0);
+    const double height = side("height", "nodeHeight", 440.0);
+
+    cplot::Scene scene = render_chart(options, kType, width, height,
                         [chart = std::move(chart)](cplot::Figure& figure) mutable {
                             figure.treemap(std::move(chart));
                         });
