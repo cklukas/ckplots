@@ -121,19 +121,17 @@ bool parse_click_statement(std::string_view line, std::string& ref, LinkDirectiv
         ref = read_word(line, i);
     }
     if (ref.empty()) return false;
-    skip_spaces(line, i);
+    return parse_click_action(line.substr(i), out);
+}
+
+bool parse_click_action(std::string_view action, LinkDirective& out) {
+    action = trim(action);
     out = LinkDirective{};
-    if (i >= line.size()) return false; // `click <ref>` with no action
-    if (line[i] == '"') return read_url_tail(line, i, out); // bare-url form
-    const std::size_t save = i;
-    const std::string word = read_word(line, i);
-    if (word == "href") return read_url_tail(line, i, out); // explicit href form
-    if (word == "call") {                                   // `call cb()` callback
-        out.callback = true;
-        return true;
-    }
-    // A bare word is a callback function name (`click X cb`); no static URL.
-    (void)save;
+    if (action.empty()) return false; // `click <ref>` with no action
+    std::size_t i = 0;
+    if (action[i] == '"') return read_url_tail(action, i, out); // bare-url form
+    if (read_word(action, i) == "href") return read_url_tail(action, i, out); // explicit form
+    // `call cb()`, or a bare word: the name of a callback, no static URL.
     out.callback = true;
     return true;
 }

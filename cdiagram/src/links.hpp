@@ -49,6 +49,11 @@ bool is_click_statement(std::string_view line);
 /// true. Returns false when the line is not a well-formed click statement.
 bool parse_click_statement(std::string_view line, std::string& ref, LinkDirective& out);
 
+/// Parse what follows the element in a click statement — `"url" ["tooltip"]
+/// [_target]`, the same behind `href`, or a callback — for a parser that reads
+/// the element's name by its own grammar.
+bool parse_click_action(std::string_view action, LinkDirective& out);
+
 /// Parse a class-diagram `link <ref> "url" ["tt"]` or `callback <ref> "name"
 /// ["tt"]` statement. Returns false for any other line (including `link …@…`,
 /// which is sequence syntax).

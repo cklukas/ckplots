@@ -35,7 +35,7 @@ const std::vector<Case>& cases() {
         {"c4",
          "C4Context\nPerson(user, \"User\")\nPrson(bad, \"Typo\")\n", "Prson"},
         {"class",
-         "classDiagram\n  Animal <|-- Dog\n  note \"free text\"\n", "note"},
+         "classDiagram\n  Animal <|-- Dog\n  clas Duck\n", "clas Duck"},
         {"er",
          "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  @@@\n", "@@@"},
         {"gantt",
