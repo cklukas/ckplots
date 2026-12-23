@@ -144,7 +144,9 @@ TEST_CASE("ER: relations need no blanks and no label") {
     const Drawing d = drawn("erDiagram\n  A||--o{B:has\n  B ||--|| C\n  C ||--|| D : \"\"\n"
                             "  D ||--|| E : is part of the whole\n  E ||--|| F : \"quoted: text\"\n"
                             "  \"G h\"|o..o|\"J: k\" : \"\"\n");
-    CHECK_EQ(problems(d), std::string());
+    CHECK(cdiagram_test::overlap_problems(d.scene, d.regions).empty());
+    CHECK_EQ(d.diagnostics.size(), 1u);
+    CHECK(d.reports("er (line 3): Mermaid wants a label"));
     CHECK_EQ(ends(relation(d, 0)), std::string("A [||] -- [o{] B"));
     CHECK_EQ(ends(relation(d, 1)), std::string("B [||] -- [||] C"));
     CHECK_EQ(ends(relation(d, 5)), std::string("G h [|o] .. [|o] J: k"));

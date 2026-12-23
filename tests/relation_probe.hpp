@@ -146,10 +146,14 @@ inline bool inside(const Word* word, const cplot::RectF* box) {
 }
 
 /// `source` with a `direction` statement behind its header line, which is the
-/// first one that begins with `header`.
+/// first one that begins with `header`. It takes the place of the one that
+/// stands there already.
 inline std::string turned(std::string source, std::string_view header, std::string_view direction) {
-    const std::size_t at = source.find('\n', source.find(header));
-    return source.insert(at + 1, "  direction " + std::string(direction) + "\n");
+    const std::size_t at = source.find('\n', source.find(header)) + 1;
+    const std::size_t word = source.find_first_not_of(' ', at);
+    const bool stands = word != std::string::npos && source.compare(word, 10, "direction ") == 0;
+    const std::size_t end = stands ? source.find('\n', word) + 1 : at;
+    return source.replace(at, end - at, "  direction " + std::string(direction) + "\n");
 }
 
 } // namespace probe

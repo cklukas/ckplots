@@ -524,7 +524,7 @@ TEST_CASE("class: what is said twice, in two ways, is reported with its line") {
         if (std::string_view(c.source).substr(0, 5) != "title") CHECK_EQ(d.diagnostics.size(), 1u);
     }
     // What is written twice in the same way, or adds to what is there, is fine.
-    const Drawing d = drawn("classDiagram\n  class A[\"One\"] {\n    +x\n  }\n  class A[\"One\"] {\n    +y\n  }\n"
+    const Drawing d = drawn("classDiagram\n  class A[One] {\n    +x\n  }\n  class A[\"One\"] {\n    +y\n  }\n"
                             "  A : +z\n");
     CHECK_EQ(d.report(), std::string());
     CHECK(d.shows("+x") && d.shows("+y") && d.shows("+z"));
