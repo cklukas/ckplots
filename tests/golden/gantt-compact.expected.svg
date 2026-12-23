@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="233.85" viewBox="0 0 400 233.85" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-ac34bb769e00-title">
+  <title id="ck-ac34bb769e00-title">Timeline - Gantt Sampler</title>
+  <metadata>cdiagram</metadata>
+  <g transform="matrix(1 0 0 1 0 28.25)">
+  <rect x="16" y="54.4" width="384" height="30" fill="#9370DB" fill-opacity="0.1"/>
+  <rect x="16" y="114.4" width="384" height="54" fill="#9370DB" fill-opacity="0.1"/>
+  <line x1="92.04" y1="168.4" x2="400" y2="168.4" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="1"/>
+  <line x1="102.04" y1="36.2" x2="102.04" y2="171.4" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="1"/>
+  <text x="102.04" y="184.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">00</text>
+  <text x="102.04" y="26.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">00</text>
+  <line x1="184.31" y1="36.2" x2="184.31" y2="171.4" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="1"/>
+  <text x="184.31" y="184.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">10</text>
+  <text x="184.31" y="26.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">10</text>
+  <line x1="266.58" y1="36.2" x2="266.58" y2="171.4" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="1"/>
+  <text x="266.58" y="184.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">20</text>
+  <text x="266.58" y="26.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">20</text>
+  <line x1="348.87" y1="36.2" x2="348.87" y2="171.4" fill="none" stroke="#000000" stroke-opacity="0.32" stroke-width="1"/>
+  <text x="348.87" y="184.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">30</text>
+  <text x="348.87" y="26.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">30</text>
+  <line x1="291.27" y1="36.2" x2="291.27" y2="168.4" fill="none" stroke="#FF0000" stroke-width="2"/>
+  <rect x="292.27" y="36.3" width="19.34" height="18" fill="#FFFFFF" fill-opacity="0.75"/>
+  <text x="295.27" y="48.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">64</text>
+  <line x1="151.4" y1="36.2" x2="151.4" y2="168.4" fill="none" stroke="#FF0000" stroke-width="2"/>
+  <rect x="152.4" y="36.3" width="12.67" height="18" fill="#FFFFFF" fill-opacity="0.75"/>
+  <text x="155.4" y="48.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">9</text>
+  <text x="22" y="72.28" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Issue19062</text>
+  <path d="M 105.04 59.4 L 345.87 59.4 C 347.52 59.4 348.87 60.74 348.87 62.4 L 348.87 76.4 C 348.87 78.06 347.52 79.4 345.87 79.4 L 105.04 79.4 C 103.39 79.4 102.04 78.06 102.04 76.4 L 102.04 62.4 C 102.04 60.74 103.39 59.4 105.04 59.4 Z" fill="#9370DB" stroke="#9370DB" stroke-width="1"/>
+  <text x="225.46" y="72.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">71</text>
+  <text x="22" y="102.28" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Issue19401</text>
+  <path d="M 212 89.4 L 387 89.4 C 388.66 89.4 390 90.74 390 92.4 L 390 106.4 C 390 108.06 388.66 109.4 387 109.4 L 212 109.4 C 210.34 109.4 209 108.06 209 106.4 L 209 92.4 C 209 90.74 210.34 89.4 212 89.4 Z" fill="#5F9EA0" stroke="#5F9EA0" stroke-width="1"/>
+  <text x="299.5" y="102.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">36</text>
+  <text x="22" y="144.28" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Issue1300</text>
+  <path d="M 187.31 119.4 L 222.44 119.4 C 224.1 119.4 225.44 120.74 225.44 122.4 L 225.44 136.4 C 225.44 138.06 224.1 139.4 222.44 139.4 L 187.31 139.4 C 185.65 139.4 184.31 138.06 184.31 136.4 L 184.31 122.4 C 184.31 120.74 185.65 119.4 187.31 119.4 Z" fill="#9370DB" stroke="#9370DB" stroke-width="1"/>
+  <text x="204.88" y="132.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">94</text>
+  <polygon points="250.13,119.4 260.13,129.4 250.13,139.4 240.13,129.4" fill="#9370DB" stroke="#9370DB" stroke-width="1"/>
+  <text x="265.13" y="132.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">0</text>
+  <path d="M 269.58 143.4 L 304.73 143.4 C 306.39 143.4 307.73 144.74 307.73 146.4 L 307.73 160.4 C 307.73 162.06 306.39 163.4 304.73 163.4 L 269.58 163.4 C 267.92 163.4 266.58 162.06 266.58 160.4 L 266.58 146.4 C 266.58 144.74 267.92 143.4 269.58 143.4 Z" fill="#9370DB" stroke="#9370DB" stroke-width="1"/>
+  <text x="287.16" y="156.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">5</text>
+  </g>
+  <text x="200" y="21.73" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Timeline - Gantt Sampler</text>
+</svg>

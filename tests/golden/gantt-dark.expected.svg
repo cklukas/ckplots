@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="859.34" height="513.45" viewBox="0 0 859.34 513.45" role="img" aria-roledescription="Gantt chart" aria-labelledby="ck-4fa3f139ce6a-title">
+  <title id="ck-4fa3f139ce6a-title">Adding GANTT diagram functionality to mermaid</title>
+  <metadata>cdiagram</metadata>
+  <g transform="matrix(1 0 0 1 0 28.25)">
+  <rect x="16" y="16" width="819.34" height="102" fill="#B39DDB" fill-opacity="0.1"/>
+  <rect x="16" y="292" width="819.34" height="78" fill="#AFAFC0" fill-opacity="0.08"/>
+  <rect x="115.34" y="16" width="10" height="432" fill="#AFAFC0" fill-opacity="0.16"/>
+  <rect x="284.43" y="16" width="63.64" height="432" fill="#AFAFC0" fill-opacity="0.16"/>
+  <rect x="507.15" y="16" width="63.64" height="432" fill="#AFAFC0" fill-opacity="0.16"/>
+  <rect x="729.88" y="16" width="63.64" height="432" fill="#AFAFC0" fill-opacity="0.16"/>
+  <line x1="115.34" y1="448" x2="835.34" y2="448" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1"/>
+  <line x1="316.25" y1="16" x2="316.25" y2="451" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="316.25" y="463.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">2014-01-12</text>
+  <line x1="538.97" y1="16" x2="538.97" y2="451" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="538.97" y="463.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">2014-01-19</text>
+  <line x1="761.7" y1="16" x2="761.7" y2="451" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="761.7" y="463.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">2014-01-26</text>
+  <text x="22" y="69.88" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#EBEBF2">A section</text>
+  <path d="M 128.34 21 L 185.97 21 C 187.63 21 188.97 22.34 188.97 24 L 188.97 38 C 188.97 39.66 187.63 41 185.97 41 L 128.34 41 C 126.68 41 125.34 39.66 125.34 38 L 125.34 24 C 125.34 22.34 126.68 21 128.34 21 Z" fill="#6E6E80" stroke="#6E6E80" stroke-width="1"/>
+  <text x="193.97" y="33.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Completed task</text>
+  <path d="M 223.79 45 L 376.88 45 C 378.54 45 379.88 46.34 379.88 48 L 379.88 62 C 379.88 63.66 378.54 65 376.88 65 L 223.79 65 C 222.13 65 220.79 63.66 220.79 62 L 220.79 48 C 220.79 46.34 222.13 45 223.79 45 Z" fill="#5B8DBE" stroke="#5B8DBE" stroke-width="1"/>
+  <text x="300.34" y="57.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Active task</text>
+  <path d="M 382.88 69 L 599.61 69 C 601.27 69 602.61 70.34 602.61 72 L 602.61 86 C 602.61 87.66 601.27 89 599.61 89 L 382.88 89 C 381.22 89 379.88 87.66 379.88 86 L 379.88 72 C 379.88 70.34 381.22 69 382.88 69 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="491.25" y="81.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task</text>
+  <path d="M 605.61 93 L 822.34 93 C 823.99 93 825.34 94.34 825.34 96 L 825.34 110 C 825.34 111.66 823.99 113 822.34 113 L 605.61 113 C 603.95 113 602.61 111.66 602.61 110 L 602.61 96 C 602.61 94.34 603.95 93 605.61 93 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="713.97" y="105.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task2</text>
+  <text x="22" y="207.88" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#EBEBF2">Critical tasks</text>
+  <path d="M 128.34 123 L 154.15 123 C 155.81 123 157.15 124.34 157.15 126 L 157.15 140 C 157.15 141.66 155.81 143 154.15 143 L 128.34 143 C 126.68 143 125.34 141.66 125.34 140 L 125.34 126 C 125.34 124.34 126.68 123 128.34 123 Z" fill="#6E6E80" stroke="#D9704C" stroke-width="2"/>
+  <text x="162.15" y="135.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Completed task in the critical line</text>
+  <path d="M 191.97 147 L 249.61 147 C 251.27 147 252.61 148.34 252.61 150 L 252.61 164 C 252.61 165.66 251.27 167 249.61 167 L 191.97 167 C 190.32 167 188.97 165.66 188.97 164 L 188.97 150 C 188.97 148.34 190.32 147 191.97 147 Z" fill="#6E6E80" stroke="#D9704C" stroke-width="2"/>
+  <text x="257.61" y="159.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Implement parser and jison</text>
+  <path d="M 255.61 171 L 408.7 171 C 410.36 171 411.7 172.34 411.7 174 L 411.7 188 C 411.7 189.66 410.36 191 408.7 191 L 255.61 191 C 253.95 191 252.61 189.66 252.61 188 L 252.61 174 C 252.61 172.34 253.95 171 255.61 171 Z" fill="#5B8DBE" stroke="#D9704C" stroke-width="2"/>
+  <text x="332.15" y="183.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Create tests for parser</text>
+  <path d="M 414.7 195 L 631.43 195 C 633.08 195 634.43 196.34 634.43 198 L 634.43 212 C 634.43 213.66 633.08 215 631.43 215 L 414.7 215 C 413.04 215 411.7 213.66 411.7 212 L 411.7 198 C 411.7 196.34 413.04 195 414.7 195 Z" fill="#D9704C" stroke="#D9704C" stroke-width="1"/>
+  <text x="523.06" y="207.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#000000" text-anchor="middle">Future task in critical line</text>
+  <path d="M 637.43 219 L 695.06 219 C 696.72 219 698.06 220.34 698.06 222 L 698.06 236 C 698.06 237.66 696.72 239 695.06 239 L 637.43 239 C 635.77 239 634.43 237.66 634.43 236 L 634.43 222 C 634.43 220.34 635.77 219 637.43 219 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="703.06" y="231.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Create tests for renderer</text>
+  <path d="M 701.06 243 L 726.88 243 C 728.54 243 729.88 244.34 729.88 246 L 729.88 260 C 729.88 261.66 728.54 263 726.88 263 L 701.06 263 C 699.41 263 698.06 261.66 698.06 260 L 698.06 246 C 698.06 244.34 699.41 243 701.06 243 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="734.88" y="255.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Add to mermaid</text>
+  <polygon points="729.88,267 739.88,277 729.88,287 719.88,277" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="744.88" y="279.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Functionality added</text>
+  <text x="22" y="333.88" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#EBEBF2">Documentation</text>
+  <path d="M 191.97 297 L 281.43 297 C 283.08 297 284.43 298.34 284.43 300 L 284.43 314 C 284.43 315.66 283.08 317 281.43 317 L 191.97 317 C 190.32 317 188.97 315.66 188.97 314 L 188.97 300 C 188.97 298.34 190.32 297 191.97 297 Z" fill="#5B8DBE" stroke="#5B8DBE" stroke-width="1"/>
+  <text x="289.43" y="309.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Describe gantt syntax</text>
+  <path d="M 351.06 321 L 371.58 321 C 373.24 321 374.58 322.34 374.58 324 L 374.58 338 C 374.58 339.66 373.24 341 371.58 341 L 351.06 341 C 349.41 341 348.06 339.66 348.06 338 L 348.06 324 C 348.06 322.34 349.41 321 351.06 321 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="379.58" y="333.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Add gantt diagram to demo page</text>
+  <path d="M 351.06 345 L 408.7 345 C 410.36 345 411.7 346.34 411.7 348 L 411.7 362 C 411.7 363.66 410.36 365 408.7 365 L 351.06 365 C 349.41 365 348.06 363.66 348.06 362 L 348.06 348 C 348.06 346.34 349.41 345 351.06 345 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="416.7" y="357.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Add another diagram to demo page</text>
+  <text x="22" y="411.88" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#EBEBF2">Last section</text>
+  <path d="M 414.7 375 L 504.15 375 C 505.81 375 507.15 376.34 507.15 378 L 507.15 392 C 507.15 393.66 505.81 395 504.15 395 L 414.7 395 C 413.04 395 411.7 393.66 411.7 392 L 411.7 378 C 411.7 376.34 413.04 375 414.7 375 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="512.15" y="387.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Describe gantt syntax</text>
+  <path d="M 573.79 399 L 594.31 399 C 595.96 399 597.31 400.34 597.31 402 L 597.31 416 C 597.31 417.66 595.96 419 594.31 419 L 573.79 419 C 572.13 419 570.79 417.66 570.79 416 L 570.79 402 C 570.79 400.34 572.13 399 573.79 399 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="602.31" y="411.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Add gantt diagram to demo page</text>
+  <path d="M 600.31 423 L 657.94 423 C 659.6 423 660.94 424.34 660.94 426 L 660.94 440 C 660.94 441.66 659.6 443 657.94 443 L 600.31 443 C 598.65 443 597.31 441.66 597.31 440 L 597.31 426 C 597.31 424.34 598.65 423 600.31 423 Z" fill="#9F86D6" stroke="#9F86D6" stroke-width="1"/>
+  <text x="665.94" y="435.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">Add another diagram to demo page</text>
+  </g>
+  <text x="429.67" y="21.73" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#EBEBF2" text-anchor="middle">Adding GANTT diagram functionality to mermaid</text>
+</svg>
