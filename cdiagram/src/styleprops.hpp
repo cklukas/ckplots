@@ -56,13 +56,18 @@ StyleProps parse_style_props(std::string_view text, const RenderOptions& options
 class StyleSheet {
 public:
     void define(const std::string& name, const StyleProps& props);   ///< classDef
-    void assign(const std::string& element, std::string cls);        ///< class / :::
+    /// class / :::, written on source line `line`
+    void assign(const std::string& element, std::string cls, std::size_t line = 0);
     void style(const std::string& element, const StyleProps& props); ///< style
     StyleProps resolve(const std::string& element) const;
+    /// Report the classes that elements are given but no classDef defines:
+    /// they change nothing, which the author should know.
+    void report_undefined(const RenderOptions& options, std::string_view what) const;
 
 private:
     std::map<std::string, StyleProps> defs_;
     std::map<std::string, std::vector<std::string>> classes_;
+    std::map<std::string, std::size_t> class_lines_; ///< where each was first used
     std::map<std::string, StyleProps> direct_;
 };
 
@@ -77,8 +82,8 @@ std::vector<std::string> split_style_entries(std::string_view text);
 
 /// Parse one of the three shared styling statements when `line` is one:
 ///   classDef <name[,name]> k:v,...
-///   <assign_keyword> <id[,id]> <class>     (either `class` or `cssClass`)
-///   style <id> k:v,...
+///   <assign_keyword> <id[,id]> <class[,class]>   (either `class` or `cssClass`)
+///   style <id[,id]> k:v,...
 /// Records the result in `sheet` and returns true; returns false when the
 /// line is none of these. Malformed statements are diagnosed and consumed
 /// (returns true) — they must never fall through to a builder's node
@@ -90,7 +95,7 @@ bool parse_style_statement(const std::string& line, StyleSheet& sheet,
 /// Strip a trailing `:::class` annotation from an element token, recording
 /// the assignment in `sheet` under the stripped identifier. Repeatable
 /// (`Foo:::a:::b`); returns the bare element identifier.
-std::string take_class_annotations(std::string token, StyleSheet& sheet);
+std::string take_class_annotations(std::string token, StyleSheet& sheet, std::size_t line = 0);
 
 /// As above, but collects the class names instead of assigning them — for
 /// callers whose element key differs from the stripped token (ER aliases:

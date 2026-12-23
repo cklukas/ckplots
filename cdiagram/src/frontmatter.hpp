@@ -46,6 +46,9 @@ public:
     std::optional<std::string> text(std::string_view key) const;
     std::optional<double> number(std::string_view key) const;
     std::optional<bool> boolean(std::string_view key) const;
+    /// The block at config.<section>.<key>, for keys the author names (a
+    /// colour per node); null when it is absent or no block.
+    const cworks::YamlNode* map(std::string_view key) const;
 
     /// The same for a key that stands directly under `config:` and applies to
     /// every diagram type (`wrap`, `markdownAutoWrap`).

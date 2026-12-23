@@ -7,7 +7,8 @@ C++20 library that needs nothing but the standard library.
   syntax: flowchart, sequence, class, state, entity-relationship, requirement,
   C4, mindmap, ZenUML, pie, XY chart, radar, quadrant, Gantt, timeline, user
   journey, kanban, Sankey, treemap, packet, block, architecture, git graph,
-  and a table heatmap. The XY chart and the heatmap carry extensions Mermaid's
+  and a table heatmap. [Mermaid support](docs/mermaid-support.md) lists what is
+  read of each type. The XY chart and the heatmap carry extensions Mermaid's
   own renderers do not have (see [the syntax extensions](docs/syntax-extensions.md)).
 - **Charts**: a figure and axes model with line, scatter, bar, area, step,
   histogram, box, violin, heatmap, contour, vector field, colour grid, pie,

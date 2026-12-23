@@ -76,6 +76,9 @@ struct SankeyChart {
     SankeyAlignment alignment = SankeyAlignment::Justify;
     SankeyOrder order = SankeyOrder::Auto;
     SankeyLinkColor link_color = SankeyLinkColor::Default;
+    /// The one colour of the ribbons in SankeyLinkColor::Default; the theme's
+    /// muted colour when absent.
+    std::optional<Color> ribbon_color;
 
     SankeyChart& node(std::string id, std::string label,
                       std::optional<Color> color = std::nullopt);
@@ -100,6 +103,14 @@ struct TreemapNode {
     /// rotating per-branch palette, unchanged.
     std::optional<double> color_value;
     std::vector<TreemapNode> children;
+    /// The colour of this node's tile, or of a branch's frame, in place of
+    /// the palette's; a colour measure wins over it. `text_color` is that of
+    /// its label, picked to be readable on the tile when absent.
+    std::optional<Color> fill;
+    std::optional<Color> text_color;
+    /// A second line under the label (the value, say), left out where there
+    /// is no room for it.
+    std::string caption;
     /// Optional caller-owned native hit identity. Zero omits the target.
     /// The layout reports the actual inset tile or branch rectangle through
     /// collect_hit_regions(); this metadata never changes exported graphics.

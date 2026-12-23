@@ -36,11 +36,11 @@ namespace {
 
 using namespace sequence;
 
-constexpr const char* kType = "sequence";
 
 constexpr double kMargin = 20.0;
 constexpr double kBarWidth = 8.0;     // an activation
 constexpr double kBarShift = 5.0;     // one activation on top of another
+constexpr double kShortBar = 16.0;    // one that ends where it begins
 constexpr double kHeadLength = 10.0;  // of an arrowhead
 constexpr double kHeadSpread = 8.0;
 constexpr double kSelfWidth = 44.0;   // the loop of a message to oneself
@@ -57,6 +57,7 @@ constexpr double kCentralRadius = 4.5;
 /// How the texts of one diagram are set.
 struct Texts {
     const RenderOptions& options;
+    const char* type; ///< the diagram's, for messages
     Font font;
     double width = 150.0; ///< a wrapped text's column
     bool wrap = false;    ///< whether texts wrap that say nothing about it
@@ -65,8 +66,18 @@ struct Texts {
 
     Label label(const Text& text, double wrap_width,
                 LongWords long_words = LongWords::Keep) const {
-        return make_label(text.source, LabelSite{&options, kType, text.line},
-                          {font, wrap_width, long_words, 0.0}, kFreeText);
+        const LabelSite site{&options, type, text.line};
+        RichText lines = parse_label(text.source, site, kFreeText);
+        if (!text.remark.empty()) {
+            // Remarks are Markdown, the text under them is not.
+            RichText remark = parse_label("`" + text.remark + "`", site);
+            for (RichLine& line : remark.lines)
+                for (TextRun& run : line) run.style.italic = true;
+            if (!lines.empty())
+                remark.lines.insert(remark.lines.end(), lines.lines.begin(), lines.lines.end());
+            lines = std::move(remark);
+        }
+        return Label(lines, {font, wrap_width, long_words, 0.0});
     }
     /// The text at its own width, or in a column where it asks for one.
     Label natural(const Text& text, double available) const {
@@ -182,6 +193,7 @@ const char* block_word(BlockType type) {
     case BlockType::Par: return "par";
     case BlockType::Critical: return "critical";
     case BlockType::Break: return "break";
+    case BlockType::Try: return "try";
     case BlockType::Band: break;
     }
     return "";
@@ -199,13 +211,12 @@ struct Placed {
 
 class Layout {
 public:
-    Layout(const Document& source, const RenderOptions& options)
-        : options_(options), matter_(source, options, "sequence"), style_(style_for(options)),
-          texts_{options, options.theme.base_font()} {
+    Layout(Model model, const FrontMatter& matter, const RenderOptions& options, const char* type)
+        : options_(options), type_(type), matter_(matter), style_(style_for(options)),
+          texts_{options, type, options.theme.base_font()}, model_(std::move(model)) {
         texts_.wrap = matter_.boolean("wrap").value_or(
             matter_.shared_boolean("wrap").value_or(false));
         texts_.width = matter_.wrap_width("width", 150.0);
-        model_ = parse(source, options, matter_.boolean("showSequenceNumbers").value_or(false));
         number_font_ = texts_.font.with_size(std::max(8.0, texts_.font.size - 3.0));
         number_font_.weight = cplot::FontWeight::Bold;
         mirrored_ = matter_.boolean("mirrorActors").value_or(false);
@@ -229,7 +240,7 @@ private:
         if (!value || *value == "center") return HAlign::Center;
         if (*value == "left") return HAlign::Left;
         if (*value == "right") return HAlign::Right;
-        diagnose_unrecognized(options_, kType, 1, *value, {"left", "center", "right"});
+        diagnose_unrecognized(options_, type_, 1, *value, {"left", "center", "right"});
         return HAlign::Center;
     }
 
@@ -302,13 +313,15 @@ private:
             head.kind = participant.kind;
             // One pair of quotes only keeps a name such as "end" from being
             // read as a keyword.
-            const LabelSite site{&options_, kType, participant.label.line};
+            const LabelSite site{&options_, type_, participant.label.line};
             head.label = make_label(participant.label.source, site,
                                     {texts_.font,
                                      texts_.wraps(participant.label)
                                          ? std::max(40.0, texts_.width - 20.0) : 0.0},
                                     {true, false});
-            if (head.boxed()) {
+            if (head.kind == ActorKind::Outside) {
+                head.w = 2.0;
+            } else if (head.boxed()) {
                 double side = 28.0;
                 if (head.kind == ActorKind::Queue) side += 20.0;
                 head.w = std::max(min_w, head.label.width() + side);
@@ -418,7 +431,7 @@ private:
             group_extra_.push_back(0.0);
             if (!group.has_members) {
                 diagnose(options_, cworks::Diagnostic::Severity::Warning,
-                         at_line(kType, group.label.line, "a box without participants (ignored)"));
+                         at_line(type_, group.label.line, "a box without participants (ignored)"));
                 continue;
             }
             const double span = columns.distance(group.first, group.last) +
@@ -547,8 +560,9 @@ private:
     }
 
     Label bracketed(const Text& text, double wrap_width) const {
-        if (text.source.empty()) return {};
-        return texts_.label({"[" + text.source + "]", text.wrap, text.line}, wrap_width);
+        if (text.source.empty() && text.remark.empty()) return {};
+        return texts_.label({text.source.empty() ? "" : "[" + text.source + "]", text.wrap,
+                             text.line, text.remark}, wrap_width);
     }
 
     double group_left(std::size_t g) const {
@@ -595,14 +609,19 @@ private:
         const auto deactivate = [&](std::size_t actor, double at, std::size_t line) {
             if (active[actor].empty()) {
                 diagnose(options_, cworks::Diagnostic::Severity::Warning,
-                         at_line(kType, line, "participant '" +
+                         at_line(type_, line, "participant '" +
                                                   excerpt(model_.participants[actor].id) +
                                                   "' is not active here (ignored)"));
                 return;
             }
             const double top = active[actor].back();
             active[actor].pop_back();
-            bars_.push_back({actor, top, std::max(at, top + 8.0), active[actor].size()});
+            bars_.push_back({actor, top, std::max(at, top + kShortBar), active[actor].size()});
+        };
+        // An activation begins at the message that brings it, but never on top
+        // of the head of a participant that this message creates.
+        const auto activate = [&](std::size_t actor, double at) {
+            active[actor].push_back(std::max(at, life_top_[actor]));
         };
         const auto place_created = [&](std::size_t actor, double middle) {
             created_[actor] = true;
@@ -649,7 +668,7 @@ private:
             case StepKind::Destroy: destroying = step.actor; break;
             case StepKind::Activate:
                 if (anchor < 0.0) y += 4.0;
-                active[step.actor].push_back(anchor < 0.0 ? y : anchor);
+                activate(step.actor, anchor < 0.0 ? y : anchor);
                 break;
             case StepKind::Deactivate:
                 deactivate(step.actor, anchor < 0.0 ? y : anchor, step.line);
@@ -670,7 +689,7 @@ private:
                 }
                 creating.reset();
                 anchor = placed.y + placed.loop;
-                if (step.activates) active[step.to].push_back(anchor);
+                if (step.activates) activate(step.to, anchor);
                 if (step.deactivates)
                     deactivate(step.from, step.from == step.to ? anchor : placed.y, step.line);
                 if (destroying) {
@@ -700,7 +719,7 @@ private:
             while (!active[i].empty()) {
                 const double top = active[i].back();
                 active[i].pop_back();
-                bars_.push_back({i, top, std::max(bottom_ - 6.0, top + 8.0), active[i].size()});
+                bars_.push_back({i, top, std::max(bottom_ - 6.0, top + kShortBar), active[i].size()});
             }
         }
         std::stable_sort(bars_.begin(), bars_.end(),
@@ -767,7 +786,8 @@ private:
         ShapeStyle lifeline = painted(std::nullopt, style_.grid);
         lifeline.dash = cplot::DashPattern{{3.0, 3.0}};
         for (std::size_t i = 0; i < heads_.size(); ++i)
-            canvas_.line({X(x_[i]), life_top_[i]}, {X(x_[i]), life_bottom_[i]}, lifeline);
+            if (heads_[i].kind != ActorKind::Outside)
+                canvas_.line({X(x_[i]), life_top_[i]}, {X(x_[i]), life_bottom_[i]}, lifeline);
         for (std::size_t i = 0; i < heads_.size(); ++i) {
             draw_head(i, head_tops_[i], true);
             if (mirrored_ && !destroyed_[i]) draw_head(i, bottom_, false);
@@ -804,6 +824,7 @@ private:
 
     void draw_head(std::size_t index, double top, bool first) {
         const HeadBox& head = heads_[index];
+        if (head.kind == ActorKind::Outside) return;
         const Participant& participant = model_.participants[index];
         const double x = X(x_[index]);
         const RectF box{x - head.w / 2.0, top, head.w, head.h};
@@ -895,7 +916,8 @@ private:
         }
         case ActorKind::Box:
         case ActorKind::Collections:
-        case ActorKind::Queue: break;
+        case ActorKind::Queue:
+        case ActorKind::Outside: break;
         }
     }
 
@@ -1073,7 +1095,8 @@ private:
     }
 
     const RenderOptions& options_;
-    FrontMatter matter_;
+    const char* const type_;
+    const FrontMatter& matter_;
     DiagramStyle style_;
     Texts texts_;
     Font number_font_{};
@@ -1102,8 +1125,15 @@ private:
 
 } // namespace
 
+cplot::Scene sequence::draw(Model model, const FrontMatter& matter, const RenderOptions& options,
+                            const char* type) {
+    return Layout(std::move(model), matter, options, type).build();
+}
+
 cplot::Scene build_sequence(const Document& source, const RenderOptions& options) {
-    return Layout(source, options).build();
+    const FrontMatter matter(source, options, "sequence");
+    Model model = parse(source, options, matter.boolean("showSequenceNumbers").value_or(false));
+    return sequence::draw(std::move(model), matter, options, "sequence");
 }
 
 } // namespace cdiagram::detail

@@ -2,11 +2,16 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Packet diagram (`packet-beta`): named bit fields laid out on a 32-bit
-// grid, wrapping across rows. Pure geometry — deterministic.
+// Packet diagram (`packet`): named bit fields laid out in rows of 32 bits,
+// a field that crosses the end of a row going on in the next. Pure geometry,
+// deterministic.
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cworks/app_error.hpp>
@@ -14,10 +19,11 @@
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
-#include "frontmatter.hpp"
 #include "canvas.hpp"
 #include "cdiagram/error.hpp"
 #include "diagnostics.hpp"
+#include "frontmatter.hpp"
+#include "label.hpp"
 #include "source.hpp"
 #include "style.hpp"
 
@@ -25,67 +31,99 @@ namespace cdiagram::detail {
 
 namespace {
 
+constexpr const char* kType = "packet";
+constexpr int kLastBit = 65535;
+constexpr double kLabelPad = 12.0;
+
 struct Field {
     int start = 0;
     int end = 0;
-    std::string label;
+    RichText label;
 };
+
+/// The bits a field takes in one row.
+struct Piece {
+    std::size_t field = 0;
+    int row = 0;
+    int first = 0; ///< columns of the row
+    int last = 0;
+    int bits() const { return last - first + 1; }
+};
+
+/// `0-15`, `106` or `+16`; the last one begins where the field before ended.
+std::optional<std::pair<std::int64_t, std::int64_t>> read_range(const std::string& text,
+                                                                 std::int64_t next) {
+    std::int64_t first = 0, last = 0;
+    if (text.starts_with('+')) {
+        std::int64_t count = 0;
+        if (!cworks::parse_int(cworks::trim(text.substr(1)), count) || count < 1) return std::nullopt;
+        if (count > kLastBit + 1) count = kLastBit + 2;
+        return std::pair{next, next + count - 1};
+    }
+    const std::size_t dash = text.find('-');
+    if (!cworks::parse_int(cworks::trim(text.substr(0, dash)), first)) return std::nullopt;
+    last = first;
+    if (dash != std::string::npos && !cworks::parse_int(cworks::trim(text.substr(dash + 1)), last))
+        return std::nullopt;
+    // A range is written upwards: 7-0 names no bits.
+    if (first < 0 || last < first) return std::nullopt;
+    return std::pair{first, last};
+}
+
+std::vector<Field> parse_packet(const Document& source, const RenderOptions& options) {
+    static const std::vector<std::string> kKnown = {"title"};
+    std::vector<Field> fields;
+    std::vector<bool> taken;
+    std::int64_t next = 0;
+    for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
+        const std::size_t colon = line.text.find(':');
+        if (colon == std::string::npos) return false;
+        const auto range = read_range(cworks::trim(line.text.substr(0, colon)), next);
+        if (!range) return false;
+        const auto [first, last] = *range;
+        if (last > kLastBit)
+            throw Error(cworks::validation_failed(
+                at_line(kType, line.number, "bit positions must not exceed 65535")));
+        const auto from = static_cast<std::size_t>(first), to = static_cast<std::size_t>(last);
+        if (taken.size() <= to) taken.resize(to + 1, false);
+        for (std::size_t bit = from; bit <= to; ++bit)
+            if (taken[bit]) {
+                diagnose(options, cworks::Diagnostic::Severity::Warning,
+                         at_line(kType, line.number,
+                                 "'" + excerpt(line.text) + "' uses bit " + std::to_string(bit) +
+                                     ", which a field above already has (ignored)"));
+                return true;
+            }
+        std::fill(taken.begin() + first, taken.begin() + last + 1, true);
+        next = last + 1;
+        fields.push_back({static_cast<int>(first), static_cast<int>(last),
+                          parse_label(cworks::trim(line.text.substr(colon + 1)),
+                                      {&options, kType, line.number})});
+        return true;
+    });
+    if (fields.empty()) throw Error(cworks::validation_failed("packet: no fields"));
+    return fields;
+}
+
+/// Width of the longest word: what a label needs at least.
+double widest_word(const RichText& text, const Font& font) {
+    double width = 0.0;
+    const std::string plain = text.plain();
+    for (std::size_t at = 0; at < plain.size();) {
+        const std::size_t end = std::min(plain.find(' ', at), plain.size());
+        width = std::max(width, text_width(std::string_view(plain).substr(at, end - at), font));
+        at = end + 1;
+    }
+    return width;
+}
 
 } // namespace
 
 cplot::Scene build_packet(const Document& source, const RenderOptions& options) {
-    const FrontMatter matter(source, options, "packet");
+    const FrontMatter matter(source, options, kType);
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
-    const std::vector<SourceLine> lines = significant_lines(source);
-    // `title` is valid packet-beta but carries no geometry; every other
-    // token is a near-miss of it. The did-you-mean list stays minimal.
-    static const std::vector<std::string> kKnown = {"title"};
-    std::vector<Field> fields;
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& line = lines[li].text;
-        const std::size_t number = lines[li].number;
-        const std::size_t colon = line.find(':');
-        if (colon == std::string::npos) {
-            // A field line is `range: label`; a colon-less line is either the
-            // `title` directive (recognised, not rendered) or noise. Report it
-            // rather than dropping it in silence (never-silently-drop charter).
-            const std::string keyword = line.substr(0, line.find_first_of(" \t"));
-            if (keyword == "title")
-                diagnose_unsupported(options, "packet-beta", number, "title",
-                                     "titles are not rendered");
-            else
-                diagnose_unrecognized(options, "packet-beta", number, keyword, kKnown);
-            continue;
-        }
-        const std::string range = cworks::trim(line.substr(0, colon));
-        const std::string label = unquote(cworks::trim(line.substr(colon + 1)));
-        std::int64_t s = 0, e = 0;
-        const std::size_t dash = range.find('-');
-        if (dash == std::string::npos) {
-            if (!cworks::parse_int(range, s)) {
-                diagnose_unrecognized(options, "packet-beta", number, range, kKnown);
-                continue;
-            }
-            e = s;
-        } else {
-            if (!cworks::parse_int(range.substr(0, dash), s) ||
-                !cworks::parse_int(range.substr(dash + 1), e)) {
-                diagnose_unrecognized(options, "packet-beta", number, range, kKnown);
-                continue;
-            }
-        }
-        // Guard the geometry: a reversed or negative range (`7-0`, `-1`) used
-        // to store {start=7,end=0} and fabricate an overlapping/degenerate
-        // cell. Report the bad span rather than emit wrong output.
-        if (s < 0 || e < s) {
-            diagnose_unrecognized(options, "packet-beta", number, range, kKnown);
-            continue;
-        }
-        if (e > 65535) throw Error(cworks::validation_failed("packet: bit positions must not exceed 65535"));
-        fields.push_back({static_cast<int>(s), static_cast<int>(e), label});
-    }
-    if (fields.empty()) throw Error(cworks::validation_failed("packet: no fields"));
+    const std::vector<Field> fields = parse_packet(source, options);
 
     // Mermaid packet configuration; each key feeds the constant it names.
     const double configured_bits = matter.number("bitsPerRow").value_or(32.0);
@@ -93,83 +131,119 @@ cplot::Scene build_packet(const Document& source, const RenderOptions& options) 
         throw Error(cworks::validation_failed("packet: bitsPerRow must be between 1 and 1024"));
     const int bits_per_row = static_cast<int>(configured_bits);
     const bool show_bits = matter.boolean("showBits").value_or(true);
+    bool highest_first = false;
+    if (const std::optional<std::string> order = matter.text("bitOrder")) {
+        highest_first = *order == "descending";
+        if (!highest_first && *order != "ascending")
+            diagnose_unsupported(options, kType, 1, "bitOrder: " + *order,
+                                 "expects ascending or descending");
+    }
+
+    std::vector<Piece> pieces;
+    int rows = 0;
+    for (std::size_t i = 0; i < fields.size(); ++i)
+        for (int row = fields[i].start / bits_per_row; row <= fields[i].end / bits_per_row; ++row) {
+            const int offset = row * bits_per_row;
+            pieces.push_back({i, row, std::max(fields[i].start, offset) - offset,
+                              std::min(fields[i].end, offset + bits_per_row - 1) - offset});
+            rows = std::max(rows, row + 1);
+        }
+    if (rows > 1024) throw Error(cworks::validation_failed("packet: exceeds 1024 rows"));
 
     const Font font = theme.base_font();
     const Font small = font.with_size(font.size - 2.0);
     const double margin = 22.0;
-    const double row_h = std::max(16.0, matter.number("rowHeight").value_or(34.0));
     const double row_gap = show_bits ? 20.0 : 8.0;  // room for bit-number labels
 
-    // One bit is 17px wide by default, but widen every cell uniformly so
-    // that each field's centered label fits within its span. A field
-    // covering `span_bits` bits gets `span_bits * cell_w` px, so it fits
-    // when cell_w >= (text_width(label) + pad) / span_bits.
-    const double label_pad = 12.0;
-    double cell_w = std::max(4.0, matter.number("bitWidth").value_or(17.0));
-    for (const Field& f : fields) {
-        const int span_bits = std::max(1, f.end - f.start + 1);
-        cell_w = std::max(cell_w, (text_width(f.label, font) + label_pad) / span_bits);
+    // A bit is 17 px wide, and all bits are wider together where a word would
+    // not fit its field, up to twice that and a bit more: 32 of them make a
+    // wide picture. A name that would need more stands upright instead. Labels
+    // of several words wrap, and the rows are as high as the tallest needs.
+    constexpr double kWidestBit = 36.0;
+    const double bit_width = std::max(4.0, matter.number("bitWidth").value_or(17.0));
+    double cell_w = bit_width;
+    std::vector<int> widest(fields.size(), 0); ///< bits of each field's longest piece
+    for (const Piece& piece : pieces)
+        widest[piece.field] = std::max(widest[piece.field], piece.bits());
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        const double level = (widest_word(fields[i].label, font) + kLabelPad) / widest[i];
+        const double turned = (Label(fields[i].label, LabelStyle{font}).height() + 2.0) / widest[i];
+        cell_w = std::max(cell_w, level <= std::max(kWidestBit, bit_width) ? level : turned);
     }
 
-    int max_bit = 0;
-    for (const Field& f : fields) max_bit = std::max(max_bit, f.end);
-    const int rows = max_bit / bits_per_row + 1;
-    if (rows > 1024) throw Error(cworks::validation_failed("packet: exceeds 1024 rows"));
+    // Every piece shows its field's name, as far as it has room for it; at
+    // least the longest one has.
+    double row_h = std::max(16.0, matter.number("rowHeight").value_or(34.0));
+    std::vector<Label> labels;
+    std::vector<bool> upright(pieces.size(), false);
+    for (const Piece& piece : pieces) {
+        const double room = piece.bits() * cell_w - kLabelPad / 2.0;
+        const bool longest = piece.bits() == widest[piece.field];
+        const bool narrow = widest_word(fields[piece.field].label, font) > room;
+        if (narrow && !longest) {
+            labels.emplace_back();
+            continue;
+        }
+        if (Label turned(fields[piece.field].label, LabelStyle{font});
+            narrow && turned.height() <= piece.bits() * cell_w) {
+            upright[labels.size()] = true;
+            row_h = std::max(row_h, turned.width() + 12.0);
+            labels.push_back(std::move(turned));
+            continue;
+        }
+        labels.emplace_back(fields[piece.field].label,
+                            LabelStyle{font, std::max(room, 1.0), LongWords::Break, 0.0});
+        row_h = std::max(row_h, labels.back().height() + 10.0);
+    }
 
     Canvas canvas;
     canvas.background = sty.page;
     canvas.width = margin * 2.0 + bits_per_row * cell_w;
     canvas.height = margin * 2.0 + rows * (row_h + row_gap);
 
-    for (std::size_t fi = 0; fi < fields.size(); ++fi) {
-        const Field& f = fields[fi];
-        const Color col = sty.series(fi);
-        RectF region_bounds;
-        bool has_region = false;
-        for (int r = f.start / bits_per_row; r <= f.end / bits_per_row; ++r) {
-            const int col_start = std::max(f.start, r * bits_per_row) - r * bits_per_row;
-            const int col_end = std::min(f.end, r * bits_per_row + bits_per_row - 1) -
-                                r * bits_per_row;
-            const double x = margin + col_start * cell_w;
-            const double w = (col_end - col_start + 1) * cell_w;
-            const double y = margin + row_gap + r * (row_h + row_gap);
-            const RectF segment{x, y, w, row_h};
-            if (!has_region) {
-                region_bounds = segment;
-                has_region = true;
-            } else {
-                const double min_x = std::min(region_bounds.x, segment.x);
-                const double min_y = std::min(region_bounds.y, segment.y);
-                const double max_x = std::max(region_bounds.x + region_bounds.w,
-                                              segment.x + segment.w);
-                const double max_y = std::max(region_bounds.y + region_bounds.h,
-                                              segment.y + segment.h);
-                region_bounds = {min_x, min_y, max_x - min_x, max_y - min_y};
-            }
-            ShapeStyle cell;
-            cell.fill = col.with_alpha(0.18);
-            cell.stroke = col;
-            cell.stroke_width = 1.0;
-            canvas.rect(segment, cell);
-            canvas.text({x + w / 2.0, y + row_h / 2.0}, f.label, font, sty.text,
-                        HAlign::Center, VAlign::Middle);
-            // Bit indices above the segment ends.
-            if (show_bits) {
-                const int abs_start = r * bits_per_row + col_start;
-                const int abs_end = r * bits_per_row + col_end;
-                canvas.text({x + 2.0, y - 3.0}, cworks::format_int(abs_start), small,
-                            sty.muted, HAlign::Left, VAlign::Bottom);
-                if (abs_end != abs_start)
-                    canvas.text({x + w - 2.0, y - 3.0}, cworks::format_int(abs_end), small,
-                                sty.muted, HAlign::Right, VAlign::Bottom);
-            }
+    std::vector<std::optional<RectF>> bounds(fields.size());
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const Piece& piece = pieces[i];
+        const int column = highest_first ? bits_per_row - 1 - piece.last : piece.first;
+        const RectF box{margin + column * cell_w,
+                        margin + row_gap + piece.row * (row_h + row_gap),
+                        piece.bits() * cell_w, row_h};
+        const Color col = sty.series(piece.field);
+        ShapeStyle cell;
+        cell.fill = col.with_alpha(0.18);
+        cell.stroke = col;
+        cell.stroke_width = 1.0;
+        canvas.rect(box, cell);
+        labels[i].draw(canvas, {box.x + box.w / 2.0, box.y + row_h / 2.0}, sty.text,
+                       HAlign::Center, VAlign::Middle, upright[i] ? -90.0 : 0.0);
+        std::optional<RectF>& all = bounds[piece.field];
+        if (all) {
+            const double x = std::min(all->x, box.x);
+            all = RectF{x, all->y, std::max(all->x + all->w, box.x + box.w) - x,
+                        box.y + box.h - all->y};
+        } else {
+            all = box;
         }
-        if (options.regions != nullptr && has_region) {
-            options.regions->push_back(
-                {"#" + std::to_string(fi), 0 /* HitRole::Node */, region_bounds});
+        // Bit indices above both ends, or in the middle of a single bit.
+        if (!show_bits) continue;
+        int left = piece.row * bits_per_row + piece.first;
+        int right = piece.row * bits_per_row + piece.last;
+        if (highest_first) std::swap(left, right);
+        const std::string first = cworks::format_int(left), last = cworks::format_int(right);
+        const double y = box.y - 3.0;
+        if (left == right ||
+            text_width(first, small) + text_width(last, small) + 6.0 > box.w) {
+            canvas.text({box.x + box.w / 2.0, y}, left == right ? first : first + "–" + last, small,
+                        sty.muted, HAlign::Center, VAlign::Bottom);
+        } else {
+            canvas.text({box.x + 2.0, y}, first, small, sty.muted, HAlign::Left, VAlign::Bottom);
+            canvas.text({box.x + box.w - 2.0, y}, last, small, sty.muted, HAlign::Right,
+                        VAlign::Bottom);
         }
     }
-
+    if (options.regions != nullptr)
+        for (std::size_t i = 0; i < fields.size(); ++i)
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, *bounds[i]});
     return canvas.bake();
 }
 

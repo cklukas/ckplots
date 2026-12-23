@@ -2,22 +2,30 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Mindmap (`mindmap`): an indentation-defined idea tree, laid out
-// left-to-right with the layered engine and coloured per top-level
-// branch. Deterministic.
+// Mindmap (`mindmap`): a tree of ideas written by indentation, drawn from
+// left to right and coloured by the branches of its root. A tree needs no
+// general graph layout: every node stands in the middle of what it leads to.
+// Deterministic, linear in the number of nodes, and without recursion, so
+// depth costs nothing.
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/app_error.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
 #include "canvas.hpp"
 #include "cdiagram/error.hpp"
-#include "dag_layout.hpp"
 #include "diagnostics.hpp"
+#include "frontmatter.hpp"
+#include "label.hpp"
 #include "links.hpp"
 #include "source.hpp"
 #include "style.hpp"
@@ -26,257 +34,310 @@ namespace cdiagram::detail {
 
 namespace {
 
-enum class MShape { Round, Circle, Rect, Hexagon, Cloud, Bang };
+constexpr const char* kType = "mindmap";
 
-struct MNode {
-    std::string label;
-    MShape shape = MShape::Round;
+enum class Shape { Round, Circle, Rect, Hexagon, Cloud, Bang };
+
+struct Node {
+    std::string id;
+    std::string text; ///< source text of the label
+    Shape shape = Shape::Round;
     int parent = -1;
-    int depth = 0;
-    int branch = -1;  // top-level subtree index (for colouring)
-    DagNodeSize size;
+    std::size_t depth = 0;
+    std::size_t branch = 0; ///< which of the root's subtrees; meaningless for the root
+    std::size_t line = 0;
 };
 
-/// Parsed mindmap: the idea tree plus the hyperlink table. A `click`
-/// directive keys a link on the node's label text, looked up at draw time.
-struct MModel {
-    std::vector<MNode> nodes;
-    LinkTable links;  ///< node label -> hyperlink (click …)
+struct Mindmap {
+    std::vector<Node> nodes; ///< parents before their children
+    LinkTable links;         ///< node id or label -> hyperlink (click …)
 };
 
-/// A node's label and shape. Mermaid mindmap nodes are written
-/// `id((label))`, `id[label]`, `id(label)` or plain `label` — the shape
-/// wrapper follows an optional id prefix and ends the string.
-std::string node_label(const std::string& raw, MShape& shape) {
-    const std::string s = cworks::trim(raw);
-    const auto ends = [&](const char* c) {
-        const std::string close = c;
-        return s.size() >= close.size() &&
-               s.compare(s.size() - close.size(), close.size(), close) == 0;
+/// `id((label))`, `id[label]`, `id(label)`, `id{{label}}`, `id)label(`,
+/// `id))label((` or just the label.
+void read_shape(const std::string& text, Node& node) {
+    struct Delimiters {
+        std::string_view open, close;
+        Shape shape;
     };
-    const auto between = [&](const char* open, std::size_t close_len) -> std::string {
-        const std::size_t p = s.find(open);
-        const std::size_t open_len = std::string(open).size();
-        if (p == std::string::npos || p + open_len > s.size() - close_len) return s;
-        return cworks::trim(s.substr(p + open_len, s.size() - close_len - p - open_len));
-    };
-    if (ends("))")) {
-        shape = MShape::Circle;
-        return between("((", 2);
-    }
-    if (ends("}}")) {
-        shape = MShape::Hexagon;
-        return between("{{", 2);
-    }
-    if (ends("((")) {  // bang: id))text((
-        shape = MShape::Bang;
-        return between("))", 2);
-    }
-    if (ends("]")) {
-        shape = MShape::Rect;
-        return between("[", 1);
-    }
-    if (ends(")")) {
-        shape = MShape::Round;
-        return between("(", 1);
-    }
-    if (ends("(")) {  // cloud: id)text(
-        shape = MShape::Cloud;
-        return between(")", 1);
-    }
-    shape = MShape::Round;
-    return s;
+    // The longer ones first: every `((` begins with a `(`.
+    static constexpr Delimiters kShapes[] = {
+        {"((", "))", Shape::Circle},  {"{{", "}}", Shape::Hexagon}, {"))", "((", Shape::Bang},
+        {"[", "]", Shape::Rect},      {"(", ")", Shape::Round},     {")", "(", Shape::Cloud}};
+    const std::size_t first = text.find_first_of("([{)");
+    if (first != std::string::npos)
+        for (const Delimiters& shape : kShapes) {
+            if (text.compare(first, shape.open.size(), shape.open) != 0 ||
+                !text.ends_with(shape.close) ||
+                text.size() < first + shape.open.size() + shape.close.size())
+                continue;
+            node.id = cworks::trim(text.substr(0, first));
+            node.text = cworks::trim(text.substr(
+                first + shape.open.size(),
+                text.size() - first - shape.open.size() - shape.close.size()));
+            node.shape = shape.shape;
+            return;
+        }
+    node.id = node.text = text;
 }
 
-MModel parse_mindmap(const Document& source, const RenderOptions& options) {
-    const std::vector<SourceLine> lines = significant_lines(source);
-    static const std::vector<std::string> kKnown = {"::icon", ":::", "click", "mindmap"};
-    std::vector<MNode> nodes;
-    LinkTable links;
-    std::vector<std::pair<std::size_t, int>> stack;  // (indent, node index)
-    int branch_counter = 0;
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const SourceLine& sl = lines[li];
-        const std::size_t number = sl.number;
-        // Interaction: `click <label> "url" ["tip"] [_target]` attaches a
-        // hyperlink to the node whose text matches <label>. A JS callback
-        // form carries no URL and cannot be exported, so it is reported, not
-        // linked.
-        if (is_click_statement(sl.text)) {
-            std::string ref;
-            LinkDirective link;
-            if (parse_click_statement(sl.text, ref, link) && !link.callback) {
-                if (!links.emplace(ref, std::move(link)).second)
-                    diagnose(options, cworks::Diagnostic::Severity::Warning,
-                             at_line("mindmap", number,
-                                     "'" + ref + "' already has a link (kept the first)"));
-            } else {
-                diagnose_unsupported(options, "mindmap", number, "click",
-                                     "callbacks are not rendered in a static export");
-            }
-            continue;
+Mindmap parse_mindmap(const Document& source, const RenderOptions& options) {
+    static const std::vector<std::string> kKnown = {"::icon", ":::", "click"};
+    Mindmap out;
+    std::vector<std::pair<std::size_t, int>> path; ///< indent and index, root to last node
+    std::size_t branches = 0;
+    for_each_statement(source, options, kKnown, [&](const SourceLine& line) {
+        if (read_click_statement(line, options, kType, out.links)) return true;
+        std::string text = line.text;
+        // Decorations of the node above. They must not become nodes: neither
+        // the page's icon fonts nor its style sheet exist here.
+        if (text.starts_with("::icon")) {
+            diagnose_unsupported(options, kType, line.number, "::icon",
+                                 "a picture has no icon font to take it from");
+            return true;
         }
-        // A leading colon marks a mindmap decorator, not a node: `::icon(fa
-        // fa-book)` attaches an icon to the preceding node and `:::className`
-        // assigns it a CSS class. Neither is rendered here — but they must
-        // NOT fabricate a bogus node box labelled with the raw decorator
-        // text (the silent misparse this fix removes). Report and skip.
-        if (sl.text.rfind("::icon", 0) == 0) {
-            diagnose_unsupported(options, "mindmap", number, "::icon",
-                                 "node icons are not rendered");
-            continue;
-        }
-        if (sl.text.rfind(":::", 0) == 0) {
-            diagnose_unsupported(options, "mindmap", number, ":::",
-                                 "class assignments are not rendered");
-            continue;
-        }
-        if (!sl.text.empty() && sl.text.front() == ':') {
-            const std::string token = sl.text.substr(0, sl.text.find_first_of(" \t("));
-            diagnose_unrecognized(options, "mindmap", number, token, kKnown);
-            continue;
-        }
-        MNode node;
-        std::string text = sl.text;
-        // An inline `:::class` suffix is a Mermaid class assignment; the
-        // class is not rendered (see the ::: guard above) and must never
-        // leak into the node label.
-        if (const std::size_t mark = text.find(":::"); mark != std::string::npos) {
-            diagnose_unsupported(options, "mindmap", number, cworks::trim(text.substr(mark)),
-                                 "class assignments are not rendered");
+        if (const std::size_t mark = text.find(":::"); mark != std::string::npos &&
+            text.find_first_of("])}(", mark) == std::string::npos) {
+            diagnose_unsupported(options, kType, line.number, cworks::trim(text.substr(mark)),
+                                 "its class is defined by the page, not by the diagram");
             text = cworks::trim(text.substr(0, mark));
+            if (text.empty()) return true;
         }
-        node.label = node_label(text, node.shape);
-        if (node.shape == MShape::Cloud || node.shape == MShape::Bang)
-            diagnose_unsupported(options, "mindmap", number,
-                                 node.shape == MShape::Cloud ? "cloud shape" : "bang shape",
-                                 "drawn as a rounded node for now");
-        while (!stack.empty() && stack.back().first >= sl.indent) stack.pop_back();
-        node.parent = stack.empty() ? -1 : stack.back().second;
-        node.depth = static_cast<int>(stack.size());
-        if (node.depth == 0)
-            node.branch = -1;  // root
-        else if (node.depth == 1)
-            node.branch = branch_counter++;
-        else
-            node.branch = nodes[static_cast<std::size_t>(node.parent)].branch;
-        const int index = static_cast<int>(nodes.size());
-        nodes.push_back(std::move(node));
-        stack.push_back({sl.indent, index});
+        if (text.front() == ':') return false;
+        Node node;
+        read_shape(text, node);
+        node.line = line.number;
+        while (!path.empty() && path.back().first >= line.indent) path.pop_back();
+        node.parent = path.empty() ? -1 : path.back().second;
+        node.depth = path.size();
+        if (node.depth == 1)
+            node.branch = branches++;
+        else if (node.depth > 1)
+            node.branch = out.nodes[static_cast<std::size_t>(node.parent)].branch;
+        path.push_back({line.indent, static_cast<int>(out.nodes.size())});
+        out.nodes.push_back(std::move(node));
+        return true;
+    });
+    if (out.nodes.empty()) throw Error(cworks::validation_failed("mindmap: no nodes"));
+    return out;
+}
+
+struct Box {
+    double w = 0.0;
+    double h = 0.0;
+    Point center;
+};
+
+/// The room a node of this shape needs around its text.
+Box size_of(Shape shape, const Label& label) {
+    const double w = label.width(), h = label.height();
+    switch (shape) {
+    case Shape::Circle: {
+        // Up to a multiple of 1/4 px, so that no rounding of the square root
+        // can move a coordinate.
+        const double across = std::ceil(ckplots::math::hypot(w, h) * 4.0) / 4.0 + 14.0;
+        return {across, across, {}};
     }
-    if (nodes.empty()) throw Error(cworks::validation_failed("mindmap: no nodes"));
-    return MModel{std::move(nodes), std::move(links)};
+    // The text lies inside the ellipse that the bumps or spikes stand on.
+    case Shape::Cloud:
+    case Shape::Bang: return {w * 1.5 + 16.0, h * 2.0 + 16.0, {}};
+    case Shape::Hexagon: return {w + 40.0, h + 14.0, {}};
+    case Shape::Round:
+    case Shape::Rect: break;
+    }
+    return {w + 24.0, h + 14.0, {}};
+}
+
+/// The point of the ellipse inscribed in `box`, made smaller by `scale`, at an
+/// angle clockwise from the right.
+Point on_ellipse(const RectF& box, double degrees, double scale) {
+    double sine = 0.0, cosine = 0.0;
+    ckplots::math::sincos_deg(degrees, sine, cosine);
+    return {box.x + box.w / 2.0 + cosine * box.w / 2.0 * scale,
+            box.y + box.h / 2.0 + sine * box.h / 2.0 * scale};
+}
+
+/// A cloud: bumps that reach the ellipse inscribed in `box` from inside. One of
+/// them does so exactly at the left and one at the right, where the branches
+/// arrive.
+cplot::PathItem cloud(const RectF& box, const ShapeStyle& style) {
+    constexpr int kCount = 12;
+    constexpr double kStep = 360.0 / kCount;
+    constexpr double kInner = 0.84;
+    cplot::PathItem path;
+    path.style = style;
+    cplot::SubPath outline;
+    outline.start = on_ellipse(box, -kStep / 2.0, kInner);
+    for (int i = 0; i < kCount; ++i) {
+        const Point a = on_ellipse(box, kStep * (i - 0.5), kInner);
+        const Point b = i + 1 == kCount ? outline.start : on_ellipse(box, kStep * (i + 0.5), kInner);
+        const Point top = on_ellipse(box, kStep * i, 1.0);
+        // A cubic with both control points moved by d passes d·3/4 from the
+        // middle of its chord.
+        const Point d{(top.x - (a.x + b.x) / 2.0) * 4.0 / 3.0,
+                      (top.y - (a.y + b.y) / 2.0) * 4.0 / 3.0};
+        cplot::PathSegment segment;
+        segment.curve = true;
+        segment.c1 = {a.x + d.x, a.y + d.y};
+        segment.c2 = {b.x + d.x, b.y + d.y};
+        segment.to = b;
+        outline.segments.push_back(segment);
+    }
+    outline.closed = true;
+    path.subpaths.push_back(std::move(outline));
+    return path;
+}
+
+/// A bang: a star whose tips lie on the same ellipse, two of them at the left
+/// and at the right.
+std::vector<Point> bang(const RectF& box) {
+    constexpr int kTips = 16;
+    constexpr double kStep = 360.0 / kTips;
+    std::vector<Point> out;
+    for (int i = 0; i < kTips; ++i) {
+        out.push_back(on_ellipse(box, kStep * i, 1.0));
+        out.push_back(on_ellipse(box, kStep * (i + 0.5), 0.8));
+    }
+    return out;
+}
+
+void draw_shape(Canvas& canvas, Shape shape, const Box& box, const ShapeStyle& style) {
+    const RectF rect{box.center.x - box.w / 2.0, box.center.y - box.h / 2.0, box.w, box.h};
+    switch (shape) {
+    case Shape::Circle: canvas.circle(box.center, box.w / 2.0, style); return;
+    case Shape::Rect: canvas.rect(rect, style); return;
+    case Shape::Hexagon: {
+        const double k = std::min(14.0, box.h / 2.0);
+        const double right = rect.x + rect.w, bottom = rect.y + rect.h;
+        canvas.polygon({{rect.x + k, rect.y}, {right - k, rect.y}, {right, box.center.y},
+                        {right - k, bottom}, {rect.x + k, bottom}, {rect.x, box.center.y}},
+                       style);
+        return;
+    }
+    case Shape::Cloud: canvas.path(cloud(rect, style)); return;
+    case Shape::Bang: canvas.polygon(bang(rect), style); return;
+    case Shape::Round: canvas.rounded_rect(rect, std::min(box.h / 2.0, 20.0), style); return;
+    }
+}
+
+/// Place the nodes: each to the right of its parent, in the middle of the
+/// stack of its own subtrees. Every subtree has a stretch of the height to
+/// itself, so nothing in it can meet a node of another. Returns the size of
+/// the whole.
+Box place(const std::vector<Node>& nodes, std::vector<Box>& boxes) {
+    constexpr double kGap = 46.0;
+    constexpr double kRowGap = 14.0;
+    std::vector<double> stack(nodes.size(), 0.0); ///< height of a node's children together
+    // Children come after their parent, so from the end every node finds the
+    // heights of its own ones added up.
+    const auto height = [&](std::size_t i) { return std::max(boxes[i].h, stack[i] - kRowGap); };
+    for (std::size_t i = nodes.size(); i-- > 0;)
+        if (nodes[i].parent >= 0)
+            stack[static_cast<std::size_t>(nodes[i].parent)] += height(i) + kRowGap;
+
+    std::vector<double> next(nodes.size(), 0.0); ///< where the next child's space begins
+    double roots = 0.0, right = 0.0;
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const bool root = nodes[i].parent < 0;
+        const std::size_t parent = root ? 0 : static_cast<std::size_t>(nodes[i].parent);
+        double& top = root ? roots : next[parent];
+        const double left = root ? 0.0 : boxes[parent].center.x + boxes[parent].w / 2.0 + kGap;
+        const double h = height(i);
+        const double middle = top + h / 2.0;
+        boxes[i].center = {left + boxes[i].w / 2.0, middle};
+        right = std::max(right, left + boxes[i].w);
+        next[i] = middle - (stack[i] - kRowGap) / 2.0;
+        top += h + kRowGap;
+    }
+    return {right, roots - kRowGap, {}};
 }
 
 } // namespace
 
 cplot::Scene build_mindmap(const Document& source, const RenderOptions& options) {
-    const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
-    MModel model = parse_mindmap(source, options);
-    std::vector<MNode>& nodes = model.nodes;
-    const Font font = theme.base_font();
-    const double line_h = font.size * 1.35;
-
-    std::vector<DagNodeSize> sizes(nodes.size());
-    for (std::size_t i = 0; i < nodes.size(); ++i) {
-        const double w = text_width(nodes[i].label, font) + 24.0;
-        const double h = line_h + 14.0;
-        // A circle is as tall as it is wide.
-        nodes[i].size = {w, nodes[i].shape == MShape::Circle ? w : h};
-        sizes[i] = nodes[i].size;
+    const FrontMatter matter(source, options, kType);
+    const Mindmap map = parse_mindmap(source, options);
+    const std::vector<Node>& nodes = map.nodes;
+    const Font font = options.theme.base_font();
+    const double wrap = matter.wrap_width("maxNodeWidth", 200.0);
+    bool by_depth = false;
+    if (const std::optional<std::string> color_by = matter.text("colorBy")) {
+        by_depth = *color_by == "depth";
+        if (!by_depth && *color_by != "branch")
+            diagnose_unsupported(options, kType, 1, "colorBy: " + *color_by,
+                                 "expects branch or depth");
     }
-    std::vector<DagEdge> edges;
-    for (std::size_t i = 0; i < nodes.size(); ++i)
-        if (nodes[i].parent >= 0) edges.push_back({nodes[i].parent, static_cast<int>(i)});
 
-    DagParams params;
-    params.dir = FlowDir::Right;
-    params.node_sep = 16.0;
-    const DagResult layout = layout_dag(DagGraph{sizes, edges, {}, {}}, params);
+    std::vector<Label> labels;
+    std::vector<Box> boxes;
+    for (const Node& node : nodes) {
+        labels.push_back(make_label(node.text, {&options, kType, node.line},
+                                    {node.depth == 0 ? font.with_weight(cplot::FontWeight::Bold)
+                                                     : font,
+                                     wrap, LongWords::Keep, 0.0}));
+        boxes.push_back(size_of(node.shape, labels.back()));
+    }
+    const Box size = place(nodes, boxes);
 
     const double margin = 22.0;
     Canvas canvas;
     canvas.background = sty.page;
-    canvas.width = layout.width + 2.0 * margin;
-    canvas.height = layout.height + 2.0 * margin;
-    const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    canvas.width = size.w + 2.0 * margin;
+    canvas.height = size.h + 2.0 * margin;
+    for (Box& box : boxes) box.center = {box.center.x + margin, box.center.y + margin};
 
-    const auto branch_color = [&](int branch) {
-        return branch < 0 ? sty.node_stroke
-                          : sty.series(static_cast<std::size_t>(branch));
+    const auto color_of = [&](const Node& node) {
+        if (node.depth == 0) return sty.node_stroke;
+        return sty.series(by_depth ? node.depth - 1 : node.branch);
     };
 
-    // Land a branch exactly on each node's outline (root circle, rounded
-    // pill, or rectangle) so the connector touches the bubble precisely —
-    // the bounding box would poke into round nodes on one axis and fall
-    // short on the other.
-    const auto outline = [&](int i) {
-        const MNode& node = nodes[static_cast<std::size_t>(i)];
-        const Point center = shift(layout.centers[static_cast<std::size_t>(i)]);
-        switch (node.shape) {
-        case MShape::Circle:
-            return circle_outline(center, std::max(node.size.w, node.size.h) / 2.0);
-        case MShape::Rect:
-            return box_outline(center, node.size.w, node.size.h);
-        default:
-            return pill_outline(center, node.size.w, node.size.h);
-        }
-    };
-
-    // Branches (behind nodes): a line from each child to its parent.
-    for (std::size_t k = 0; k < edges.size(); ++k) {
-        std::vector<Point> route = layout.routes[k];
-        if (route.size() < 2) continue;
-        for (Point& p : route) p = shift(p);
-        const int child = edges[k].to.index;
-        route = clip_route(std::move(route), outline(edges[k].from.index), outline(child));
-        ShapeStyle ls;
-        ls.stroke = branch_color(nodes[static_cast<std::size_t>(child)].branch);
-        ls.stroke_width = 1.6;
-        ls.cap = cplot::LineCap::Round;
-        ls.join = cplot::LineJoin::Round;
-        canvas.polyline(route, ls);
+    // The branches, behind the nodes: from the right side of the parent to the
+    // left side of the child, which every shape reaches exactly.
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].parent < 0) continue;
+        const Box& from = boxes[static_cast<std::size_t>(nodes[i].parent)];
+        const Point a{from.center.x + from.w / 2.0, from.center.y};
+        const Point b{boxes[i].center.x - boxes[i].w / 2.0, boxes[i].center.y};
+        cplot::PathItem branch;
+        branch.style.stroke = color_of(nodes[i]);
+        branch.style.stroke_width = 1.6;
+        branch.style.cap = cplot::LineCap::Round;
+        cplot::SubPath line;
+        line.start = a;
+        cplot::PathSegment segment;
+        // Level where it leaves and where it arrives.
+        const double middle = b.x - (b.x - a.x) / 2.0;
+        segment.curve = a.y != b.y;
+        segment.c1 = {middle, a.y};
+        segment.c2 = {middle, b.y};
+        segment.to = b;
+        line.segments.push_back(segment);
+        branch.subpaths.push_back(std::move(line));
+        canvas.path(std::move(branch));
     }
 
-    // Nodes.
     for (std::size_t i = 0; i < nodes.size(); ++i) {
-        const MNode& node = nodes[i];
-        const Point c = shift(layout.centers[i]);
-        const Color col = branch_color(node.branch);
-        ShapeStyle s;
-        s.fill = col.with_alpha(node.depth == 0 ? 0.28 : 0.14);
-        s.stroke = col;
-        s.stroke_width = node.depth == 0 ? 1.8 : 1.2;
-        const RectF box{c.x - node.size.w / 2.0, c.y - node.size.h / 2.0, node.size.w,
-                        node.size.h};
+        const Node& node = nodes[i];
+        const Box& box = boxes[i];
+        const Color color = color_of(node);
+        ShapeStyle style;
+        style.fill = color.with_alpha(node.depth == 0 ? 0.28 : 0.14);
+        style.stroke = color;
+        style.stroke_width = node.depth == 0 ? 1.8 : 1.2;
+        style.join = cplot::LineJoin::Round;
+        const RectF bounds{box.center.x - box.w / 2.0, box.center.y - box.h / 2.0, box.w, box.h};
         // Where this node was drawn, so it can be selected. The box is the
         // hit area for every shape, including the circle: a reader aiming at
         // a node means the node, not the difference between its silhouette
         // and the rectangle around it.
         if (options.regions != nullptr)
-            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, box});
-        if (node.shape == MShape::Circle)
-            canvas.circle(c, std::max(node.size.w, node.size.h) / 2.0, s);
-        else if (node.shape == MShape::Rect)
-            canvas.rect(box, s);
-        else if (node.shape == MShape::Hexagon) {
-            const double k = std::min(12.0, box.w / 4.0);
-            canvas.polygon({{box.x + k, box.y}, {box.x + box.w - k, box.y},
-                            {box.x + box.w, c.y}, {box.x + box.w - k, box.y + box.h},
-                            {box.x + k, box.y + box.h}, {box.x, c.y}},
-                           s);
-        } else
-            // Cloud and bang render as rounded pills for now (their labels
-            // parse correctly; the shape difference is reported below).
-            canvas.rounded_rect(box, node.size.h / 2.0, s);
-        canvas.text(c, node.label,
-                    node.depth == 0 ? font.with_weight(cplot::FontWeight::Bold) : font,
-                    sty.text, HAlign::Center, VAlign::Middle);
-        if (const auto it = model.links.find(node.label); it != model.links.end())
-            canvas.add_link(box, it->second.href, it->second.title, it->second.target);
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, bounds});
+        draw_shape(canvas, node.shape, box, style);
+        labels[i].draw(canvas, box.center, sty.text);
+        if (const LinkDirective* link = find_link(map.links, {node.id, node.text, labels[i].text()}))
+            canvas.add_link(bounds, link->href, link->title, link->target);
     }
-
     return canvas.bake();
 }
 
