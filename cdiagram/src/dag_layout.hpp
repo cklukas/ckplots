@@ -152,6 +152,11 @@ struct DagResult {
     double height = 0.0;
 };
 
+/// The direction the members of each cluster are laid out in, when the graph as
+/// a whole flows in `dir`: its own, or that around it (see DagCluster::dir).
+/// For a node whose size depends on it. The sizes in `graph` are not read.
+std::vector<FlowDir> cluster_directions(const DagGraph& graph, FlowDir dir);
+
 /// Lay out `graph`. Everything in the result lies between (0, 0) and
 /// (width, height), loops and labels included.
 ///

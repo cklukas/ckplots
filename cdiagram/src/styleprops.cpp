@@ -5,6 +5,8 @@
 #include "styleprops.hpp"
 
 #include <cctype>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cworks/text.hpp>
@@ -18,20 +20,23 @@ using cplot::Color;
 
 std::vector<std::string> split_style_entries(std::string_view text) {
     // rgb()/rgba() values and quoted strings contain commas of their own:
-    // an entry ends at a comma outside parentheses and quotes.
+    // an entry ends at a comma outside parentheses and quotes that no
+    // backslash marks as part of the value.
     std::vector<std::string> out;
     std::size_t start = 0;
     while (start <= text.size()) {
         std::size_t depth = 0;
         bool quoted = false;
         std::size_t end = start;
+        std::string written;
         while (end < text.size() && (text[end] != ',' || depth > 0 || quoted)) {
             if (text[end] == '"') quoted = !quoted;
             else if (text[end] == '(') ++depth;
             else if (text[end] == ')' && depth > 0) --depth;
-            ++end;
+            else if (text[end] == '\\' && end + 1 < text.size() && text[end + 1] == ',') ++end;
+            written.push_back(text[end++]);
         }
-        const std::string entry = cworks::trim(std::string(text.substr(start, end - start)));
+        const std::string entry = cworks::trim(written);
         if (!entry.empty()) out.push_back(entry);
         if (end >= text.size()) break;
         start = end + 1;
@@ -39,8 +44,55 @@ std::vector<std::string> split_style_entries(std::string_view text) {
     return out;
 }
 
+namespace {
+
+/// A CSS length in pixels: `14px`, `10.5pt`, `1.2em` (of a 16 px font) or a
+/// bare number.
+bool parse_length(std::string value, double& px) {
+    double unit = 1.0;
+    for (const auto& [suffix, factor] : {std::pair<std::string_view, double>{"px", 1.0}, {"pt", 4.0 / 3.0},
+                                         {"rem", 16.0}, {"em", 16.0}}) {
+        if (value.size() <= suffix.size() ||
+            value.compare(value.size() - suffix.size(), suffix.size(), suffix) != 0)
+            continue;
+        value.resize(value.size() - suffix.size());
+        unit = factor;
+        break;
+    }
+    if (!parse_number(cworks::trim(value), px)) return false;
+    px *= unit;
+    return true;
+}
+
+/// Read `key` if it is about the font. A value that cannot be read leaves
+/// `valid` false.
+bool parse_font_property(const std::string& key, const std::string& value, StyleProps& p, bool& valid) {
+    valid = true;
+    if (key == "font-size") {
+        double px = 0.0;
+        // Bounded: beyond this a typing error, not a font.
+        valid = parse_length(value, px) && px >= 1.0 && px <= 200.0;
+        if (valid) p.font_size = px;
+    } else if (key == "font-weight") {
+        double weight = 0.0;
+        if (parse_number(value, weight)) p.bold = weight >= 600.0;
+        else if (value == "bold" || value == "bolder") p.bold = true;
+        else if (value == "normal" || value == "lighter") p.bold = false;
+        else valid = false;
+    } else if (key == "font-style") {
+        if (value == "italic" || value == "oblique") p.italic = true;
+        else if (value == "normal") p.italic = false;
+        else valid = false;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 StyleProps parse_style_props(std::string_view text, const RenderOptions& options,
-                             std::string_view what, std::size_t line) {
+                             std::string_view what, std::size_t line, StyleVocabulary vocabulary) {
     StyleProps p;
     for (const std::string& entry : split_style_entries(text)) {
         const std::size_t colon = entry.find(':');
@@ -77,6 +129,11 @@ StyleProps parse_style_props(std::string_view text, const RenderOptions& options
             // SVG accepts commas, whitespace, or both as separators;
             // DashPattern::parse owns that grammar.
             p.dash = cplot::DashPattern::parse(val);
+        } else if (bool valid = true; vocabulary == StyleVocabulary::WithFont &&
+                                      parse_font_property(key, val, p, valid)) {
+            if (!valid)
+                diagnose(options, cworks::Diagnostic::Severity::Warning,
+                         at_line(what, line, "invalid " + key + " '" + val + "' (ignored)"));
         } else {
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line(what, line, "unsupported style property '" + key + "' (ignored)"));
@@ -112,9 +169,9 @@ void StyleSheet::style(const std::string& element, const StyleProps& props) {
     direct_[element].merge(props);
 }
 
-StyleProps StyleSheet::resolve(const std::string& element) const {
+StyleProps StyleSheet::resolve(const std::string& element, bool with_default) const {
     StyleProps resolved;
-    if (const auto def = defs_.find("default"); def != defs_.end())
+    if (const auto def = defs_.find("default"); with_default && def != defs_.end())
         resolved.merge(def->second);
     if (const auto assigned = classes_.find(element); assigned != classes_.end())
         for (const std::string& cls : assigned->second)
@@ -125,23 +182,43 @@ StyleProps StyleSheet::resolve(const std::string& element) const {
     return resolved;
 }
 
+std::size_t end_of_names(std::string_view text) {
+    std::size_t gap = std::string_view::npos;
+    bool after_comma = true;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == ',') {
+            after_comma = true;
+            gap = std::string_view::npos;
+        } else if (c == ' ' || c == '\t') {
+            if (!after_comma && gap == std::string_view::npos) gap = i;
+        } else if (gap != std::string_view::npos) {
+            return gap;
+        } else {
+            after_comma = false;
+        }
+    }
+    return std::string_view::npos;
+}
+
 bool parse_style_statement(const std::string& line, StyleSheet& sheet,
                            const RenderOptions& options, std::string_view what,
-                           std::size_t number, const char* assign_keyword) {
+                           std::size_t number, const char* assign_keyword,
+                           StyleVocabulary vocabulary) {
     const std::string keyword = line.substr(0, line.find_first_of(" \t"));
     // `line.substr(keyword.size())` is always safe: a bare keyword line has
     // pos == size(). It must still be CONSUMED (diagnosed), never fall
     // through to a builder's node grammar.
     if (keyword == "classDef") {
         const std::string rest = cworks::trim(line.substr(keyword.size()));
-        const std::size_t sp = rest.find_first_of(" \t");
+        const std::size_t sp = end_of_names(rest);
         if (sp == std::string::npos) {
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line(what, number, "classDef needs a name and properties (ignored)"));
             return true;
         }
         const StyleProps props =
-            parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number);
+            parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number, vocabulary);
         for (const std::string& name : split_commas(rest.substr(0, sp)))
             sheet.define(name, props);
         return true;
@@ -164,14 +241,15 @@ bool parse_style_statement(const std::string& line, StyleSheet& sheet,
     }
     if (keyword == "style") {
         const std::string rest = cworks::trim(line.substr(keyword.size()));
-        const std::size_t sp = rest.find_first_of(" \t");
+        const std::size_t sp = end_of_names(rest);
         if (sp == std::string::npos) {
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line(what, number, "style needs an element id and properties (ignored)"));
             return true;
         }
-        sheet.style(rest.substr(0, sp),
-                    parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number));
+        const StyleProps props =
+            parse_style_props(cworks::trim(rest.substr(sp + 1)), options, what, number, vocabulary);
+        for (const std::string& id : split_commas(rest.substr(0, sp))) sheet.style(id, props);
         return true;
     }
     return false;
