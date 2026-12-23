@@ -19,9 +19,10 @@
 
 namespace {
 
-/// Generous, for a loaded machine: each of these takes a tenth of it at most,
-/// and took more than all of it when the work was not bounded.
-constexpr double kSoonSeconds = 5.0;
+/// Generous, for a slow or a loaded machine: a desktop computer needs half a
+/// second at most, and needed more than all of this when the time followed the
+/// nesting.
+constexpr double kSoonSeconds = 8.0;
 
 void check_soon(const std::string& source) {
     const auto started = std::chrono::steady_clock::now();
@@ -88,19 +89,19 @@ TEST_CASE("bounds: long links in every one of the nested subgraphs") {
     }
 }
 
-TEST_CASE("bounds: 600 transitions inside of 100 nested states") {
+TEST_CASE("bounds: 1200 transitions inside of 120 nested states") {
     std::string source = "stateDiagram-v2\n";
-    for (int i = 0; i < 100; ++i) source += "state c" + std::to_string(i) + " {\n";
+    for (int i = 0; i < 120; ++i) source += "state c" + std::to_string(i) + " {\n";
     std::uint32_t state = 2024;
     const auto any = [&] {
         state = state * 1664525U + 1013904223U;
         return "n" + std::to_string((state >> 16U) % 80U);
     };
-    for (int i = 0; i < 600; ++i) {
+    for (int i = 0; i < 1200; ++i) {
         const std::string from = any();
         source += from + " --> " + any() + "\n";
     }
-    source += repeated("}\n", 100);
+    source += repeated("}\n", 120);
     check_soon(source);
 }
 
