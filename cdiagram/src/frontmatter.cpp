@@ -90,6 +90,13 @@ std::optional<bool> FrontMatter::boolean(std::string_view key) const {
     return boolean_of(entry(key), key);
 }
 
+const cworks::YamlNode* FrontMatter::map(std::string_view key) const {
+    const cworks::YamlNode* node = entry(key);
+    if (node == nullptr || node->is_map()) return node;
+    diagnose_unsupported(*options_, section_, 1, key, "expects a block of keys and values");
+    return nullptr;
+}
+
 std::optional<bool> FrontMatter::shared_boolean(std::string_view key) const {
     return boolean_of(shared_entry(key), key);
 }

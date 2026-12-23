@@ -2173,6 +2173,9 @@ private:
     double wick_width_ = 0.0; ///< 0 = automatic from stroke width
 };
 
+/// The shape of a radar chart's rings.
+enum class RadarGrid { Polygon, Circle };
+
 /// Radar (spider) chart: one polygon over shared category spokes.
 ///
 /// All radar series in a panel must share the same categories in the
@@ -2188,6 +2191,12 @@ public:
     RadarSeries& markers(bool value);
     /// Explicit radial value range (default: 0 to a nice data maximum).
     RadarSeries& range(double minimum, double maximum);
+    /// The shape of the rings. The panel takes this and rings() from its
+    /// first series, as it does the range.
+    RadarSeries& grid(RadarGrid shape);
+    /// Draw exactly `count` rings at equal steps of the range, instead of
+    /// rings at round values.
+    RadarSeries& rings(int count);
 
     Extent extent() const override;
     void build_geometry(const detail::GeomContext& ctx,
@@ -2200,6 +2209,8 @@ public:
     const std::vector<std::string>& categories() const { return categories_; }
     const std::vector<double>& values() const { return values_; }
     const std::optional<std::pair<double, double>>& explicit_range() const { return range_; }
+    RadarGrid grid_shape() const { return grid_; }
+    int ring_count() const { return rings_; }
 
 private:
     std::vector<std::string> categories_;
@@ -2207,6 +2218,8 @@ private:
     bool filled_ = true;
     bool markers_ = false;
     std::optional<std::pair<double, double>> range_;
+    RadarGrid grid_ = RadarGrid::Polygon;
+    int rings_ = 0; ///< 0 = at round values
 };
 
 /// Waterfall chart: running total of signed contributions per category.

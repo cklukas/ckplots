@@ -5,6 +5,9 @@
 #include "links.hpp"
 
 #include <cctype>
+#include <utility>
+
+#include "diagnostics.hpp"
 
 namespace cdiagram::detail {
 
@@ -136,6 +139,34 @@ bool parse_click_statement(std::string_view line, std::string& ref, LinkDirectiv
     (void)save;
     out.callback = true;
     return true;
+}
+
+bool read_click_statement(const SourceLine& line, const RenderOptions& options,
+                          std::string_view type, LinkTable& links) {
+    if (!is_click_statement(line.text)) return false;
+    std::string ref;
+    LinkDirective link;
+    if (!parse_click_statement(line.text, ref, link)) {
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 at_line(type, line.number, "'" + excerpt(line.text) +
+                                                "' names no address: write click <element> \"<address>\""));
+    } else if (link.callback) {
+        diagnose_unsupported(options, type, line.number, "click",
+                             "callbacks are not rendered in a static export");
+    } else if (!links.emplace(ref, std::move(link)).second) {
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 at_line(type, line.number, "'" + ref + "' already has a link (kept the first)"));
+    }
+    return true;
+}
+
+const LinkDirective* find_link(const LinkTable& links,
+                               std::initializer_list<std::string_view> refs) {
+    for (const std::string_view ref : refs) {
+        if (ref.empty()) continue;
+        if (const auto found = links.find(ref); found != links.end()) return &found->second;
+    }
+    return nullptr;
 }
 
 bool parse_class_link_statement(std::string_view line, std::string& ref, LinkDirective& out) {

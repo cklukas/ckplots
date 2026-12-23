@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: MIT
 //
 // Internal: a sequence diagram as its statements say it, before any layout.
-// sequence_parse.cpp reads it, sequence.cpp lays it out and draws it.
+// sequence_parse.cpp reads it, sequence.cpp lays it out and draws it;
+// zenuml.cpp reads another language into the same model.
 #pragma once
 
 #include <cstddef>
@@ -11,7 +12,10 @@
 #include <string>
 #include <vector>
 
+#include <cplot/scene.hpp>
+
 #include "cdiagram/render.hpp"
+#include "frontmatter.hpp"
 #include "links.hpp"
 #include "source.hpp"
 #include "style.hpp"
@@ -21,9 +25,10 @@ namespace cdiagram::detail::sequence {
 /// A text of the diagram: its source, to be read with parse_label, and
 /// whether `wrap:` or `nowrap:` stood in front of it.
 struct Text {
-    std::string source;
-    std::optional<bool> wrap;
+    std::string source{};
+    std::optional<bool> wrap{};
     std::size_t line = 0;
+    std::string remark{}; ///< source text as well: a comment, shown over it in italics
 };
 
 /// The picture a participant stands under.
@@ -36,6 +41,7 @@ enum class ActorKind {
     Database,
     Collections,
     Queue,
+    Outside, ///< whoever calls in from outside: no head and no lifeline
 };
 
 struct Participant {
@@ -76,7 +82,7 @@ enum class StepKind {
     Destroy, ///< the next message is the last of `actor`
 };
 
-enum class BlockType { Alt, Opt, Loop, Par, Critical, Break, Band }; // Band = `rect <colour>`
+enum class BlockType { Alt, Opt, Loop, Par, Critical, Break, Try, Band }; // Band = `rect <colour>`
 
 /// One statement that takes its place on the way from top to bottom.
 struct Step {
@@ -127,5 +133,10 @@ struct Model {
 /// costs that statement only; a source that names no participant at all is
 /// an error. `numbered` numbers the messages without an `autonumber`.
 Model parse(const Document& source, const RenderOptions& options, bool numbered);
+
+/// Lay `model` out and draw it. `matter` holds the settings of the type that
+/// was read, `type` is its name in messages.
+cplot::Scene draw(Model model, const FrontMatter& matter, const RenderOptions& options,
+                  const char* type);
 
 } // namespace cdiagram::detail::sequence

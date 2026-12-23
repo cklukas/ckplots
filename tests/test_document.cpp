@@ -166,6 +166,15 @@ TEST_CASE("an element may be called title or accTitle") {
     CHECK(d.scene.meta_title.empty());
 }
 
+TEST_CASE("an issue number before a semicolon stays in the title and in a message") {
+    const probe::Drawing d =
+        drawn("sequenceDiagram\n  title Plan #1; next\n  A->>B: fixes #2; done\n");
+    CHECK_EQ(d.report(), "");
+    CHECK_EQ(std::string(d.scene.meta_title), "Plan #1; next");
+    CHECK(d.shows("Plan #1; next"));
+    CHECK(d.shows("fixes #2; done"));
+}
+
 TEST_CASE("statements end where the type's grammar ends them") {
     CHECK_EQ(statements("flowchart TD; A-->B; B-->C", DiagramType::Flowchart),
              std::string("1:flowchart TD|1:A-->B|1:B-->C"));
@@ -173,6 +182,11 @@ TEST_CASE("statements end where the type's grammar ends them") {
     CHECK_EQ(statements("graph TD\nA[\"x; y\"] --> B(p; q)\nA -->|a; b| B\nC[#59;]\n",
                         DiagramType::Flowchart),
              std::string("1:graph TD|2:A[\"x; y\"] --> B(p; q)|3:A -->|a; b| B|4:C[#59;]"));
+    // Nor behind a number that only looks like one: Mermaid keeps that `;` out
+    // of its grammars before it knows whether there is such a character.
+    CHECK_EQ(statements("sequenceDiagram\nA->>B: fixes #1; now\nA->>B: &#1; x; B->>A: y\n",
+                        DiagramType::Sequence),
+             std::string("1:sequenceDiagram|2:A->>B: fixes #1; now|3:A->>B: &#1; x|3:B->>A: y"));
     // A quoted label over several lines is one statement on its first line.
     CHECK_EQ(statements("graph TD\nA[\"one\n   two\"] --> B\nC\n", DiagramType::Flowchart),
              std::string("1:graph TD|2:A[\"one\ntwo\"] --> B|4:C"));

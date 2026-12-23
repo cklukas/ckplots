@@ -50,8 +50,9 @@ TEST_CASE("mindmap builds a tree from indentation") {
     const std::string src =
         "mindmap\n  root((Root))\n    A\n      A1\n    B\n";
     const cplot::Scene scene = render(src);
-    // 4 nodes; edges connect children to parents.
-    CHECK(count<cplot::PolylineItem>(scene) >= 3u);
+    // 4 nodes, one of them a circle; a curve leads to each of the 3 others.
+    CHECK_EQ(count<cplot::PathItem>(scene), 6u);
+    CHECK_EQ(count<cplot::CircleItem>(scene), 1u);
     CHECK(count<cplot::TextItem>(scene) >= 4u);
     check_deterministic(src);
 }

@@ -2,26 +2,26 @@
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
-// Gantt chart (`gantt`): tasks with a start date (or `after <id>`) and a
-// duration, grouped in sections, drawn as bars on a day grid. Dates use
-// the library's own proleptic-Gregorian civil arithmetic (no libc, no
-// locale) so the layout is byte-deterministic.
+// Gantt chart (`gantt`): tasks as bars over a time axis, grouped in sections.
+// gantt_model.cpp decides when each task starts and ends; this file only
+// draws. A task's name stands inside its bar when it fits there and beside it
+// otherwise, on a side where it covers nothing. In compact mode tasks share a
+// row as long as that stays true.
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
 
-#include <cworks/app_error.hpp>
-#include <cworks/format.hpp>
 #include <cworks/text.hpp>
 
 #include "builders.hpp"
-#include "frontmatter.hpp"
 #include "canvas.hpp"
-#include "cdiagram/error.hpp"
+#include "dates.hpp"
 #include "diagnostics.hpp"
-#include "links.hpp"
+#include "frontmatter.hpp"
+#include "gantt_model.hpp"
+#include "label.hpp"
 #include "source.hpp"
 #include "style.hpp"
 
@@ -29,310 +29,719 @@ namespace cdiagram::detail {
 
 namespace {
 
-// Hinnant's civil<->days algorithms (days since 1970-01-01).
-std::int64_t days_from_civil(std::int64_t y, std::int64_t m, std::int64_t d) {
-    y -= m <= 2;
-    const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
-    const std::int64_t yoe = y - era * 400;
-    const std::int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
-    const std::int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
-}
-void civil_from_days(std::int64_t z, int& y, int& m, int& d) {
-    z += 719468;
-    const std::int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-    const std::int64_t doe = z - era * 146097;
-    const std::int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    const std::int64_t yy = yoe + era * 400;
-    const std::int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    const std::int64_t mp = (5 * doy + 2) / 153;
-    d = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
-    m = static_cast<int>(mp + (mp < 10 ? 3 : -9));
-    y = static_cast<int>(yy + (m <= 2));
-}
+constexpr std::string_view kType = "gantt";
 
-bool parse_date(const std::string& s, double& day) {
-    std::int64_t y = 0, m = 0, d = 0;
-    const std::size_t a = s.find('-'), b = s.find('-', a + 1);
-    if (a == std::string::npos || b == std::string::npos) return false;
-    if (!cworks::parse_int(s.substr(0, a), y) ||
-        !cworks::parse_int(s.substr(a + 1, b - a - 1), m) ||
-        !cworks::parse_int(s.substr(b + 1), d))
-        return false;
-    if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31)
-        throw Error(cworks::validation_failed("gantt: date is out of range"));
-    day = static_cast<double>(days_from_civil(y, m, d));
-    return true;
-}
-std::string format_day(double day) {
-    int y = 0, m = 0, d = 0;
-    civil_from_days(static_cast<std::int64_t>(day), y, m, d);
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", y, m, d);
-    return buf;
-}
+constexpr double kMargin = 16.0;         ///< around the whole picture
+constexpr double kPlotWidth = 720.0;     ///< of the time axis, unless configured
+constexpr double kEdge = 10.0;           ///< from the plot's edge to the first and last instant
+constexpr double kLabelGap = 5.0;        ///< between a bar and the name beside it
+constexpr double kClear = 4.0;           ///< between a name and whatever comes next
+constexpr double kTickGap = 10.0;        ///< between two tick labels
+constexpr double kTickSpacing = 48.0;    ///< between two ticks the engine chooses
+constexpr double kDensestTicks = 2.0;    ///< between two ticks the author chose
+constexpr double kThinnestBar = 3.0;     ///< a task however short stays visible
+constexpr double kSectionColumn = 180.0; ///< widest column of section names
 
-double parse_duration(const std::string& s) {
-    if (s.empty()) return 1.0;
-    const char unit = s.back();
-    std::string num = s;
-    double mult = 1.0;
-    if (unit == 'd' || unit == 'w' || unit == 'h') {
-        num = s.substr(0, s.size() - 1);
-        mult = unit == 'w' ? 7.0 : unit == 'h' ? 1.0 / 24.0 : 1.0;
-    }
-    double n = 0.0;
-    if (!parse_number(num, n)) return 1.0;
-    return n * mult;
-}
-
-enum class Status { Normal, Done, Active, Crit, Milestone };
-
-struct GTask {
-    std::string name;
-    std::string id;
-    Status status = Status::Normal;
-    double start = 0.0;
-    double end = 0.0;
-    int section = -1;
+/// Configuration, with the values the picture uses when there is none.
+struct Settings {
+    double bar_height = 20.0;
+    double bar_gap = 4.0;
+    double top_padding = 0.0;
+    double right_padding = 24.0;
+    std::optional<double> left_padding;
+    std::optional<double> width;
+    double font_size = 12.0;
+    double section_font_size = 12.0;
+    int section_styles = 4;
+    bool compact = false;
+    bool top_axis = false;
+    int week_start = 0;
+    std::string axis_format;  ///< empty: chosen to suit the ticks
+    std::optional<TickInterval> tick_interval;
 };
 
-std::vector<std::string> split_comma(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char c : s) {
-        if (c == ',') {
-            out.push_back(cworks::trim(cur));
-            cur.clear();
-        } else {
-            cur.push_back(c);
+/// The colours of the chart: the style's, or what `themeVariables` sets.
+struct Colours {
+    Color task_fill, task_line, active_fill, active_line, done_fill, done_line, crit_fill, crit_line;
+    Color text_outside, grid, excluded, marker;
+    std::vector<Color> bands;
+};
+
+Settings read_settings(const FrontMatter& matter, const GanttModel& model,
+                       const RenderOptions& options) {
+    Settings s;
+    s.font_size = options.theme.base_font().size;
+    s.section_font_size = s.font_size;
+    const auto number = [&](std::string_view key, double lowest, double highest) {
+        std::optional<double> value = matter.number(key);
+        if (value && !(*value >= lowest && *value <= highest)) {
+            diagnose_unsupported(options, kType, 1, key,
+                                 "it has to lie between " + std::to_string(static_cast<int>(lowest)) +
+                                     " and " + std::to_string(static_cast<int>(highest)));
+            value.reset();
         }
+        return value;
+    };
+    s.bar_height = number("barHeight", 4, 200).value_or(s.bar_height);
+    s.bar_gap = number("barGap", 0, 200).value_or(s.bar_gap);
+    s.top_padding = number("topPadding", 0, 1000).value_or(s.top_padding);
+    s.right_padding = number("rightPadding", 0, 1000).value_or(s.right_padding);
+    s.left_padding = number("leftPadding", 0, 1000);
+    s.width = number("useWidth", 100, 10000);
+    s.font_size = number("fontSize", 4, 72).value_or(s.font_size);
+    s.section_font_size = number("sectionFontSize", 4, 72).value_or(s.section_font_size);
+    s.section_styles = static_cast<int>(number("numberSectionStyles", 1, 4).value_or(4.0));
+
+    const std::string mode = !matter.display_mode().empty()
+                                 ? matter.display_mode()
+                                 : matter.text("displayMode").value_or("");
+    s.compact = mode == "compact";
+    if (!mode.empty() && !s.compact)
+        diagnose_unsupported(options, kType, 1, "displayMode: " + mode, "the only mode is compact");
+    s.top_axis = model.top_axis || matter.boolean("topAxis").value_or(false);
+
+    // The chart's own statements come before the configuration.
+    if (const std::optional<std::string> day = matter.text("weekday")) {
+        if (const std::optional<int> named = weekday_named(*day)) s.week_start = *named;
+        else diagnose_unsupported(options, kType, 1, "weekday", "'" + *day + "' is not a day of the week");
     }
-    out.push_back(cworks::trim(cur));
-    return out;
+    if (model.week_start) s.week_start = *model.week_start;
+
+    std::size_t line = model.axis_format ? model.axis_format_line : 1;
+    const std::optional<std::string> configured_format = matter.text("axisFormat");
+    s.axis_format = model.axis_format ? *model.axis_format : configured_format.value_or("");
+    constexpr std::size_t kLongestFormat = 200;
+    if (s.axis_format.size() > kLongestFormat) {
+        diagnose_unsupported(options, kType, line, "axisFormat", "it is longer than 200 characters");
+        s.axis_format.clear();
+    }
+    for (const std::string& unknown : unknown_time_directives(s.axis_format))
+        diagnose(options, cworks::Diagnostic::Severity::Warning,
+                 at_line(kType, line, "'" + unknown + "' in the axisFormat is not a time directive "
+                                      "and is shown as it stands"));
+
+    line = model.tick_interval ? model.tick_interval_line : 1;
+    const std::optional<std::string> configured_interval = matter.text("tickInterval");
+    if (const auto& written = model.tick_interval ? model.tick_interval : configured_interval) {
+        s.tick_interval = read_tick_interval(*written);
+        if (!s.tick_interval)
+            diagnose_unsupported(options, kType, line, "tickInterval " + *written,
+                                 "expected a whole number and millisecond, second, minute, hour, "
+                                 "day, week or month, such as 2week");
+    }
+    return s;
 }
 
-Color status_color(Status s, const DiagramStyle& sty) {
-    switch (s) {
-    case Status::Done: return sty.task_done;
-    case Status::Active: return sty.task_active;
-    case Status::Crit: return sty.task_crit;
-    default: return sty.task_default;
+Colours read_colours(const FrontMatter& variables, const DiagramStyle& style,
+                     const RenderOptions& options) {
+    const auto colour = [&](std::string_view key, Color fallback) {
+        const std::optional<std::string> value = variables.text(key);
+        if (!value) return fallback;
+        const std::optional<Color> parsed = cplot::parse_css_color(*value);
+        if (!parsed)
+            diagnose_unsupported(options, kType, 1, key, "'" + *value + "' is not a colour");
+        return parsed.value_or(fallback);
+    };
+    Colours c;
+    c.task_fill = colour("taskBkgColor", style.task_default);
+    c.task_line = colour("taskBorderColor", c.task_fill);
+    c.active_fill = colour("activeTaskBkgColor", style.task_active);
+    c.active_line = colour("activeTaskBorderColor", c.active_fill);
+    c.done_fill = colour("doneTaskBkgColor", style.task_done);
+    c.done_line = colour("doneTaskBorderColor", c.done_fill);
+    c.crit_fill = colour("critBkgColor", style.task_crit);
+    c.crit_line = colour("critBorderColor", c.crit_fill);
+    c.text_outside = colour("taskTextOutsideColor", style.text);
+    c.grid = colour("gridColor", style.grid);
+    // Names stand on these, so an author's choice must leave them readable.
+    const auto backdrop = [&](std::string_view key, Color fallback) {
+        const Color chosen = colour(key, fallback);
+        return chosen == fallback ? fallback : backdrop_tint(chosen, style);
+    };
+    c.excluded = backdrop("excludeBkgColor", style.muted.with_alpha(0.16));
+    c.marker = colour("vertLineColor", style.accent);
+    c.bands = {backdrop("sectionBkgColor", style.node_stroke.with_alpha(0.10)),
+               backdrop("altSectionBkgColor", cplot::colors::transparent),
+               backdrop("sectionBkgColor2", style.muted.with_alpha(0.08)),
+               cplot::colors::transparent};
+    return c;
+}
+
+/// Instants to pixels, linear.
+struct TimeScale {
+    Millis lo = 0;
+    Millis hi = 1;
+    double left = 0.0;   ///< of the plot; `lo` lies kEdge to the right of it
+    double width = 0.0;
+
+    double per_ms() const { return (width - 2.0 * kEdge) / static_cast<double>(hi - lo); }
+    double x(Millis t) const {
+        return left + kEdge + static_cast<double>(t - lo) * per_ms();
+    }
+    double right() const { return left + width; }
+    /// The instants at the plot's own edges, within the calendar.
+    Millis first_visible() const {
+        return std::max(kFirstInstant, lo - edge());
+    }
+    Millis last_visible() const {
+        return std::min(kLastInstant, hi + edge());
+    }
+
+private:
+    Millis edge() const { return static_cast<Millis>(kEdge / per_ms()) + 1; }
+};
+
+/// The time the chart covers: every start, end and mark.
+TimeScale scale_of(const GanttModel& model) {
+    TimeScale scale;
+    scale.lo = kLastInstant;
+    scale.hi = kFirstInstant;
+    for (const GanttTask& task : model.tasks) {
+        scale.lo = std::min(scale.lo, task.start);
+        scale.hi = std::max(scale.hi, task.vert ? task.start : task.drawn_end);
+    }
+    if (scale.lo == scale.hi) {
+        // One instant has no extent of its own: show it in the middle of a
+        // day, or of an hour when the chart is about times of day.
+        const Millis around = model.date_format.names_day() ? kDayMs / 2 : kHourMs / 2;
+        scale.lo = std::max(kFirstInstant, scale.lo - around);
+        scale.hi = std::min(kLastInstant, scale.hi + around);
+    }
+    return scale;
+}
+
+// -- the axis -------------------------------------------------------------------------
+
+struct Tick {
+    Millis time = 0;
+    Label label;  ///< empty where there is no room for one
+};
+
+class Axis {
+public:
+    Axis(const GanttModel& model, const Settings& settings, const TimeScale& scale, Font font,
+         const RenderOptions& options)
+        : model_(model), settings_(settings), scale_(scale), font_(std::move(font)) {
+        if (settings.tick_interval && use_written_interval(options)) return;
+        choose_interval();
+    }
+
+    const std::vector<Tick>& ticks() const { return ticks_; }
+    double height() const { return height_; }
+
+private:
+    /// The interval the author asked for. Every tick gets its line; labels
+    /// that would run into each other are left out at equal distances.
+    bool use_written_interval(const RenderOptions& options) {
+        const TickInterval& interval = *settings_.tick_interval;
+        const auto reject = [&](std::string_view why) {
+            diagnose_unsupported(options, kType,
+                                 model_.tick_interval ? model_.tick_interval_line : 1, "tickInterval", why);
+            return false;
+        };
+        if (average_length(interval) * scale_.per_ms() < kDensestTicks)
+            return reject("the ticks would lie closer than two pixels");
+        const std::vector<Millis> times = instants(interval);
+        if (times.empty()) return reject("no tick falls into the time the chart shows");
+        std::size_t stride = 1;
+        while (!labels_fit(times, interval.unit, stride)) ++stride;
+        set(times, interval.unit, stride);
+        return true;
+    }
+
+    /// The closest interval, of those people count in, whose labels fit and
+    /// tell the ticks apart.
+    void choose_interval() {
+        static constexpr TickInterval kNice[] = {
+            {1, TimeUnit::Millisecond},   {2, TimeUnit::Millisecond},   {5, TimeUnit::Millisecond},
+            {10, TimeUnit::Millisecond},  {20, TimeUnit::Millisecond},  {50, TimeUnit::Millisecond},
+            {100, TimeUnit::Millisecond}, {200, TimeUnit::Millisecond}, {500, TimeUnit::Millisecond},
+            {1, TimeUnit::Second},        {2, TimeUnit::Second},        {5, TimeUnit::Second},
+            {10, TimeUnit::Second},       {15, TimeUnit::Second},       {30, TimeUnit::Second},
+            {1, TimeUnit::Minute},        {2, TimeUnit::Minute},        {5, TimeUnit::Minute},
+            {10, TimeUnit::Minute},       {15, TimeUnit::Minute},       {30, TimeUnit::Minute},
+            {1, TimeUnit::Hour},          {2, TimeUnit::Hour},          {3, TimeUnit::Hour},
+            {6, TimeUnit::Hour},          {12, TimeUnit::Hour},         {1, TimeUnit::Day},
+            {2, TimeUnit::Day},           {1, TimeUnit::Week},          {2, TimeUnit::Week},
+            {1, TimeUnit::Month},         {2, TimeUnit::Month},         {3, TimeUnit::Month},
+            {6, TimeUnit::Month},         {1, TimeUnit::Year},          {2, TimeUnit::Year},
+            {5, TimeUnit::Year},          {10, TimeUnit::Year},         {20, TimeUnit::Year},
+            {50, TimeUnit::Year},         {100, TimeUnit::Year},        {200, TimeUnit::Year},
+            {500, TimeUnit::Year},        {1000, TimeUnit::Year},       {2000, TimeUnit::Year}};
+        std::vector<Millis> best;
+        TimeUnit best_unit = TimeUnit::Day;
+        for (const TickInterval& interval : kNice) {
+            if (average_length(interval) * scale_.per_ms() < kTickSpacing) continue;
+            std::vector<Millis> times = instants(interval);
+            const bool fits = labels_fit(times, interval.unit, 1);
+            if (times.size() >= 2 && fits && labels_differ(times, interval.unit)) {
+                set(times, interval.unit, 1);
+                return;
+            }
+            // Failing that, the most ticks that at least do not collide.
+            if (fits && times.size() > best.size()) {
+                best = std::move(times);
+                best_unit = interval.unit;
+            }
+        }
+        if (best.empty()) best.push_back(scale_.lo);
+        set(best, best_unit, 1);
+    }
+
+    std::vector<Millis> instants(const TickInterval& interval) const {
+        // No two ticks are closer than kDensestTicks.
+        const auto limit = static_cast<std::size_t>(scale_.width / kDensestTicks) + 2;
+        return ticks_between(scale_.lo, scale_.hi, interval, settings_.week_start, limit);
+    }
+
+    /// The label of a tick. Without an axisFormat it says what the interval
+    /// needs and never a year, or a day, the author's dates do not have. Times
+    /// of day get the date below them where `dated`.
+    std::string label_text(Millis t, TimeUnit unit, bool dated) const {
+        if (!settings_.axis_format.empty()) return format_time(t, settings_.axis_format);
+        const bool day = model_.date_format.names_day();
+        const bool year = model_.date_format.names_year();
+        const std::string date = format_time(t, !day ? "day %-j" : year ? "%Y-%m-%d" : "%m-%d");
+        std::string_view clock;
+        switch (unit) {
+        case TimeUnit::Millisecond: clock = "%H:%M:%S.%L"; break;
+        case TimeUnit::Second: clock = "%H:%M:%S"; break;
+        case TimeUnit::Minute:
+        case TimeUnit::Hour: clock = "%H:%M"; break;
+        case TimeUnit::Month: return year ? format_time(t, "%Y-%m") : date;
+        case TimeUnit::Year: return year ? format_time(t, "%Y") : date;
+        default: return date;
+        }
+        return dated ? format_time(t, clock) + "\n" + date : format_time(t, clock);
+    }
+
+    /// Whether times of day need the date with them: not when the chart has
+    /// no dates and stays within its one day.
+    bool shows_dates() const {
+        return model_.date_format.names_day() || day_of(scale_.lo) != day_of(scale_.hi - 1);
+    }
+
+    bool labels_fit(const std::vector<Millis>& times, TimeUnit unit, std::size_t stride) const {
+        double free_from = -1.0e9;
+        for (std::size_t i = 0; i < times.size(); i += stride) {
+            const double half = width_of(times[i], unit) / 2.0;
+            const double x = scale_.x(times[i]);
+            if (x - half < free_from) return false;
+            free_from = x + half + kTickGap;
+        }
+        return true;
+    }
+
+    double width_of(Millis t, TimeUnit unit) const {
+        return Label(literal_label(label_text(t, unit, shows_dates())), {font_}).width();
+    }
+
+    bool labels_differ(const std::vector<Millis>& times, TimeUnit unit) const {
+        for (std::size_t i = 1; i < times.size(); ++i)
+            if (label_text(times[i], unit, true) == label_text(times[i - 1], unit, true)) return false;
+        return true;
+    }
+
+    void set(const std::vector<Millis>& times, TimeUnit unit, std::size_t stride) {
+        std::optional<std::int64_t> day;
+        for (std::size_t i = 0; i < times.size(); ++i) {
+            Tick tick;
+            tick.time = times[i];
+            if (i % stride == 0) {
+                // The date once, and again where it changes.
+                const bool dated = shows_dates() && day != day_of(times[i]);
+                day = day_of(times[i]);
+                tick.label = Label(literal_label(label_text(times[i], unit, dated)), {font_});
+                height_ = std::max(height_, tick.label.height());
+            }
+            ticks_.push_back(std::move(tick));
+        }
+    }
+
+    const GanttModel& model_;
+    const Settings& settings_;
+    const TimeScale& scale_;
+    Font font_;
+    std::vector<Tick> ticks_;
+    double height_ = 0.0;
+};
+
+// -- rows ------------------------------------------------------------------------------
+
+struct Span {
+    double from = 0.0;
+    double to = 0.0;
+};
+
+/// Where one task and its name are drawn.
+struct Placed {
+    std::size_t task = 0;
+    Label label;
+    Span bar;
+    Span text;              ///< of the label; empty when there is none
+    bool milestone = false; ///< a diamond, too small to hold its name
+    bool inside = false;
+};
+
+/// What stands in one row, left to right in no particular order.
+class Row {
+public:
+    /// Take `placed` in if it covers nothing that is here already, trying the
+    /// name inside the bar, to its right and to its left. A name beside its
+    /// bar stays within `limits` if it can; when nothing else is possible
+    /// `last_resort` lets it run past the right one.
+    bool add(Placed& placed, double bar_height, Span limits, bool last_resort) {
+        if (!bar_fits(placed.bar)) return false;
+        const double width = placed.label.width();
+        const double bar_width = placed.bar.to - placed.bar.from;
+        if (placed.label.empty()) {
+            placed.text = {placed.bar.from, placed.bar.from};
+        } else if (!placed.milestone && width + 2.0 * kClear <= bar_width &&
+                   placed.label.height() <= bar_height) {
+            const double middle = (placed.bar.from + placed.bar.to) / 2.0;
+            placed.text = {middle - width / 2.0, middle + width / 2.0};
+            placed.inside = true;
+        } else {
+            const Span right{placed.bar.to + kLabelGap, placed.bar.to + kLabelGap + width};
+            const Span left{placed.bar.from - kLabelGap - width, placed.bar.from - kLabelGap};
+            if (right.to <= limits.to && text_fits(right)) placed.text = right;
+            else if (left.from >= limits.from && text_fits(left)) placed.text = left;
+            else if (last_resort && text_fits(right)) placed.text = right;
+            else return false;
+        }
+        bars_.push_back(placed.bar);
+        if (!placed.inside && !placed.label.empty()) texts_.push_back(placed.text);
+        tallest_ = std::max(tallest_, std::max(bar_height, placed.label.height()));
+        return true;
+    }
+    double height() const { return tallest_; }
+
+private:
+    static bool apart(Span a, Span b, double gap) {
+        return a.to + gap <= b.from || b.to + gap <= a.from;
+    }
+    /// Bars may touch: one task ends when the next begins. The tolerance is
+    /// far below a pixel and only absorbs rounding.
+    bool bar_fits(Span bar) const {
+        constexpr double kTouching = -0.01;
+        return std::all_of(bars_.begin(), bars_.end(), [&](Span other) { return apart(bar, other, kTouching); }) &&
+               std::all_of(texts_.begin(), texts_.end(), [&](Span other) { return apart(bar, other, kClear); });
+    }
+    bool text_fits(Span text) const {
+        const auto clear = [&](Span other) { return apart(text, other, kClear); };
+        return std::all_of(bars_.begin(), bars_.end(), clear) &&
+               std::all_of(texts_.begin(), texts_.end(), clear);
+    }
+
+    std::vector<Span> bars_;
+    std::vector<Span> texts_;
+    double tallest_ = 0.0;
+};
+
+/// The tasks between two section headings.
+struct Band {
+    int section = -1;
+    Label label;
+    std::vector<Row> rows;
+    std::vector<std::pair<std::size_t, Placed>> placed;  ///< with the row each is in
+    double top = 0.0;
+    double height = 0.0;
+};
+
+/// The name of a vertical marker, standing like a flag to the right of its
+/// line in a lane above the rows.
+struct Flag {
+    std::size_t task = 0;
+    double x = 0.0;
+    Label label;
+    std::size_t lane = 0;  ///< 0 is the lowest
+};
+
+/// Give every flag a lane in which it covers no other flag and no line of
+/// one. Going from right to left, a flag only has to rise above those its own
+/// text reaches over: their lines end below it, and its line passes to the
+/// left of their texts.
+void stack_flags(std::vector<Flag>& flags) {
+    std::stable_sort(flags.begin(), flags.end(), [](const Flag& a, const Flag& b) { return a.x > b.x; });
+    for (std::size_t i = 0; i < flags.size(); ++i) {
+        const double reach = flags[i].x + kClear + flags[i].label.width() + kClear;
+        for (std::size_t j = i; j-- > 0 && flags[j].x <= reach;)
+            flags[i].lane = std::max(flags[i].lane, flags[j].lane + 1);
+    }
+}
+
+/// The band a task belongs to; tasks before the first section have their own.
+std::vector<Band> arrange(const GanttModel& model, const Settings& settings, const TimeScale& scale,
+                          const Font& font, const RenderOptions& options) {
+    std::vector<Band> bands;
+    std::vector<std::vector<std::size_t>> members;
+    for (std::size_t i = 0; i < model.tasks.size(); ++i) {
+        const GanttTask& task = model.tasks[i];
+        // A marker needs no row, and without a section no band either.
+        if (task.vert && task.section < 0) continue;
+        if (bands.empty() || bands.back().section != task.section) {
+            bands.emplace_back();
+            bands.back().section = task.section;
+            members.emplace_back();
+        }
+        if (!task.vert) members.back().push_back(i);
+    }
+    const LabelStyle label_style{font, std::max(120.0, scale.width / 2.0), LongWords::Break};
+    const Span limits{scale.left, scale.right() + settings.right_padding};
+    for (std::size_t b = 0; b < bands.size(); ++b) {
+        Band& band = bands[b];
+        if (settings.compact)
+            std::stable_sort(members[b].begin(), members[b].end(), [&](std::size_t x, std::size_t y) {
+                return model.tasks[x].start < model.tasks[y].start;
+            });
+        for (const std::size_t i : members[b]) {
+            const GanttTask& task = model.tasks[i];
+            Placed placed;
+            placed.task = i;
+            placed.milestone = task.milestone;
+            placed.label = make_label(task.name, {&options, kType, task.line}, label_style, kFreeText);
+            if (task.milestone) {
+                const double half = settings.bar_height / 2.0;
+                const double x = scale.x(task.instant());
+                placed.bar = {x - half, x + half};
+            } else {
+                const double from = scale.x(task.start);
+                placed.bar = {from, std::max(scale.x(task.drawn_end), from + kThinnestBar)};
+            }
+            std::size_t row = settings.compact ? 0 : band.rows.size();
+            while (row < band.rows.size() &&
+                   !band.rows[row].add(placed, settings.bar_height, limits, false))
+                ++row;
+            if (row == band.rows.size()) {
+                band.rows.emplace_back();
+                band.rows.back().add(placed, settings.bar_height, limits, true);
+            }
+            band.placed.emplace_back(row, std::move(placed));
+        }
+    }
+    return bands;
+}
+
+/// The days on which no work is done, as one block per run of them.
+void shade_excluded(Canvas& canvas, const GanttModel& model, const TimeScale& scale, double top,
+                    double bottom, Color colour, const RenderOptions& options) {
+    if (!model.calendar.any() || bottom <= top) return;
+    if (static_cast<double>(kDayMs) * scale.per_ms() < 1.0) {
+        diagnose(options, cworks::Diagnostic::Severity::Note,
+                 "gantt: a day is narrower than a pixel, so excluded days are not shaded");
+        return;
+    }
+    ShapeStyle shade;
+    shade.fill = colour;
+    const std::int64_t last = day_of(scale.last_visible());
+    for (std::int64_t day = day_of(scale.first_visible()); day <= last; ++day) {
+        if (model.calendar.is_open(day)) continue;
+        const std::int64_t begin = day;
+        while (day < last && !model.calendar.is_open(day + 1)) ++day;
+        const double from = std::max(scale.left, scale.x(begin * kDayMs));
+        const double to = std::min(scale.right(), scale.x((day + 1) * kDayMs));
+        if (to > from) canvas.rect({from, top, to - from, bottom - top}, shade);
     }
 }
 
 } // namespace
 
-cplot::Scene build_gantt(const Document& source, const RenderOptions& options) {
-    const cplot::Theme& theme = options.theme;
-    const DiagramStyle sty = style_for(options);
-    const FrontMatter matter(source, options, "gantt");
-    const std::string display_mode = !matter.display_mode().empty()
-                                         ? matter.display_mode()
-                                         : matter.text("displayMode").value_or("");
-    if (display_mode == "compact")
-        diagnose_unsupported(options, "gantt", 1, "displayMode: compact",
-                             "compact row packing is not yet supported");
-    const std::vector<SourceLine> lines = significant_lines(source);
-    std::vector<std::string> sections;
-    std::vector<GTask> tasks;
-    LinkTable links;  ///< task id (or name) -> hyperlink (click …)
-    static const std::vector<std::string> kKnown = {
-        "title", "dateFormat", "axisFormat", "excludes", "todayMarker", "section", "click"};
-    int section = -1;
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& line = lines[li].text;
-        const std::size_t number = lines[li].number;
-        // Interaction: `click <task-id> "url" ["tip"] [_target]` attaches a
-        // hyperlink to the task's bar (its id, or its name when it has none).
-        // JS callback forms carry no URL and cannot be exported, so they are
-        // reported, not linked.
-        if (is_click_statement(line)) {
-            std::string ref;
-            LinkDirective link;
-            if (parse_click_statement(line, ref, link) && !link.callback) {
-                if (!links.emplace(ref, std::move(link)).second)
-                    diagnose(options, cworks::Diagnostic::Severity::Warning,
-                             at_line("gantt", number,
-                                     "task '" + ref + "' already has a link (kept the first)"));
-            } else {
-                diagnose_unsupported(options, "gantt", number, "click",
-                                     "callbacks are not rendered in a static export");
-            }
-            continue;
-        }
-        // `dateFormat`/`axisFormat`/`excludes`/`todayMarker` are recognised
-        // gantt directives; this engine derives dates and the axis itself and
-        // draws every day, so they change nothing here and are accepted
-        // silently (they are part of ordinary, valid gantt source).
-        if (line.rfind("dateFormat", 0) == 0 || line.rfind("axisFormat", 0) == 0 ||
-            line.rfind("excludes", 0) == 0 || line.rfind("todayMarker", 0) == 0)
-            continue;
-        if (line.rfind("section ", 0) == 0) {
-            sections.push_back(cworks::trim(line.substr(8)));
-            section = static_cast<int>(sections.size()) - 1;
-            continue;
-        }
-        const std::size_t colon = line.find(':');
-        // A task is `Name : fields`. Guard the fabrication below: a line whose
-        // leading token is a recognised directive keyword did not match the
-        // forms above (e.g. `section: Design` with a colon, or a bare `title`)
-        // — it is a malformed directive, not a task, and must NOT create a
-        // spurious zero-day bar. Report it instead of misparsing in silence.
-        const std::string keyword = line.substr(0, line.find_first_of(" \t:"));
-        if (keyword == "title" || keyword == "section" || keyword == "dateFormat" ||
-            keyword == "axisFormat" || keyword == "excludes" || keyword == "todayMarker") {
-            diagnose_unsupported(options, "gantt", number, keyword,
-                                 "recognised gantt keyword, but not in a form this "
-                                 "engine renders");
-            continue;
-        }
-        if (colon == std::string::npos) {
-            // Neither a directive nor a `Name : fields` task — report the line
-            // rather than dropping it (the never-silently-drop-input charter).
-            diagnose_unrecognized(options, "gantt", number, keyword, kKnown);
-            continue;
-        }
-        GTask t;
-        t.name = cworks::trim(line.substr(0, colon));
-        t.section = section;
-        std::vector<std::string> f = split_comma(line.substr(colon + 1));
-        if (f.empty()) continue;
-        const std::string dur = f.back();
-        f.pop_back();
-        std::string start_field;
-        if (!f.empty()) {
-            start_field = f.back();
-            f.pop_back();
-        }
-        for (const std::string& tag : f) {
-            if (tag == "done") t.status = Status::Done;
-            else if (tag == "active") t.status = Status::Active;
-            else if (tag == "crit") t.status = Status::Crit;
-            else if (tag == "milestone") t.status = Status::Milestone;
-            else if (!tag.empty()) t.id = tag;
-        }
-        double start = 0.0;
-        if (start_field.rfind("after ", 0) == 0) {
-            const std::string dep = cworks::trim(start_field.substr(6));
-            for (const GTask& prev : tasks)
-                if (prev.id == dep) start = std::max(start, prev.end);
-        } else if (!parse_date(start_field, start)) {
-            start = tasks.empty() ? 0.0 : tasks.back().end;
-        }
-        t.start = start;
-        t.end = start + parse_duration(dur);
-        tasks.push_back(std::move(t));
-    }
-    if (tasks.empty()) throw Error(cworks::validation_failed("gantt: no tasks"));
+cplot::Scene build_gantt(const Document& document, const RenderOptions& options) {
+    const DiagramStyle style = style_for(options);
+    const FrontMatter matter(document, options, kType);
+    const GanttModel model = read_gantt(document, options);
+    const Settings settings = read_settings(matter, model, options);
+    const Colours colours =
+        read_colours(FrontMatter(document, options, "themeVariables"), style, options);
+    const Font font = options.theme.base_font().with_size(settings.font_size);
+    const Font section_font = options.theme.base_font()
+                                  .with_size(settings.section_font_size)
+                                  .with_weight(cplot::FontWeight::Bold);
 
-    double min_day = tasks.front().start, max_day = tasks.front().end;
-    for (const GTask& t : tasks) {
-        min_day = std::min(min_day, t.start);
-        max_day = std::max(max_day, t.end);
-    }
-    const double span = std::max(1.0, max_day - min_day);
-    if (!std::isfinite(max_day) || !std::isfinite(min_day) || span > 3650)
-        throw Error(cworks::validation_failed("gantt: timespan exceeds 3650 days"));
-
-    const Font font = theme.base_font();
-    const Font section_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
-    const double line_h = font.size * 1.4;
-    const double margin = 24.0;
-    const double row_h = line_h + 12.0;
-    const double axis_h = line_h + 6.0;
-
-    double name_w = 0.0;
-    for (const GTask& t : tasks) name_w = std::max(name_w, text_width(t.name, font));
-    for (const std::string& s : sections)
-        name_w = std::max(name_w, text_width(s, section_font));
-    name_w += 16.0;
-
-    const double chart_w = std::max(360.0, span * 26.0);
-    const double scale = chart_w / span;
-
-    // Rows: a header row per section, then its tasks.
-    std::vector<int> row_of(tasks.size());
-    int rows = 0;
-    int cur_section = -2;
-    for (std::size_t i = 0; i < tasks.size(); ++i) {
-        if (tasks[i].section != cur_section && tasks[i].section >= 0) {
-            cur_section = tasks[i].section;
-            ++rows;  // section header row
-        }
-        row_of[i] = rows++;
+    // The column of section names on the left.
+    std::vector<Label> section_labels;
+    double column = settings.left_padding.value_or(0.0);
+    for (const GanttSection& section : model.sections) {
+        const double wrap = settings.left_padding ? std::max(30.0, *settings.left_padding - 12.0)
+                                                  : kSectionColumn;
+        section_labels.push_back(make_label(section.name, {&options, kType, section.line},
+                                            {section_font, wrap, LongWords::Break}, kFreeText));
+        column = std::max(column, section_labels.back().width() + 12.0);
     }
 
-    const double chart_x = margin + name_w;
-    const double rows_top = margin + axis_h;
+    // The time axis. Its first label may reach further to the left than the
+    // column does, which then moves the plot to the right.
+    TimeScale scale = scale_of(model);
+    const auto width_beside = [&](double left) {
+        return settings.width ? std::max(100.0, *settings.width - left - settings.right_padding)
+                              : kPlotWidth;
+    };
+    const auto label_reach = [&](const Axis& axis) {
+        double reach = 0.0;
+        for (const Tick& tick : axis.ticks())
+            reach = std::max(reach, tick.label.width() / 2.0 - (scale.x(tick.time) - scale.left));
+        return reach;
+    };
+    scale.left = kMargin + column;
+    scale.width = width_beside(scale.left);
+    std::optional<Axis> axis(std::in_place, model, settings, scale, font, options);
+    if (const double reach = label_reach(*axis) + kClear; reach > scale.left) {
+        scale.left = reach;
+        scale.width = width_beside(scale.left);
+    }
+    std::vector<Band> bands = arrange(model, settings, scale, font, options);
+
+    std::vector<Flag> flags;
+    double lane_height = 0.0;
+    for (std::size_t i = 0; i < model.tasks.size(); ++i) {
+        const GanttTask& task = model.tasks[i];
+        if (!task.vert) continue;
+        flags.push_back({i, scale.x(task.start),
+                         make_label(task.name, {&options, kType, task.line},
+                                    {font, kSectionColumn, LongWords::Break}, kFreeText)});
+        lane_height = std::max(lane_height, flags.back().label.height() + 2.0);
+    }
+    stack_flags(flags);
+    std::size_t lanes = 0;
+    for (const Flag& flag : flags) lanes = std::max(lanes, flag.lane + 1);
+
+    // From top to bottom: axis, flags, rows, axis.
+    const double axis_top = kMargin;
+    const double grid_top = settings.top_axis ? axis_top + axis->height() + 4.0 : axis_top;
+    const double flags_bottom = grid_top + static_cast<double>(lanes) * lane_height;
+    const double rows_top = std::max(flags_bottom, settings.top_padding);
+    double y = rows_top;
+    const double band_padding = 3.0;
+    for (Band& band : bands) {
+        band.top = y;
+        double rows = 0.0;
+        for (const Row& row : band.rows) rows += row.height() + settings.bar_gap;
+        if (band.rows.empty()) rows = settings.bar_height + settings.bar_gap;
+        const double label =
+            band.section < 0 ? 0.0 : section_labels[static_cast<std::size_t>(band.section)].height();
+        band.height = std::max(rows, label) + 2.0 * band_padding;
+        y += band.height;
+    }
+    if (bands.empty()) y += settings.bar_height;
+    const double rows_bottom = y;
+    const double labels_top = rows_bottom + 5.0;
 
     Canvas canvas;
-    canvas.background = sty.page;
-    canvas.width = chart_x + chart_w + margin;
-    canvas.height = rows_top + rows * row_h + margin;
+    canvas.background = style.page;
+    canvas.height = labels_top + axis->height() + kMargin;
+    double right = scale.right() + settings.right_padding;
 
-
-    // Weekly gridlines with date labels.
+    // Background: sections, days off, the grid and the markers.
+    for (const Band& band : bands) {
+        if (band.section < 0) continue;
+        const auto index = static_cast<std::size_t>(band.section);
+        const Color fill = colours.bands[index % static_cast<std::size_t>(settings.section_styles)];
+        if (fill.a > 0.0) {
+            ShapeStyle shape;
+            shape.fill = fill;
+            canvas.rect({kMargin, band.top, scale.right() - kMargin, band.height}, shape);
+        }
+    }
+    shade_excluded(canvas, model, scale, rows_top, rows_bottom, colours.excluded, options);
     ShapeStyle grid;
-    grid.stroke = sty.grid;
-    grid.stroke_width = 1.0;
-    const double grid_bottom = rows_top + rows * row_h;
-    for (double d = 0.0; d <= span + 0.001; d += 7.0) {
-        const double gx = chart_x + d * scale;
-        canvas.line({gx, rows_top}, {gx, grid_bottom}, grid);
-        canvas.text({gx, margin}, format_day(min_day + d),
-                    font.with_size(font.size - 1.5), sty.muted, HAlign::Center,
-                    VAlign::Top);
+    grid.stroke = colours.grid;
+    canvas.line({scale.left, rows_bottom}, {scale.right(), rows_bottom}, grid);
+    for (const Tick& tick : axis->ticks()) {
+        const double x = scale.x(tick.time);
+        canvas.line({x, settings.top_axis ? grid_top : rows_top}, {x, rows_bottom + 3.0}, grid);
+        if (tick.label.empty()) continue;
+        tick.label.draw(canvas, {x, labels_top}, style.muted, HAlign::Center, VAlign::Top);
+        if (settings.top_axis)
+            tick.label.draw(canvas, {x, axis_top + axis->height()}, style.muted, HAlign::Center,
+                            VAlign::Bottom);
+        right = std::max(right, x + tick.label.width() / 2.0 + kClear);
     }
+    std::vector<RectF> boxes(model.tasks.size());
+    std::vector<RectF> link_boxes(model.tasks.size());
+    std::vector<double> marker_lines;
+    ShapeStyle marker;
+    marker.stroke = colours.marker;
+    marker.stroke_width = 2.0;
+    for (const Flag& flag : flags) {
+        const double top = flags_bottom - static_cast<double>(flag.lane + 1) * lane_height;
+        canvas.line({flag.x, top}, {flag.x, rows_bottom}, marker);
+        const Point anchor{flag.x + kClear, top + 1.0};
+        flag.label.draw_masked(canvas, anchor, colours.text_outside, style.label_mask, HAlign::Left,
+                               VAlign::Top);
+        marker_lines.push_back(flag.x);
+        boxes[flag.task] = {flag.x - 2.0, top, 4.0, rows_bottom - top};
+        link_boxes[flag.task] = {flag.x - 2.0, top, kClear + 2.0 + flag.label.width(), lane_height};
+        right = std::max(right, anchor.x + flag.label.width() + kClear);
+    }
+    std::sort(marker_lines.begin(), marker_lines.end());
 
-    // Section header rows.
-    int cur = -2;
-    for (std::size_t i = 0; i < tasks.size(); ++i) {
-        if (tasks[i].section != cur && tasks[i].section >= 0) {
-            cur = tasks[i].section;
-            const double y = rows_top + (row_of[i] - 1) * row_h;
-            canvas.text({margin, y + row_h / 2.0},
-                        sections[static_cast<std::size_t>(cur)], section_font,
-                        sty.text, HAlign::Left, VAlign::Middle);
+    // The sections' names and their tasks.
+    for (const Band& band : bands) {
+        if (band.section >= 0)
+            section_labels[static_cast<std::size_t>(band.section)].draw(
+                canvas, {kMargin + 6.0, band.top + band.height / 2.0}, style.text, HAlign::Left,
+                VAlign::Middle);
+        double rows = 0.0;
+        std::vector<double> middles;
+        for (const Row& row : band.rows) {
+            middles.push_back(rows + (row.height() + settings.bar_gap) / 2.0);
+            rows += row.height() + settings.bar_gap;
         }
-    }
-
-    // Task bars.
-    std::size_t task_ordinal = 0;
-    for (std::size_t i = 0; i < tasks.size(); ++i) {
-        const GTask& t = tasks[i];
-        const double y = rows_top + row_of[i] * row_h;
-        canvas.text({margin, y + row_h / 2.0}, t.name, font, sty.text, HAlign::Left,
-                    VAlign::Middle);
-        const double bx = chart_x + (t.start - min_day) * scale;
-        const Color col = status_color(t.status, sty);
-        RectF box;
-        if (t.status == Status::Milestone) {
-            ShapeStyle dot;
-            dot.fill = col;
-            const double cy = y + row_h / 2.0;
-            canvas.polygon({{bx, cy - 7.0}, {bx + 7.0, cy}, {bx, cy + 7.0}, {bx - 7.0, cy}},
-                           dot);
-            box = RectF{bx - 7.0, cy - 7.0, 14.0, 14.0};
-        } else {
-            const double bw = std::max(3.0, (t.end - t.start) * scale);
+        const double first = band.top + (band.height - rows) / 2.0;
+        for (const auto& [row, placed] : band.placed) {
+            const GanttTask& task = model.tasks[placed.task];
+            const double middle = first + middles[row];
+            const double top = middle - settings.bar_height / 2.0;
+            const double width = placed.bar.to - placed.bar.from;
+            // A task that is active or done shows that in its fill and that
+            // it is critical in its outline.
             ShapeStyle bar;
-            bar.fill = col.with_alpha(t.status == Status::Done ? 0.9 : 0.85);
-            bar.stroke = col;
-            bar.stroke_width = 1.0;
-            box = RectF{bx, y + 4.0, bw, row_h - 8.0};
-            canvas.rounded_rect(box, 3.0, bar);
+            bar.fill = task.active ? colours.active_fill
+                       : task.done ? colours.done_fill
+                       : task.crit ? colours.crit_fill
+                                   : colours.task_fill;
+            bar.stroke = task.crit     ? colours.crit_line
+                         : task.active ? colours.active_line
+                         : task.done   ? colours.done_line
+                                       : colours.task_line;
+            bar.stroke_width = task.crit && (task.active || task.done) ? 2.0 : 1.0;
+            const RectF box{placed.bar.from, top, width, settings.bar_height};
+            if (task.milestone) {
+                const double centre = placed.bar.from + width / 2.0;
+                canvas.polygon({{centre, top}, {placed.bar.to, middle},
+                                {centre, top + settings.bar_height}, {placed.bar.from, middle}},
+                               bar);
+            } else {
+                canvas.rounded_rect(box, std::min(3.0, width / 2.0), bar);
+            }
+            boxes[placed.task] = box;
+            link_boxes[placed.task] = box;
+            if (placed.label.empty()) continue;
+            const Point anchor{placed.text.from, middle};
+            const auto line = std::lower_bound(marker_lines.begin(), marker_lines.end(), placed.text.from);
+            if (placed.inside)
+                placed.label.draw(canvas, {(placed.text.from + placed.text.to) / 2.0, middle},
+                                  text_on(*bar.fill, style));
+            else if (line != marker_lines.end() && *line <= placed.text.to)
+                placed.label.draw_masked(canvas, anchor, colours.text_outside, style.label_mask,
+                                         HAlign::Left, VAlign::Middle);
+            else
+                placed.label.draw(canvas, anchor, colours.text_outside, HAlign::Left, VAlign::Middle);
+            right = std::max(right, placed.text.to + kClear);
+            const double from = std::min(box.x, placed.text.from);
+            const double to = std::max(placed.bar.to, placed.text.to);
+            const double height = std::max(settings.bar_height, placed.label.height());
+            link_boxes[placed.task] = {from, middle - height / 2.0, to - from, height};
         }
-        // Where this task was drawn, so it can be selected. `box` is set by
-        // both branches above, so a milestone is as selectable as a bar.
-        if (options.regions != nullptr)
-            options.regions->push_back({"#" + std::to_string(task_ordinal++),
-                                        0 /* HitRole::Node */, box});
-        // Per-task hyperlink: keyed by the task id, or its name when it has none.
-        if (const auto it = links.find(t.id.empty() ? t.name : t.id); it != links.end())
-            canvas.add_link(box, it->second.href, it->second.title, it->second.target);
     }
+    canvas.width = right;
 
+    // Where each task can be selected, and followed when it has a link.
+    if (options.regions != nullptr)
+        for (std::size_t i = 0; i < boxes.size(); ++i)
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, boxes[i]});
+    for (const GanttLink& link : model.links)
+        canvas.add_link(link_boxes[link.task], link.link.href, link.link.title, link.link.target);
     return canvas.bake();
 }
 
