@@ -71,5 +71,10 @@ Some settings ask for work without any data, and have fixed limits:
 | each side of a figure | 100,000 pixels |
 | width and precision in a number format | 64 and 32 |
 
+The names on the points of one plot are placed with a fixed amount of work. Of
+more than 1,000 names, 1,000 are looked for a place, required ones first and
+the others evenly from the first point to the last. The rest are in
+`Scene::unplaced_labels`, like all names without room.
+
 Diagrams from text have limits of their own on the size of a source and the
 number of its parts; a source beyond them is refused in the same way.

@@ -52,7 +52,15 @@ struct PlacedPointLabels {
     /// surroundings: about 3 for each label beside its mark, more for each
     /// leader, and most for each label without a place.
     double cost = 0.0;
+    /// Comparisons made to find it, at most kMostLabelWork.
+    std::size_t work = 0;
 };
+
+/// The labels of one panel that a place is looked for, and the comparisons
+/// made for all of them together: some tenths of a second. No picture has room
+/// for more labels than that.
+inline constexpr std::size_t kMostPlacedLabels = 1000;
+inline constexpr std::size_t kMostLabelWork = 80'000'000;
 
 /// Place the names of marks: the one placer of every chart that writes texts
 /// at points.
@@ -77,7 +85,9 @@ struct PlacedPointLabels {
 /// its neighbours over, and at the end labels change places while that lowers
 /// the price of all of them together. A required label looks for a place in the
 /// whole plot. One that still has none is not drawn but returned in
-/// `unplaced`. The search is deterministic and its work is bounded.
+/// `unplaced`. Of more than kMostPlacedLabels labels only that many take part,
+/// the required ones first and each kind evenly from the first to the last;
+/// the others are returned in `unplaced` too. The search is deterministic.
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
                                      const LabelSurroundings& scene, const Font& font, Color color,
                                      const PointLabelLayout& options, Color default_leader_color,

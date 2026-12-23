@@ -665,6 +665,9 @@ cplot::DashPattern grid_dash(const FrontMatter& matter, const RenderOptions& opt
     return {};
 }
 
+/// No picture anyone reads has a label farther from its point, in pixels.
+constexpr double kFarthestLabel = 10000.0;
+
 /// config.xyChart.pointLabels.*: optional tuning for farther-out point labels
 /// and their leader lines. Defaults keep leader lines enabled in a subtle
 /// theme-aware gray so chart markdown needs no extra keys.
@@ -681,11 +684,12 @@ cplot::PointLabelLayout point_label_options(const FrontMatter& matter,
                                  "expects a CSS colour, got '" + *color + "'");
     }
     if (const std::optional<double> width = matter.number("pointLabels.leaderWidth")) {
-        if (*width > 0.0 && std::isfinite(*width))
+        if (*width > 0.0 && *width <= kMaxLineWidth)
             out.leader_width = *width;
         else
             diagnose_unsupported(options, kType, 1, "pointLabels.leaderWidth",
-                                 "expects a positive number");
+                                 "expects a number of pixels above 0, at most " +
+                                     cworks::format_double(kMaxLineWidth));
     }
     if (const std::optional<std::string> dash = matter.text("pointLabels.leaderDash")) {
         if (*dash == "solid" || *dash == "none") {
@@ -705,11 +709,12 @@ cplot::PointLabelLayout point_label_options(const FrontMatter& matter,
         }
     }
     if (const std::optional<double> max_dist = matter.number("pointLabels.maxDistance")) {
-        if (*max_dist > 0.0 && std::isfinite(*max_dist))
+        if (*max_dist > 0.0 && *max_dist <= kFarthestLabel)
             out.max_distance = *max_dist;
         else
             diagnose_unsupported(options, kType, 1, "pointLabels.maxDistance",
-                                 "expects a positive number");
+                                 "expects a number of pixels above 0, at most " +
+                                     cworks::format_double(kFarthestLabel));
     }
     return out;
 }
