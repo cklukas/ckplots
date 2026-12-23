@@ -3,11 +3,14 @@
 // SPDX-License-Identifier: MIT
 #include "cplot/color.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <vector>
 
+#include <ckplots/math.hpp>
 #include <cworks/format.hpp>
 #include <cworks/text.hpp>
 
@@ -57,6 +60,45 @@ std::optional<Color> parse_rgb_function(std::string_view s) {
                       alpha);
 }
 
+/// `hsl(h, s%, l%)` and `hsla(h, s%, l%, a)`, the hue in degrees.
+std::optional<Color> parse_hsl_function(const std::string& s) {
+    const bool hsla = s.rfind("hsla(", 0) == 0;
+    if ((!hsla && s.rfind("hsl(", 0) != 0) || s.back() != ')') return std::nullopt;
+    const std::string inner = s.substr(hsla ? 5 : 4, s.size() - (hsla ? 6 : 5));
+    double parts[4] = {0.0, 0.0, 0.0, 1.0};
+    std::size_t count = 0;
+    std::size_t start = 0;
+    while (start <= inner.size()) {
+        const std::size_t end = std::min(inner.find(',', start), inner.size());
+        std::string part = cworks::trim(inner.substr(start, end - start));
+        start = end + 1;
+        if (count == 4) return std::nullopt;
+        const bool percent = !part.empty() && part.back() == '%';
+        if (percent) part.pop_back();
+        // Saturation and lightness are percentages, the hue and the alpha are not.
+        if (percent != (count == 1 || count == 2)) return std::nullopt;
+        if (!cworks::parse_double(part, parts[count]) || !std::isfinite(parts[count]))
+            return std::nullopt;
+        ++count;
+    }
+    if (count != (hsla ? 4U : 3U)) return std::nullopt;
+    double hue = std::fmod(parts[0], 360.0);
+    if (hue < 0.0) hue += 360.0;
+    const double saturation = parts[1] / 100.0;
+    const double lightness = parts[2] / 100.0;
+    if (saturation < 0.0 || saturation > 1.0 || lightness < 0.0 || lightness > 1.0 ||
+        parts[3] < 0.0 || parts[3] > 1.0)
+        return std::nullopt;
+    const double reach = saturation * std::min(lightness, 1.0 - lightness);
+    const auto channel = [&](double n) {
+        const double k = std::fmod(n + hue / 30.0, 12.0);
+        const double value =
+            lightness - reach * std::max(-1.0, std::min({k - 3.0, 9.0 - k, 1.0}));
+        return static_cast<std::uint8_t>(value * 255.0 + 0.5);
+    };
+    return Color(channel(0.0), channel(8.0), channel(4.0), parts[3]);
+}
+
 } // namespace
 
 std::string Color::hex() const {
@@ -75,6 +117,37 @@ std::string beyond_figure_text(const std::optional<Color>& background) {
         text += std::string(" at opacity ") + opacity;
     }
     return text;
+}
+
+Color composite(Color over, Color under) {
+    if (over.a >= 1.0) return over.with_alpha(1.0);
+    Color out = lerp(under, over, over.a);
+    out.a = 1.0;
+    return out;
+}
+
+double relative_luminance(Color color) {
+    const auto channel = [](std::uint8_t value) {
+        const double s = value / 255.0;
+        return s <= 0.03928 ? s / 12.92 : ckplots::math::pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+}
+
+double contrast_ratio(Color a, Color b) {
+    const double la = relative_luminance(a);
+    const double lb = relative_luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+Color readable_on(Color fill, Color first, Color second) {
+    const double with_first = contrast_ratio(fill, first);
+    const double with_second = contrast_ratio(fill, second);
+    if (std::max(with_first, with_second) >= kReadableContrast)
+        return with_first >= with_second ? first : second;
+    return contrast_ratio(fill, colors::white) >= contrast_ratio(fill, colors::black)
+               ? colors::white
+               : colors::black;
 }
 
 std::optional<Color> parse_css_color(std::string_view raw) {
@@ -99,6 +172,7 @@ std::optional<Color> parse_css_color(std::string_view raw) {
         return std::nullopt;
     }
     if (s.rfind("rgb", 0) == 0) return parse_rgb_function(s);
+    if (s.rfind("hsl", 0) == 0) return parse_hsl_function(s);
     // The CSS Color Level 4 named colours, in full. A parser that knows
     // nine of them turns every other one into a refusal, which is why the
     // library has exactly one table and it is this one.
