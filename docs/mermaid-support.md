@@ -14,6 +14,7 @@ with an error that names the line.
 | `%% comment` | Left out, wherever it stands. |
 | `title` | Drawn above the diagram; the `title` of the front matter is used when the diagram has none. |
 | `accTitle: …`, `accDescr: …`, `accDescr { … }` | Written into the SVG as `<title>` and `<desc>`. |
+| `title`, `accTitle`, an axis, `direction` and the like, written twice | The last one counts, and the second is reported. |
 | Unknown statement | Reported with its line number, never dropped in silence and never drawn as a node. |
 
 ### Text
@@ -131,6 +132,7 @@ bottom, which Mermaid does by default.
 | --- | --- |
 | `showData`, `title` | On the first line or on lines of their own. `showData` writes the numbers as they are given. |
 | `"Label" : value` | Slices clockwise from the top, in the order of the source. |
+| A label used twice | Reported; both slices are drawn. Mermaid leaves out the second. |
 | Negative value, no value at all | An error. |
 | `config.pie` | `donutHole` (0 to 0.9), `legendPosition` (`top bottom left right`) |
 
@@ -190,6 +192,7 @@ where they cross.
 | --- | --- |
 | `0-15: "Name"`, `16: "Name"`, `+8: "Name"` | A field that crosses the end of a row goes on in the next one. |
 | Reversed or overlapping bits | Reported and not drawn. |
+| A field that does not begin right behind the one above, or a first one that does not begin at 0 | Reported and drawn where it is written, with a gap. Mermaid refuses it. |
 | `config.packet` | `bitOrder` (`ascending descending`), `bitWidth bitsPerRow rowHeight showBits` |
 
 Fields grow until each name fits: the bits become wider first, then the rows
@@ -283,6 +286,7 @@ Saturday, 0:00, and its successor starts on Monday.
 | Syntax | Support |
 | --- | --- |
 | `id[Column]`, `[Column]`, `Column`, and tasks indented under it | Yes. |
+| A column left of the first one | Reported and drawn as a column. Mermaid refuses it. |
 | `@{ ticket: …, assigned: …, priority: … }` | Drawn on the card. `priority` is `Very High`, `High`, `Low` or `Very Low`, or `Medium`; another word is reported. Other keys are reported. |
 | `config.kanban` | `sectionWidth ticketBaseUrl` (with `#TICKET#` where the ticket goes) |
 
@@ -292,6 +296,7 @@ Saturday, 0:00, and its successor starts on Monday.
 | --- | --- |
 | `text`, `id[text]`, `id(text)`, `id((text))`, `id)text(`, `id))text((`, `id{{text}}` | Every shape. |
 | `::icon(…)`, `:::class` | Reported: both come from the page around the diagram. |
+| A second node at the root's indentation, or left of it | Reported and drawn as a tree of its own. Mermaid refuses it: a mindmap has one root. |
 | `config.mindmap` | `colorBy` (`branch depth`), `maxNodeWidth` |
 
 The tree grows from left to right, where Mermaid spreads it around its root.

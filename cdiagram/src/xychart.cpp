@@ -875,6 +875,7 @@ cplot::Scene build_xychart(const Document& source,
     static const std::vector<std::string> known = {
         "title", "subtitle", "x-axis", "y-axis", "bar", "line", "scatter", "error"};
 
+    OncePerDiagram once;
     for (std::size_t index = 1; index < lines.size(); ++index) {
         const SourceLine& source_line = lines[index];
         const std::string& line = source_line.text;
@@ -899,6 +900,8 @@ cplot::Scene build_xychart(const Document& source,
             series.back().error = error_amounts(starts, source_line, owner);
             continue;
         }
+        if (keyword == "subtitle" || keyword == "x-axis" || keyword == "y-axis")
+            once(options, kType, source_line.number, keyword);
         series_above = keyword == "bar" || keyword == "line" || keyword == "scatter";
         if (keyword == "subtitle") {
             subtitle = shown(cworks::trim(line.substr(8)), source_line);

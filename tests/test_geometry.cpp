@@ -10,6 +10,7 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
+#include "scene_probe.hpp"
 
 using cdiagram::render;
 
@@ -44,6 +45,8 @@ TEST_CASE("quadrant chart plots points in a 2x2 matrix") {
 
 TEST_CASE("quadrant syntax adapter enforces normalized coordinates") {
     CHECK_THROWS_AS(render("quadrantChart\n  Outside: [1.2, 0.5]\n"), cdiagram::Error);
+    CHECK_THROWS_AS(render("quadrantChart\n"), cdiagram::Error);
+    CHECK(probe::drawn("quadrantChart\n  y-axis Low --> High\n").shows("High"));
 }
 
 TEST_CASE("mindmap builds a tree from indentation") {

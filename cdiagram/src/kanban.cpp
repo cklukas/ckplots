@@ -130,6 +130,11 @@ Board parse_kanban(const Document& source, const RenderOptions& options, const D
         auto [id, text] = split_node(node);
         const bool is_column = line.indent <= *base_indent || board.columns.empty();
         if (is_column) {
+            if (line.indent < *base_indent)
+                diagnose(options, cworks::Diagnostic::Severity::Warning,
+                         at_line(kType, line.number,
+                                 "'" + excerpt(text) + "' stands left of the first column (drawn "
+                                     "as a column; Mermaid refuses it)"));
             board.columns.push_back({line.text, std::move(text), {}, line.number});
             if (settings != std::string::npos)
                 diagnose_unsupported(options, kType, line.number, "@{…}",
