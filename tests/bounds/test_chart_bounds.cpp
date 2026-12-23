@@ -264,6 +264,41 @@ TEST_CASE("bounds: numbers and ranges that no axis can show are refused with a r
     CHECK(detail::linear_ticks(-1e308, 1e308, 6, {}, false).ticks.empty());
 }
 
+TEST_CASE("bounds: the size a chart asks for has a limit") {
+    struct Kind {
+        std::string settings, width, height, body;
+        double plain_width, plain_height; ///< what is used in place of a size that is refused
+    };
+    const std::vector<Kind> kinds{
+        {"xyChart", "width", "height", "xychart-beta\nline [1, 5, 3]\n", 760.0, 460.0},
+        {"radar", "width", "height", "radar-beta\naxis a, b, c\ncurve x{1, 2, 3}\n", 680.0, 560.0},
+        {"sankey", "width", "height", "sankey-beta\nA,B,10\n", 800.0, 440.0},
+        {"quadrantChart", "chartWidth", "chartHeight", "quadrantChart\nA: [0.3, 0.6]\n", 560.0, 500.0}};
+    for (const Kind& kind : kinds) {
+        const auto draw = [&](const std::string& key, const std::string& size, std::string& notes) {
+            cworks::Diagnostics said;
+            cdiagram::RenderOptions options;
+            options.diagnostics = &said;
+            Scene scene = cdiagram::render("---\nconfig:\n  " + kind.settings + ":\n    " + key + ": " +
+                                               size + "\n---\n" + kind.body, options);
+            for (const cworks::Diagnostic& one : said) notes += one.message + "\n";
+            return scene;
+        };
+        for (const std::string size : {"100001", "1e300", "inf", "nan", "0", "-5"}) {
+            std::string notes;
+            CHECK_EQ(draw(kind.width, size, notes).width, kind.plain_width);
+            CHECK(notes.find("'" + kind.width + "'") != std::string::npos);
+            notes.clear();
+            CHECK_EQ(draw(kind.height, size, notes).height, kind.plain_height);
+            CHECK(notes.find("'" + kind.height + "'") != std::string::npos);
+        }
+        std::string notes;
+        CHECK_EQ(draw(kind.width, "100000", notes).width, 100000.0);
+        CHECK_EQ(draw(kind.height, "100000", notes).height, 100000.0);
+        CHECK(notes.empty());
+    }
+}
+
 TEST_CASE("bounds: long texts are measured, not suffered") {
     const std::string text(200000, 'x');
     std::string words;
