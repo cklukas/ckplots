@@ -387,8 +387,10 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         }
         for (std::size_t k = 0; k < level.edge_of.size(); ++k) {
             const int e = level.edge_of[k];
+            const std::vector<level::Spot> spots = std::move(level.layout.routes[k]);
             std::vector<Point> route;
-            for (const level::Spot& spot : level.layout.routes[k]) route.push_back(level.to_screen(spot));
+            route.reserve(spots.size());
+            for (const level::Spot& spot : spots) route.push_back(level.to_screen(spot));
             // A cluster that is a level was a node to this one, so a line to
             // it runs on inside; it has to end on the frame like any other.
             const auto frame = [&](DagEnd end) -> std::vector<Point> {

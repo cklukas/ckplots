@@ -358,7 +358,10 @@ private:
             graph_.nodes[i] = figures_[i].size;
             grown = true;
         }
-        if (grown) layout_ = layout_dag(graph_, settings_.layout);
+        if (grown) {
+            layout_ = {};  // its lines can be megabytes
+            layout_ = layout_dag(graph_, settings_.layout);
+        }
 
         // Authored placement (the documented front-matter extension) corrects
         // the computed layout; it never replaces it. A diagram with no block,
@@ -377,7 +380,7 @@ private:
             return end.is_cluster ? std::vector<Point>{}
                                   : flow::outline_at(figures_[end.index], shift(layout_.centers[end.index]));
         };
-        routes_ = layout_.routes;
+        routes_ = std::move(layout_.routes);
         for (std::size_t k = 0; k < routes_.size(); ++k) {
             for (Point& p : routes_[k]) p = shift(p);
             routes_[k] = clip_route(std::move(routes_[k]), outline(model_.edges[k].from), outline(model_.edges[k].to));
@@ -423,7 +426,7 @@ private:
         for (std::size_t k = 0; k < model_.edges.size(); ++k) {
             const flow::Edge& e = model_.edges[k];
             if (e.stroke == flow::Stroke::Invisible) continue; // it only shapes the layout
-            const std::vector<Point>& route = routes_[k];
+            const std::vector<Point> route = std::move(routes_[k]);
             if (route.size() < 2) {
                 report(cworks::Diagnostic::Severity::Warning, model_.link_words[e.words].line,
                        "this link joins a subgraph to something inside it and was not drawn");

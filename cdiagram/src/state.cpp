@@ -574,7 +574,10 @@ private:
                 *size = {size->w + more.w, size->h + more.h};
             grown = true;
         }
-        if (grown) layout_ = layout_dag(graph_, params_);
+        if (grown) {
+            layout_ = {};  // its lines can be megabytes
+            layout_ = layout_dag(graph_, params_);
+        }
     }
 
     RectF frame_rect(std::size_t c) const {
@@ -601,7 +604,7 @@ private:
     void place_routes() {
         for (std::size_t k = 0; k < model_.transitions.size(); ++k) {
             const state::Transition& t = model_.transitions[k];
-            std::vector<Point> route = layout_.routes[k];
+            std::vector<Point> route = std::move(layout_.routes[k]);
             for (Point& p : route) p = shift(p);
             const Port& port = ports_[k];
             if (port.node >= 0 && route.size() > 1) {
@@ -828,7 +831,7 @@ private:
         line.stroke = colors_.transition.stroke.value_or(style_.edge);
         line.stroke_width = 1.4;
         for (std::size_t k = 0; k < model_.transitions.size(); ++k) {
-            const std::vector<Point>& route = routes_[k];
+            const std::vector<Point> route = std::move(routes_[k]);
             if (route.size() < 2) {
                 warn(model_.transitions[k].line, "this transition could not be drawn");
                 continue;

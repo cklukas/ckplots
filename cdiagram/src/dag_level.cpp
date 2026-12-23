@@ -336,7 +336,10 @@ std::vector<Spot> trace(const std::vector<Turn>& turns, DagCurve curve) {
         const double cross = (p.b - a.b) * (c.d - p.d) - (p.d - a.d) * (c.b - p.b);
         bends[i] = std::abs(cross) > 1e-7 ? 1 : 0;
     }
+    constexpr int kSteps = 8;  // of the curve at a bend
     std::vector<Spot> out;
+    out.reserve(2 + static_cast<std::size_t>(std::count(bends.begin(), bends.end(), 1)) *
+                        (curve == DagCurve::Smooth ? kSteps + 1 : 1));
     const auto put = [&](Spot s) {
         if (out.empty() || std::abs(s.b - out.back().b) > 1e-9 || std::abs(s.d - out.back().d) > 1e-9)
             out.push_back(s);
@@ -360,7 +363,6 @@ std::vector<Spot> trace(const std::vector<Turn>& turns, DagCurve curve) {
         const Spot from{p.b + (a.b - p.b) / la * ra, p.d + (a.d - p.d) / la * ra};
         const Spot to{p.b + (c.b - p.b) / lc * rc, p.d + (c.d - p.d) / lc * rc};
         put(from);
-        constexpr int kSteps = 8;
         for (int s = 1; s < kSteps; ++s) {
             const double t = static_cast<double>(s) / kSteps, u = 1.0 - t;
             put({u * u * from.b + 2.0 * u * t * p.b + t * t * to.b,

@@ -340,6 +340,7 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
             boxes[i].size = {sizes[i].w + missing[i].w, sizes[i].h + missing[i].h};
             graph.nodes[i] = sizes[i] = boxes[i].size;
         }
+        layout = {};  // its lines can be megabytes
         layout = layout_dag(graph, params);
     }
 
@@ -354,7 +355,7 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
 
     for (std::size_t k = 0; k < model.relations.size(); ++k) {
         const Relation& r = model.relations[k];
-        std::vector<Point> route = layout.routes[k];
+        std::vector<Point> route = std::move(layout.routes[k]);
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
         route = clip_route(std::move(route), shift(layout.centers[r.from]), sizes[r.from].w,
