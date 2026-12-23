@@ -253,8 +253,12 @@ private:
             if (colon == std::string::npos) return false;
             if (raw_tasks_.size() == kMaxTasks)
                 refuse(statement, "the chart has more than " + std::to_string(kMaxTasks) + " tasks");
-            raw_tasks_.push_back({cworks::trim(text.substr(0, colon)),
-                                  value_of(statement, colon + 1), &statement, section});
+            // Behind a colon the shared reader keeps `%%`, which may be text
+            // there. In a task's metadata it can only begin a comment.
+            std::string data = value_of(statement, colon + 1);
+            data = cworks::trim(data.substr(0, data.find("%%")));
+            raw_tasks_.push_back({cworks::trim(text.substr(0, colon)), std::move(data), &statement,
+                                  section});
             return true;
         });
         std::vector<bool> used(model_.sections.size());

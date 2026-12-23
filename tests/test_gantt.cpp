@@ -694,7 +694,7 @@ TEST_CASE("gantt: a statement needs a line of its own") {
 
 TEST_CASE("gantt: comments and keywords in any case") {
     CHECK(warnings(chart("# a comment\nTODAYMARKER off\nExcludes weekends # and holidays\n"
-                         "Section One\nA :2026-01-02, 2d # until Tuesday\n")).empty());
+                         "Section One\nA :2026-01-02, 2d # until Tuesday\nB :2d %% two more\n")).empty());
     CHECK_SCHEDULE(chart("Excludes weekends # and holidays\nA :2026-01-02, 2d # until Tuesday\n"),
                    "A: 2026-01-02 > 2026-01-06");
 }
