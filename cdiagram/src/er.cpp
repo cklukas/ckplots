@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include <cworks/text.hpp>
+
 #include "box_graph.hpp"
 #include "builders.hpp"
 #include "canvas.hpp"
@@ -60,6 +62,13 @@ public:
           bold_(font_.with_weight(cplot::FontWeight::Bold)) {}
 
     cplot::Scene draw() {
+        if (const std::optional<double> size = matter_.number("fontSize")) {
+            if (*size >= 4.0 && *size <= 72.0) font_.size = *size;
+            else
+                diagnose(options_, cworks::Diagnostic::Severity::Warning,
+                         type_ + ": the configuration 'fontSize' lies between 4 and 72 px (ignored)");
+            bold_ = font_.with_weight(cplot::FontWeight::Bold);
+        }
         pad_ = spacing(matter_, "entityPadding", 10.0, options_, type_);
         const DagNodeSize smallest{spacing(matter_, "minEntityWidth", 56.0, options_, type_),
                                    spacing(matter_, "minEntityHeight", 0.0, options_, type_)};
@@ -116,14 +125,25 @@ private:
         return dir.value_or(FlowDir::Down);
     }
 
+    /// The alias or the name. In quotes both are Markdown, with or without the
+    /// backticks that say so elsewhere; a bare `__name__` is no bold one.
+    Label title_of(const er::Entity& entity, LabelStyle style) const {
+        std::string text = entity.alias ? *entity.alias : entity.name;
+        bool quoted = !entity.alias && entity.quoted;
+        if (entity.alias && text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+            text = cworks::trim(text.substr(1, text.size() - 2));
+            quoted = true;
+        }
+        const bool ticks = text.size() >= 2 && text.front() == '`' && text.back() == '`';
+        if (quoted && !ticks) text = "`" + text + "`";
+        return make_label(text, site(entity.line), style, LabelSyntax{false, quoted});
+    }
+
     EntityBox measure(const er::Entity& entity, DagNodeSize smallest) const {
         EntityBox box;
         box.style = model_.styles.resolve(entity.name);
         const Font font = styled_font(box.style, font_);
-        // A name may be a Markdown text; what stands in an alias is read as a
-        // label of any other node.
-        const std::string& title = entity.alias ? *entity.alias : entity.name;
-        box.title = make_label(title, site(entity.line), {styled_font(box.style, bold_), kNameWrap});
+        box.title = title_of(entity, {styled_font(box.style, bold_), kNameWrap});
         for (const er::Attribute& attribute : entity.attributes) {
             const auto cell = [&](const std::string& text, double wrap = 0.0) {
                 return make_label(text, site(attribute.line), {font, wrap}, kFreeText);

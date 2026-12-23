@@ -164,6 +164,7 @@ private:
     };
     struct Mention {
         std::string name;
+        bool quoted = false;
         std::optional<std::string> alias{};
         std::vector<std::string> style_classes{};
     };
@@ -183,8 +184,9 @@ private:
 
     std::size_t entity_of(const Mention& mention) {
         const auto [it, added] = by_name_.emplace(mention.name, model_.entities.size());
-        if (added) model_.entities.push_back({mention.name, std::nullopt, {}, group(), line_});
+        if (added) model_.entities.push_back({mention.name, std::nullopt, false, {}, group(), line_});
         Entity& entity = model_.entities[it->second];
+        entity.quoted = entity.quoted || mention.quoted;
         if (entity.group < 0) entity.group = group();
         if (mention.alias) {
             if (entity.alias && *entity.alias != *mention.alias)
@@ -204,9 +206,10 @@ private:
     }
 
     std::optional<Mention> take_mention(StatementCursor& cursor) const {
+        const bool quoted = cursor.peek() == '"';
         const std::optional<std::string> name = take_name(cursor);
         if (!name) return std::nullopt;
-        Mention mention{*name};
+        Mention mention{*name, quoted};
         for (;;) {
             const std::size_t before = cursor.position();
             cursor.skip_blanks();

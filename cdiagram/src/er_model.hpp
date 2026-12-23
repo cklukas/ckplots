@@ -31,6 +31,7 @@ struct Attribute {
 struct Entity {
     std::string name;                     ///< what relations call it
     std::optional<std::string> alias{};   ///< the text shown in its place
+    bool quoted = false;                  ///< the name is a text in quotes, which is Markdown
     std::vector<Attribute> attributes{};
     int group = -1;  ///< the subgraph it stands in
     std::size_t line = 0;

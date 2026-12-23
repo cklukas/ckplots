@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #include <cworks/microtest.hpp>
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -253,6 +254,19 @@ TEST_CASE("ER: names, quoted names and aliases") {
     CHECK_EQ(ends(relation(d, 2)), std::string("注文 [||] -- [||] Straße_1"));
 }
 
+TEST_CASE("ER: a name or an alias in quotes is Markdown, a bare one is not") {
+    const Drawing d = drawn("erDiagram\n  \"This **is** _Markdown_\"\n  a[\"an _alias_\"]\n  b[\"`with _ticks_`\"]\n"
+                            "  __init__\n  c[__bare__]\n  \"This **is** _Markdown_\" ||--|| a : x\n");
+    CHECK_EQ(problems(d), std::string());
+    for (const char* text : {"Markdown", "alias", "ticks"}) {
+        const probe::Word* word = d.word(text);
+        REQUIRE(word != nullptr);
+        CHECK(word->font.style == cplot::FontStyle::Italic);
+    }
+    CHECK(d.shows("__init__") && d.shows("__bare__"));
+    CHECK(!d.mentions("**") && !d.mentions("`") && !d.mentions("_Markdown_"));
+}
+
 TEST_CASE("ER: a word of the language can name an entity") {
     const Drawing d = drawn("erDiagram\n  style ||--|| class : a\n  title ||--o{ end : b\n"
                             "  direction {\n    int x\n  }\n  order only one to many click : c\n"
@@ -296,13 +310,15 @@ TEST_CASE("ER: styles reach the entity they name, and stay readable") {
     const Drawing d = drawn("erDiagram\n  A:::hot {\n    int x\n  }\n  B\n  C:::cold,wide\n  \"D e\"\n"
                             "  style B,\"D e\" fill:#003,stroke:#0f0,stroke-width:3px\n  class A wide\n"
                             "  classDef hot fill:#f96,color:#123456\n  classDef cold fill:#000050\n"
-                            "  classDef wide,other stroke-width:5px\n");
+                            "  classDef wide,other stroke-width:5px,font-size:18px,font-weight:normal\n");
     CHECK_EQ(problems(d), std::string());
     const auto fill = [&](const char* text) { return *d.box_of(text)->style.fill; };
     CHECK(fill("A") == cplot::Color::rgb(0xFF9966) && d.word("A")->color == cplot::Color::rgb(0x123456));
     CHECK(fill("B") == cplot::Color::rgb(0x000033) && fill("D e") == cplot::Color::rgb(0x000033));
     CHECK(fill("C") == cplot::Color::rgb(0x000050));
     CHECK_EQ(d.box_of("C")->style.stroke_width, 5.0);
+    CHECK_EQ(d.word("C")->font.size, 18.0);
+    CHECK(d.word("C")->font.weight == cplot::FontWeight::Normal && d.word("B")->font.weight == cplot::FontWeight::Bold);
     for (const char* text : {"B", "C", "D e"}) CHECK(probe::contrast(d.word(text)->color, fill(text)) >= 4.5);
 }
 
@@ -338,9 +354,12 @@ TEST_CASE("ER: what has no effect is reported with its line") {
         {"two words", "two words"},
         {"style Z fill:#f00", "Z"},
         {"style A", "'style'"},
-        {"class Z x", "Z"},
+        {"class Z hot", "Z"},
+        {"class A cold", "cold"},
+        {"A:::cold", "cold"},
         {"click A call f()", "'click'"},
         {"click A", "no address"},
+        {"click A \"javascript:alert(1)\"", "could run a script"},
         {"click Z \"https://x.example\"", "Z"},
         {"end", "'end'"},
         {"style", "'style'"},
@@ -351,7 +370,8 @@ TEST_CASE("ER: what has no effect is reported with its line") {
         {"A { \"x\" }", "is no attribute"},
     };
     for (const auto& c : cases) {
-        const Drawing d = drawn(std::string("erDiagram\n  A[First]\n  ") + c.statement + "\n");
+        const Drawing d = drawn(std::string("erDiagram\n  A[First]\n  ") + c.statement +
+                                "\n  classDef hot fill:#f96\n");
         CHECK_EQ(d.diagnostics.size(), 1u);
         CHECK(d.reports("er (line 3): "));
         CHECK(d.reports(c.part));
@@ -364,6 +384,7 @@ TEST_CASE("ER: what has no effect is reported with its line") {
     CHECK(drawn("erDiagram\n  A {\n    int x\n").reports("(line 2): the attributes of 'A' are never closed"));
     CHECK(drawn("erDiagram\n  subgraph s\n    A\n").reports("(line 2): the subgraph is never closed"));
     CHECK(drawn("---\nconfig:\n  er:\n    layoutDirection: up\n---\nerDiagram\n  A\n").reports("layoutDirection"));
+    CHECK(drawn("---\nconfig:\n  er:\n    fontSize: 1000\n---\nerDiagram\n  A\n").reports("fontSize"));
     CHECK_THROWS_AS(cdiagram::render("erDiagram\n"), cdiagram::Error);
 }
 
@@ -390,6 +411,7 @@ TEST_CASE("ER: the configuration changes the drawing") {
     };
     CHECK(region(with("layoutDirection: LR"), "B")->x > region(usual, "A")->x + region(usual, "A")->w);
     CHECK(region(with("minEntityWidth: 220"), "B")->w >= 220.0);
+    CHECK_EQ(with("fontSize: 20").word("B")->font.size, 20.0);
     CHECK(region(with("minEntityHeight: 90"), "B")->h >= 90.0);
     CHECK(region(with("entityPadding: 30"), "B")->h > region(usual, "B")->h + 30.0);
     CHECK(with("diagramPadding: 70").scene.width > usual.scene.width + 80.0);
@@ -419,7 +441,12 @@ TEST_CASE("ER: hostile input is bounded") {
           "A{" + repeated("a b ", 20000) + "}", repeated("subgraph a\n", 20000) + "A", repeated("\"", 50001),
           repeated("A.", 50000) + "A", repeated("A[", 50000), "A" + repeated(":::a", 30000),
           "A ||--|| " + repeated("one or ", 30000), "A{" + repeated("x\"", 40000)})
+    {
+        const auto started = std::chrono::steady_clock::now();
         (void)cdiagram::check("erDiagram\n" + body + "\n");
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+        CHECK(elapsed.count() < 5.0);  // milliseconds; the margin is for a loaded machine
+    }
     std::string deep = "erDiagram\n";
     for (int i = 0; i < 60; ++i) deep += "subgraph s" + std::to_string(i) + "\n";
     deep += "A\n" + repeated("end\n", 60);

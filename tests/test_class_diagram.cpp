@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #include <cworks/microtest.hpp>
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,11 @@ const std::vector<const char*>& documented() {
         "class Shape2\nclick Shape2 href \"https://www.github.com\" \"This is a tooltip for a link\"\n",
         "classDiagram\n  class Animal\n  class Mineral\n  style Animal fill:#f9f,stroke:#333,stroke-width:4px\n"
         "  style Mineral fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5\n",
+        "classDiagram\n    class Animal:::className\n    class Bird:::firstClassName\n"
+        "    classDef className fill:#f9f,stroke:#333,stroke-width:4px;\n"
+        "    classDef firstClassName,secondClassName font-size:12pt;\n",
+        "classDiagram\n    class nodeId1\n    class nodeId2\n    cssClass \"nodeId1\" className;\n"
+        "    cssClass \"nodeId1,nodeId2\" className;\n    classDef className fill:#f9f;\n",
         "classDiagram\n    class Animal:::someclass\n    classDef someclass fill:#f96\n",
         "classDiagram\n    class Animal:::someclass {\n        -int sizeInFeet\n        -canEat()\n    }\n"
         "    classDef someclass fill:#f96\n",
@@ -434,7 +440,7 @@ TEST_CASE("class: notes are drawn, and hang on the class they are about") {
 TEST_CASE("class: styles reach the class they name, and stay readable") {
     const Drawing d = drawn("classDiagram\n  class A:::hot {\n    +x\n  }\n  class `B c`\n  class C\n  class D\n"
                             "  style `B c` fill:#003,stroke:#0f0,stroke-width:3px,stroke-dasharray:4 2\n"
-                            "  cssClass \"C,D\" cold;\n  classDef hot,warm fill:#f96,color:#123456;\n"
+                            "  cssClass \"C,D\" cold;\n  classDef hot,warm fill:#f96,color:#123456,font-size:12pt;\n"
                             "  classDef cold fill:rgb(0, 0, 80)\n");
     CHECK_EQ(problems(d), std::string());
     const auto fill = [&](const char* text) { return *d.box_of(text)->style.fill; };
@@ -445,6 +451,7 @@ TEST_CASE("class: styles reach the class they name, and stay readable") {
     CHECK(d.box_of("B c")->style.stroke == cplot::Color::rgb(0x00FF00));
     CHECK_EQ(d.box_of("B c")->style.stroke_width, 3.0);
     CHECK_EQ(d.box_of("B c")->style.dash.lengths.size(), 2u);
+    CHECK_EQ(d.word("+x")->font.size, 16.0);  // 12pt
     CHECK(fill("C") == cplot::Color::rgb(0x000050) && fill("D") == cplot::Color::rgb(0x000050));
     for (const char* text : {"B c", "C", "D"}) CHECK(probe::contrast(d.word(text)->color, fill(text)) >= 4.5);
 }
@@ -502,11 +509,14 @@ TEST_CASE("class: what has no effect is reported with its line") {
         {"click A call f() \"tip\"", "'click'"},
         {"click Z href \"https://x.example\"", "Z"},
         {"link A", "no address"},
+        {"link A \"javascript:alert(1)\"", "could run a script"},
         {"note for Z \"text\"", "Z"},
         {"style Z fill:#f00", "Z"},
         {"style A", "'style'"},
         {"style A fil:#f00", "fil"},
-        {"cssClass \"Z\" x", "Z"},
+        {"cssClass \"Z\" hot", "Z"},
+        {"cssClass \"A\" cold", "cold"},
+        {"A:::cold", "cold"},
         {"class A extends B", "extends B"},
         {"style", "'style'"},
         {"class", "'class'"},
@@ -519,7 +529,8 @@ TEST_CASE("class: what has no effect is reported with its line") {
         {"clas C", "'class'"},
     };
     for (const auto& c : cases) {
-        const Drawing d = drawn(std::string("classDiagram\n  class A\n  ") + c.statement + "\n");
+        const Drawing d = drawn(std::string("classDiagram\n  class A\n  ") + c.statement +
+                                "\n  classDef hot fill:#f96\n");
         CHECK_EQ(d.diagnostics.size(), 1u);
         CHECK(d.reports("class (line 3): "));
         CHECK(d.reports(c.part));
@@ -591,6 +602,11 @@ TEST_CASE("class: a picture is the same every time, and hostile input is bounded
           repeated("namespace a{", 20000) + "class A", "class A{" + repeated("{", 50000),
           "A : " + repeated("(", 50000), "A : " + repeated("~a", 50000), repeated("A.", 50000) + "A",
           "namespace " + repeated("a.", 20000) + "a { class A }", repeated("`", 50000), repeated("A\"", 50000)})
+    {
+        const auto started = std::chrono::steady_clock::now();
         (void)cdiagram::check("classDiagram\n" + body + "\n");
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+        CHECK(elapsed.count() < 5.0);  // milliseconds; the margin is for a loaded machine
+    }
     CHECK(drawn("classDiagram\n" + repeated("namespace a{", 60) + "class A\n").reports("24 deep"));
 }

@@ -116,7 +116,7 @@ disappears silently: `check` reports each with its line.
 
 | Syntax | Support |
 | --- | --- |
-| `NAME`, `LINE-ITEM`, `"Any **name**"`, Unicode | Yes. |
+| `NAME`, `LINE-ITEM`, `"Any **name**"`, Unicode | Yes; a text in quotes is Markdown, as in an alias. |
 | `p[Person]`, `a["Customer Account"]` | The text in brackets is drawn, the name stays the one relations use. |
 | `NAME { type name PK, FK "comment" }` | A table of type, name, keys (`PK`, `FK`, `UK`) and comment. |
 | Types such as `string(99)`, `decimal(10, 2)`, `int[]`, `string?`, `List~int~` | Yes. |
@@ -130,7 +130,7 @@ disappears silently: `check` reports each with its line.
 | `direction TB\|BT\|LR\|RL` | Yes. |
 | `style`, `classDef`, `class`, `:::name`, `classDef default` | Yes; `fill` colours the title's band of an entity with attributes, and the whole box of one without. |
 | `click NAME "https://…"` | See [Links](#links). |
-| `config.er` | `diagramPadding entityPadding layoutDirection minEntityHeight minEntityWidth nodeSpacing rankSpacing` |
+| `config.er` | `diagramPadding entityPadding fontSize layoutDirection minEntityHeight minEntityWidth nodeSpacing rankSpacing` |
 
 ## Sequence diagram
 
