@@ -217,6 +217,7 @@ public:
         measure();
         arrange();
         state_relations();
+        graph_.type = source_.type_name();
         layout_ = layout_ortho(graph_);
         canvas_.background = sty_.page;
         canvas_.width = layout_.width + 2.0 * kPageEdge;
@@ -372,6 +373,7 @@ private:
             edge.from = {relation.from.index, relation.from.boundary, std::nullopt, -1};
             edge.to = {relation.to.index, relation.to.boundary, std::nullopt, -1};
             edge.label = {labels_[k].width(), labels_[k].height()};
+            edge.line = relation.line;
             if (relation.side) {
                 const RectF& a = place_of(relation.from);
                 const RectF& b = place_of(relation.to);
@@ -470,16 +472,32 @@ private:
     /// far that way as nothing is in it, and as it is still seen to belong to
     /// its own line. The offsets were chosen for another layout, and a label
     /// beside a foreign line would say something about that one.
-    RectF offset_label(std::size_t k) const {
+    ///
+    /// One UpdateRelStyle can move the labels of thousands of relations, and
+    /// each is compared with everything else in the picture. After kMaxLooks
+    /// comparisons the labels stay at their lines.
+    RectF offset_label(std::size_t k) {
+        constexpr std::size_t kMaxLooks = 20000000;
         const Relation& relation = model_.relations[k];
         const RectF home = moved(layout_.label_rects[k]);
         if (home.w <= 0.0 || (relation.offset_x == 0.0 && relation.offset_y == 0.0)) return home;
+        if (looks_ > kMaxLooks) {
+            if (!std::exchange(told_of_looks_, true))
+                warn(relation.line, "more labels are moved than can be placed: that of this relation, and those "
+                                    "after it, stay at their lines");
+            return home;
+        }
         const auto touch = [](const RectF& a, const RectF& b) {
             return a.x < b.x + b.w + 3.0 && b.x < a.x + a.w + 3.0 && a.y < b.y + b.h + 3.0 && b.y < a.y + a.h + 3.0;
         };
         const auto free = [&](const RectF& r) {
             if (r.x < 4.0 || r.y < 4.0 || r.x + r.w > canvas_.width - 4.0 || r.y + r.h > canvas_.height - 4.0)
                 return false;
+            const std::vector<Point>& own = routes_[k];
+            const double near = distance(r, own);
+            if (near > kStray) return false;
+            looks_ += layout_.boxes.size() + layout_.titles.size() + label_places_.size() +
+                      4 * (layout_.frames.size() + routes_.size());
             for (const RectF& box : layout_.boxes)
                 if (touch(r, moved(box))) return false;
             for (const RectF& title : layout_.titles)
@@ -492,9 +510,6 @@ private:
                 if (runs_through({{frame.x, frame.y}, {x1, frame.y}, {x1, y1}, {frame.x, y1}, {frame.x, frame.y}}, r, kNear))
                     return false;
             }
-            const std::vector<Point>& own = routes_[k];
-            const double near = distance(r, own);
-            if (near > kStray) return false;
             for (std::size_t j = 0; j < routes_.size(); ++j)
                 if (j != k && distance(r, routes_[j]) < near + 5.0) return false;
             // Its own line may run under it, but not its arrowheads.
@@ -536,7 +551,7 @@ private:
     }
 
     void draw_relations() {
-        const std::vector<std::vector<RectF>> jumps = line_jumps(routes_);
+        const std::vector<std::vector<RectF>> jumps = line_jumps(routes_, options_, source_.type_name());
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
             const Relation& relation = model_.relations[k];
             const std::vector<Point>& route = routes_[k];
@@ -621,6 +636,8 @@ private:
     OrthoResult layout_;
     std::vector<std::vector<Point>> routes_;
     std::vector<RectF> label_places_, title_places_;
+    std::size_t looks_ = 0;       ///< at other things, for the labels that the author moved
+    bool told_of_looks_ = false;
     Canvas canvas_;
 };
 
