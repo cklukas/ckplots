@@ -477,7 +477,7 @@ private:
     /// each is compared with everything else in the picture. After kMaxLooks
     /// comparisons the labels stay at their lines.
     RectF offset_label(std::size_t k) {
-        constexpr std::size_t kMaxLooks = 20000000;
+        constexpr std::size_t kMaxLooks = 300000000;
         const Relation& relation = model_.relations[k];
         const RectF home = moved(layout_.label_rects[k]);
         if (home.w <= 0.0 || (relation.offset_x == 0.0 && relation.offset_y == 0.0)) return home;
@@ -496,22 +496,32 @@ private:
             const std::vector<Point>& own = routes_[k];
             const double near = distance(r, own);
             if (near > kStray) return false;
-            looks_ += layout_.boxes.size() + layout_.titles.size() + label_places_.size() +
-                      4 * (layout_.frames.size() + routes_.size());
+            looks_ += layout_.boxes.size() + layout_.titles.size() + 4 * layout_.frames.size();
             for (const RectF& box : layout_.boxes)
                 if (touch(r, moved(box))) return false;
             for (const RectF& title : layout_.titles)
                 if (touch(r, moved(title))) return false;
-            for (std::size_t j = 0; j < label_places_.size(); ++j)
+            for (std::size_t j = 0; j < label_places_.size(); ++j) {
+                ++looks_;
                 if (j != k && label_places_[j].w > 0.0 && touch(r, label_places_[j])) return false;
+            }
             for (const RectF& around : layout_.frames) {
                 const RectF frame = moved(around);
                 const double x1 = frame.x + frame.w, y1 = frame.y + frame.h;
                 if (runs_through({{frame.x, frame.y}, {x1, frame.y}, {x1, y1}, {frame.x, y1}, {frame.x, frame.y}}, r, kNear))
                     return false;
             }
-            for (std::size_t j = 0; j < routes_.size(); ++j)
-                if (j != k && distance(r, routes_[j]) < near + 5.0) return false;
+            for (std::size_t j = 0; j < routes_.size(); ++j) {
+                ++looks_;
+                // Most lines are too far away as a whole.
+                const auto& [low, high] = extents_[j];
+                const double room = near + 5.0;
+                if (j == k || low.x - (r.x + r.w) >= room || r.x - high.x >= room ||
+                    low.y - (r.y + r.h) >= room || r.y - high.y >= room)
+                    continue;
+                looks_ += 4 * routes_[j].size();
+                if (distance(r, routes_[j]) < room) return false;
+            }
             // Its own line may run under it, but not its arrowheads.
             const auto head_under = [&](Point tip, Point from) {
                 const double dx = from.x - tip.x, dy = from.y - tip.y;
@@ -547,6 +557,14 @@ private:
             }
         }
         meet_outlines(routes_, ends, label_places_);
+        for (const std::vector<Point>& route : routes_) {
+            Point low = route.empty() ? Point{} : route.front(), high = low;
+            for (const Point& p : route) {
+                low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+                high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+            }
+            extents_.emplace_back(low, high);
+        }
         for (std::size_t k = 0; k < model_.relations.size(); ++k) label_places_[k] = offset_label(k);
     }
 
@@ -635,6 +653,7 @@ private:
     OrthoGraph graph_;
     OrthoResult layout_;
     std::vector<std::vector<Point>> routes_;
+    std::vector<std::pair<Point, Point>> extents_;  ///< of the routes: their lowest and highest x and y
     std::vector<RectF> label_places_, title_places_;
     std::size_t looks_ = 0;       ///< at other things, for the labels that the author moved
     bool told_of_looks_ = false;
