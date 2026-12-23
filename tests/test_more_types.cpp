@@ -312,7 +312,7 @@ TEST_CASE("xychart error lines are refused with a caret on what is wrong") {
          "there is no series yet", "error"},
         {"xychart-beta\n  bar [1, 2]\n  error [1, 1]\n  error [2, 2]\n",
          "already has error amounts on line 3", "error"},
-        {"xychart-beta\n  bar [1, 2]\n  title T\n  error [1, 1]\n",
+        {"xychart-beta\n  bar [1, 2]\n  subtitle T\n  error [1, 1]\n",
          "move this line up to follow its series", "error"},
         {"xychart-beta\n  x-axis [a, b, c]\n  line [1, 2, 3]\n  error [1, 1]\n",
          "the error list has 2 amounts but the line series above has 3 values", "[1, 1]"},

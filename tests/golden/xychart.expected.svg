@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460">
-  <title>Quarterly revenue</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460" role="img" aria-roledescription="XY chart" aria-labelledby="ck-09adebc5ea9f-title">
+  <title id="ck-09adebc5ea9f-title">Quarterly revenue</title>
   <metadata>cdiagram</metadata>
   <defs>
     <clipPath id="clip-0"><rect x="61.18" y="42.75" width="686.82" height="365.75"/></clipPath>

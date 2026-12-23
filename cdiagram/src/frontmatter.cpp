@@ -4,57 +4,49 @@
 
 #include "frontmatter.hpp"
 
-#include <exception>
-
 #include "diagnostics.hpp"
 #include "source.hpp"
 
 namespace cdiagram::detail {
 
-FrontMatter::FrontMatter(std::string_view source, const RenderOptions& options,
+FrontMatter::FrontMatter(const Document& document, const RenderOptions& options,
                          std::string_view config_section)
-    : section_(config_section), options_(&options) {
-    const std::string block = frontmatter(source);
-    if (block.empty()) return;
-    try {
-        root_ = cworks::parse_yaml(block);
-    } catch (const std::exception&) {
-        diagnose_unsupported(options, section_, 1, "front matter",
-                             "the front-matter block is not valid YAML");
-        root_ = cworks::YamlNode{};
-        return;
-    }
-    if (const cworks::YamlNode* title = root_.find("title");
-        title && title->type == cworks::YamlNode::Type::Scalar)
-        title_ = title->scalar;
-    if (const cworks::YamlNode* mode = root_.find("displayMode");
-        mode && mode->type == cworks::YamlNode::Type::Scalar)
-        display_mode_ = mode->scalar;
-    if (const cworks::YamlNode* link = root_.find("link");
-        link && link->type == cworks::YamlNode::Type::Scalar)
-        link_ = link->scalar;
-    if (const cworks::YamlNode* target = root_.find("linkTarget");
-        target && target->type == cworks::YamlNode::Type::Scalar)
-        link_target_ = target->scalar;
+    : document_(&document), section_(config_section), options_(&options) {
+    const cworks::YamlNode& root = document.front_matter();
+    const auto scalar = [&](const char* key) {
+        const cworks::YamlNode* node = root.find(key);
+        return node != nullptr && node->is_scalar() ? node->scalar : std::string();
+    };
+    display_mode_ = scalar("displayMode");
+    link_ = scalar("link");
+    link_target_ = scalar("linkTarget");
 }
 
 const cworks::YamlNode* FrontMatter::entry(std::string_view key) const {
-    const cworks::YamlNode* config = root_.find("config");
+    const cworks::YamlNode* config = document_->front_matter().find("config");
     const cworks::YamlNode* node = config ? config->find(section_) : nullptr;
     // A dotted key walks nested blocks: `xAxis.scale` is the `scale` entry
     // of the `xAxis:` block. Mermaid's own keys never contain a dot.
     while (node != nullptr) {
         const std::size_t dot = key.find('.');
         node = node->find(std::string(key.substr(0, dot)));
-        if (dot == std::string_view::npos) return node;
+        if (dot == std::string_view::npos) break;
         key.remove_prefix(dot + 1);
     }
-    return nullptr;
+    if (node != nullptr) document_->mark_used(node);
+    return node;
 }
 
-std::optional<std::string> FrontMatter::text(std::string_view key) const {
-    const cworks::YamlNode* node = entry(key);
-    if (!node) return std::nullopt;
+const cworks::YamlNode* FrontMatter::shared_entry(std::string_view key) const {
+    const cworks::YamlNode* config = document_->front_matter().find("config");
+    const cworks::YamlNode* node = config ? config->find(std::string(key)) : nullptr;
+    if (node != nullptr) document_->mark_used(node);
+    return node;
+}
+
+std::optional<std::string> FrontMatter::text_of(const cworks::YamlNode* node,
+                                                std::string_view key) const {
+    if (node == nullptr) return std::nullopt;
     if (node->type != cworks::YamlNode::Type::Scalar) {
         diagnose_unsupported(*options_, section_, 1, key, "expects a single value");
         return std::nullopt;
@@ -62,8 +54,9 @@ std::optional<std::string> FrontMatter::text(std::string_view key) const {
     return node->scalar;
 }
 
-std::optional<double> FrontMatter::number(std::string_view key) const {
-    const std::optional<std::string> value = text(key);
+std::optional<double> FrontMatter::number_of(const cworks::YamlNode* node,
+                                             std::string_view key) const {
+    const std::optional<std::string> value = text_of(node, key);
     if (!value) return std::nullopt;
     double parsed = 0.0;
     if (!parse_number(*value, parsed)) {
@@ -72,6 +65,48 @@ std::optional<double> FrontMatter::number(std::string_view key) const {
         return std::nullopt;
     }
     return parsed;
+}
+
+std::optional<bool> FrontMatter::boolean_of(const cworks::YamlNode* node,
+                                            std::string_view key) const {
+    const std::optional<std::string> value = text_of(node, key);
+    if (!value) return std::nullopt;
+    if (*value == "true") return true;
+    if (*value == "false") return false;
+    diagnose_unsupported(*options_, section_, 1, key,
+                         "expects true or false, got '" + *value + "'");
+    return std::nullopt;
+}
+
+std::optional<std::string> FrontMatter::text(std::string_view key) const {
+    return text_of(entry(key), key);
+}
+
+std::optional<double> FrontMatter::number(std::string_view key) const {
+    return number_of(entry(key), key);
+}
+
+std::optional<bool> FrontMatter::boolean(std::string_view key) const {
+    return boolean_of(entry(key), key);
+}
+
+std::optional<bool> FrontMatter::shared_boolean(std::string_view key) const {
+    return boolean_of(shared_entry(key), key);
+}
+
+std::optional<double> FrontMatter::shared_number(std::string_view key) const {
+    return number_of(shared_entry(key), key);
+}
+
+double FrontMatter::wrap_width(std::string_view key, double fallback) const {
+    const std::optional<double> value = number(key);
+    if (!value) return fallback;
+    if (!(*value > 0.0) || !(*value <= 100000.0)) {
+        diagnose_unsupported(*options_, section_, 1, key,
+                             "is not a width text can wrap at and was ignored");
+        return fallback;
+    }
+    return *value;
 }
 
 double FrontMatter::dimension(std::string_view key, double fallback) const {
@@ -83,16 +118,6 @@ double FrontMatter::dimension(std::string_view key, double fallback) const {
         return fallback;
     }
     return *value;
-}
-
-std::optional<bool> FrontMatter::boolean(std::string_view key) const {
-    const std::optional<std::string> value = text(key);
-    if (!value) return std::nullopt;
-    if (*value == "true") return true;
-    if (*value == "false") return false;
-    diagnose_unsupported(*options_, section_, 1, key,
-                         "expects true or false, got '" + *value + "'");
-    return std::nullopt;
 }
 
 } // namespace cdiagram::detail

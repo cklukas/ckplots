@@ -62,7 +62,7 @@ bool is_rel_type(const std::string& token) {
            token == "traces";
 }
 
-RModel parse_requirement(std::string_view source, const RenderOptions& options) {
+RModel parse_requirement(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {
         "requirement", "element", "functionalRequirement", "interfaceRequirement",
@@ -170,7 +170,7 @@ RModel parse_requirement(std::string_view source, const RenderOptions& options) 
 
 } // namespace
 
-cplot::Scene build_requirement(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_requirement(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     RModel model = parse_requirement(source, options);

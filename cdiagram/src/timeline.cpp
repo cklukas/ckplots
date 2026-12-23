@@ -48,7 +48,7 @@ std::vector<std::string> split_colon(const std::string& s) {
 
 } // namespace
 
-cplot::Scene build_timeline(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_timeline(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     const FrontMatter matter(source, options, "timeline");
@@ -66,7 +66,6 @@ cplot::Scene build_timeline(std::string_view source, const RenderOptions& option
         "actor",      "subgraph", "direction",  "graph",           "flowchart",
         "gantt",      "pie",      "journey",    "kanban",          "mindmap",
         "sequenceDiagram", "erDiagram", "gitGraph", "quadrantChart", "requirement"};
-    std::string title;
     std::vector<Period> periods;
     std::vector<std::string> sections;
     LinkTable links;  ///< event text -> hyperlink (click …)
@@ -74,10 +73,6 @@ cplot::Scene build_timeline(std::string_view source, const RenderOptions& option
     for (std::size_t li = 1; li < lines.size(); ++li) {
         const std::string& line = lines[li].text;
         const std::size_t number = lines[li].number;
-        if (line.rfind("title ", 0) == 0) {
-            title = cworks::trim(line.substr(6));
-            continue;
-        }
         // Interaction: `click <event> "url" ["tip"] [_target]` attaches a
         // hyperlink to the matching event card. JS callback forms carry no URL
         // and cannot be exported, so they are reported, not linked.
@@ -124,12 +119,10 @@ cplot::Scene build_timeline(std::string_view source, const RenderOptions& option
     if (periods.empty()) throw Error(cworks::validation_failed("timeline: no periods"));
 
     const Font font = theme.base_font();
-    const Font title_font = theme.title_font();
     const Font period_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
     const double line_h = font.size * 1.35;
     const double card_pad = 8.0, card_gap = 8.0, col_gap = 24.0;
     const double margin = 24.0;
-    const double title_h = title.empty() ? 0.0 : title_font.size * 1.9;
 
     // Column widths and the tallest event stack.
     std::vector<double> col_w(periods.size());
@@ -143,7 +136,7 @@ cplot::Scene build_timeline(std::string_view source, const RenderOptions& option
     }
     const double card_h = line_h + 2.0 * card_pad;
     const double events_h = static_cast<double>(max_events) * (card_h + card_gap);
-    const double baseline_y = margin + title_h + events_h + 20.0;
+    const double baseline_y = margin + events_h + 20.0;
     const double period_label_y = baseline_y + 14.0;
 
     double total_w = margin;
@@ -161,11 +154,7 @@ cplot::Scene build_timeline(std::string_view source, const RenderOptions& option
     canvas.background = sty.page;
     canvas.width = total_w;
     canvas.height = period_label_y + line_h + section_row_h + margin;
-    canvas.title = title;
 
-    if (!title.empty())
-        canvas.text({canvas.width / 2.0, margin}, title, title_font, sty.text,
-                    HAlign::Center, VAlign::Top);
 
     // Axis.
     ShapeStyle axis;

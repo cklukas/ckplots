@@ -82,7 +82,7 @@ bool starts_word(const std::string& line, const char* word) {
     return line.size() == w.size() || line[w.size()] == ' ' || line[w.size()] == '\t';
 }
 
-SModel parse_state(std::string_view source, const RenderOptions& options) {
+SModel parse_state(const Document& source, const RenderOptions& options) {
     const std::vector<SourceLine> lines = significant_lines(source);
     static const std::vector<std::string> kKnown = {"direction", "state", "-->", "[*]", "click"};
     SModel model;
@@ -181,7 +181,7 @@ SModel parse_state(std::string_view source, const RenderOptions& options) {
 
 } // namespace
 
-cplot::Scene build_state(std::string_view source, const RenderOptions& options) {
+cplot::Scene build_state(const Document& source, const RenderOptions& options) {
     const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
     SModel model = parse_state(source, options);
