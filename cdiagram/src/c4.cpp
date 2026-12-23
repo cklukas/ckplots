@@ -49,24 +49,26 @@ constexpr double kRowGap = 72.0;
 constexpr double kFramePad = 24.0;
 constexpr double kFrameGap = 40.0;
 constexpr double kCap = 9.0;      ///< how far the ends of a cylinder bulge
+constexpr double kQueueEnd = 1.5 * kCap;  ///< what a lying cylinder leaves less for text
 constexpr double kPerson = 34.0;  ///< height of the figure above a person's name
 constexpr double kPageEdge = 20.0;
+constexpr double kNear = 3.0;     ///< closer than this a reader sees two things touch
+constexpr double kStray = 16.0;   ///< between a line and its label that the author moved
 
 std::size_t idx(int i) { return static_cast<std::size_t>(i); }
 Point middle(const RectF& r) { return {r.x + r.w / 2.0, r.y + r.h / 2.0}; }
 
-/// Whether a route of horizontal and vertical segments comes closer to `rect`
-/// than a reader can tell apart.
-bool passes(const std::vector<Point>& route, const RectF& rect) {
-    constexpr double kNear = 3.0;
+/// The distance between a label and a line, whose segments are level or
+/// upright but for their last few pixels.
+double distance(const RectF& r, const std::vector<Point>& route) {
+    double least = 1e9;
     for (std::size_t i = 1; i < route.size(); ++i) {
         const auto [x0, x1] = std::minmax(route[i - 1].x, route[i].x);
         const auto [y0, y1] = std::minmax(route[i - 1].y, route[i].y);
-        if (x1 > rect.x - kNear && x0 < rect.x + rect.w + kNear && y1 > rect.y - kNear &&
-            y0 < rect.y + rect.h + kNear)
-            return true;
+        const double dx = std::max({0.0, x0 - (r.x + r.w), r.x - x1}), dy = std::max({0.0, y0 - (r.y + r.h), r.y - y1});
+        least = std::min(least, std::sqrt(dx * dx + dy * dy));
     }
-    return false;
+    return least;
 }
 
 /// One text of an element, set below the one before it.
@@ -78,6 +80,7 @@ struct Paragraph {
 struct Card {
     std::vector<Paragraph> paragraphs;
     double text_height = 0.0;
+    double width = kBoxWidth;
     double height = 0.0;  ///< of the whole box, as small as it can be
 };
 
@@ -96,13 +99,14 @@ void append(RichText& text, RichText more) {
     text.lines.insert(text.lines.end(), more.lines.begin(), more.lines.end());
 }
 
-/// `text` between two literal pieces, which join its first and last line.
+/// `text` between two literal pieces, which become part of its first and its
+/// last run.
 RichText enclosed(std::string_view before, RichText text, std::string_view after) {
     if (text.lines.empty()) text.lines.emplace_back();
-    RichLine& first = text.lines.front();
-    first.insert(first.begin(), {std::string(before), first.empty() ? RunStyle{} : first.front().style});
-    RichLine& last = text.lines.back();
-    last.push_back({std::string(after), last.back().style});
+    for (RichLine* line : {&text.lines.front(), &text.lines.back()})
+        if (line->empty()) line->push_back({});
+    text.lines.front().front().text.insert(0, before);
+    text.lines.back().back().text += after;
     return text;
 }
 
@@ -218,6 +222,8 @@ public:
         canvas_.width = layout_.width + 2.0 * kPageEdge;
         canvas_.height = layout_.height + 2.0 * kPageEdge;
         draw_frames();
+        lead_routes();
+        place_titles();
         draw_relations();
         draw_titles();
         draw_elements();
@@ -232,14 +238,17 @@ private:
 
     void measure() {
         const Font small = font_.with_size(font_.size - 1.0);
-        const double room = kBoxWidth - 2.0 * kPad;
         for (const Element& element : model_.elements) {
+            // The visible end of a lying cylinder is no place for text.
+            const double taken = 2.0 * kPad + (element.form == Form::Queue ? kQueueEnd : 0.0);
+            const double room = model_.wrap ? kBoxWidth - taken : 0.0;
             Card card;
             const auto add = [&](RichText text, const Font& font, double above) {
                 if (text.empty()) return;
                 Label label(text, {font, room, LongWords::Break});
                 if (card.paragraphs.empty()) above = 0.0;
                 card.text_height += label.height() + above;
+                card.width = std::max(card.width, label.width() + taken);
                 card.paragraphs.push_back({std::move(label), above});
             };
             add(literal_label("\xC2\xAB" + kind_of(element) + "\xC2\xBB"), small, 0.0);
@@ -261,7 +270,7 @@ private:
             const std::string type = boundary.deployment && boundary.type.empty() ? "" : boundary.type;
             if (!type.empty()) append(text, enclosed("[", parse_label(type, site(boundary.line)), "]"));
             append(text, parse_label(boundary.description, site(boundary.line)));
-            titles_.emplace_back(text, LabelStyle{font_, 320.0});
+            titles_.emplace_back(text, LabelStyle{font_, model_.wrap ? 320.0 : 0.0});
         }
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
             const Relation& relation = model_.relations[k];
@@ -272,7 +281,7 @@ private:
             if (!relation.technology.empty())
                 append(text, restyled(enclosed("[", parse_label(relation.technology, site(relation.line)), "]"), italic));
             append(text, parse_label(relation.description, site(relation.line)));
-            labels_.push_back(text.empty() ? Label() : Label(text, {small, 170.0}));
+            labels_.push_back(text.empty() ? Label() : Label(text, {small, model_.wrap ? 170.0 : 0.0}));
         }
     }
 
@@ -305,7 +314,7 @@ private:
     void arrange() {
         const std::size_t count = model_.boundaries.size();
         std::vector<RectF> boxes(model_.elements.size()), frames(count);
-        for (std::size_t i = 0; i < boxes.size(); ++i) boxes[i] = {0.0, 0.0, kBoxWidth, cards_[i].height};
+        for (std::size_t i = 0; i < boxes.size(); ++i) boxes[i] = {0.0, 0.0, cards_[i].width, cards_[i].height};
         std::vector<std::vector<RectF*>> elements(count + 1), nested(count + 1);
         for (std::size_t i = 0; i < boxes.size(); ++i)
             elements[idx(model_.elements[i].boundary + 1)].push_back(&boxes[i]);
@@ -424,7 +433,8 @@ private:
         return cplot::contrast_ratio(*boundary.ink, under) >= cplot::kReadableContrast ? *boundary.ink : sty_.text;
     }
 
-    void draw_titles() {
+    /// Where the title of each frame stands, as the rectangle of its text.
+    void place_titles() {
         for (std::size_t b = 0; b < model_.boundaries.size(); ++b) {
             const Boundary& boundary = model_.boundaries[b];
             RectF place = moved(layout_.titles[b]);
@@ -432,12 +442,24 @@ private:
             if (boundary.align == c4::TitleAlign::Right) {
                 RectF right = place;
                 right.x = frame.x + frame.w - place.w;
+                const auto near = [&](const RectF& label) {
+                    return label.w > 0.0 && label.x < right.x + right.w + 3.0 && right.x < label.x + label.w + 3.0 &&
+                           label.y < right.y + right.h + 3.0 && right.y < label.y + label.h + 3.0;
+                };
                 const bool free = std::none_of(routes_.begin(), routes_.end(),
-                                               [&](const auto& route) { return passes(route, right); });
+                                               [&](const auto& route) { return runs_through(route, right, kNear); }) &&
+                                  std::none_of(label_places_.begin(), label_places_.end(), near);
                 if (free) place = right;
             }
-            titles_[b].draw(canvas_, {place.x + 10.0, place.y + 8.0}, title_ink(boundary), HAlign::Left, VAlign::Top);
-            link_on(boundary.alias, {place.x, place.y, place.w, titles_[b].height() + 14.0});
+            title_places_.push_back({place.x + 10.0, place.y + 8.0, titles_[b].width(), titles_[b].height()});
+        }
+    }
+
+    void draw_titles() {
+        for (std::size_t b = 0; b < model_.boundaries.size(); ++b) {
+            const RectF& place = title_places_[b];
+            titles_[b].draw(canvas_, {place.x, place.y}, title_ink(model_.boundaries[b]), HAlign::Left, VAlign::Top);
+            link_on(model_.boundaries[b].alias, {place.x - 10.0, place.y - 8.0, place.w + 20.0, place.h + 14.0});
         }
     }
 
@@ -462,7 +484,9 @@ private:
     }
 
     /// Where a label goes that the author moved by `$offsetX`, `$offsetY`: as
-    /// far that way as nothing is in it.
+    /// far that way as nothing is in it, and as it is still seen to belong to
+    /// its own line. The offsets were chosen for another layout, and a label
+    /// beside a foreign line would say something about that one.
     RectF offset_label(std::size_t k) const {
         const Relation& relation = model_.relations[k];
         const RectF home = moved(layout_.label_rects[k]);
@@ -482,12 +506,22 @@ private:
             for (const RectF& around : layout_.frames) {
                 const RectF frame = moved(around);
                 const double x1 = frame.x + frame.w, y1 = frame.y + frame.h;
-                if (passes({{frame.x, frame.y}, {x1, frame.y}, {x1, y1}, {frame.x, y1}, {frame.x, frame.y}}, r))
+                if (runs_through({{frame.x, frame.y}, {x1, frame.y}, {x1, y1}, {frame.x, y1}, {frame.x, frame.y}}, r, kNear))
                     return false;
             }
+            const std::vector<Point>& own = routes_[k];
+            const double near = distance(r, own);
+            if (near > kStray) return false;
             for (std::size_t j = 0; j < routes_.size(); ++j)
-                if (j != k && passes(routes_[j], r)) return false;
-            return true;
+                if (j != k && distance(r, routes_[j]) < near + 5.0) return false;
+            // Its own line may run under it, but not its arrowheads.
+            const auto head_under = [&](Point tip, Point from) {
+                const double dx = from.x - tip.x, dy = from.y - tip.y;
+                const double part = std::min(1.0, 12.0 / std::max(1.0, std::sqrt(dx * dx + dy * dy)));
+                return runs_through({tip, {tip.x + part * dx, tip.y + part * dy}}, r, kNear + 4.0);
+            };
+            return own.size() < 2 ||
+                   (!head_under(own.front(), own[1]) && !head_under(own.back(), own[own.size() - 2]));
         };
         constexpr int kSteps = 20;
         for (int step = kSteps; step > 0; --step) {
@@ -498,12 +532,15 @@ private:
         return home;
     }
 
-    void draw_relations() {
+    void lead_routes() {
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
             routes_.push_back(finished(layout_.routes[k], model_.relations[k]));
             label_places_.push_back(moved(layout_.label_rects[k]));
         }
         for (std::size_t k = 0; k < model_.relations.size(); ++k) label_places_[k] = offset_label(k);
+    }
+
+    void draw_relations() {
         const std::vector<std::vector<RectF>> jumps = line_jumps(routes_);
         for (std::size_t k = 0; k < model_.relations.size(); ++k) {
             const Relation& relation = model_.relations[k];
@@ -517,6 +554,7 @@ private:
             line.stroke = stroke;
             line.stroke_width = 1.3;
             std::vector<RectF> gaps = jumps[k];
+            for (const RectF& text : texts_under(route, title_places_)) gaps.push_back(text);
             if (label_places_[k].w > 0.0) gaps.push_back(label_places_[k]);
             std::vector<Point> drawn = route;
             if (relation.head_at_end) drawn = retract_end(std::move(drawn), 8.0);
@@ -560,7 +598,7 @@ private:
             const Color ink = element.ink.value_or(text_on(fill, sty_));
             const double top = element.form == Form::Database ? 2.0 * kCap : 0.0;
             const double bottom = element.form == Form::Database ? kCap : 0.0;
-            const double cx = rect.x + rect.w / 2.0;
+            const double cx = rect.x + (rect.w - (element.form == Form::Queue ? kQueueEnd : 0.0)) / 2.0;
             double y = rect.y + top + (rect.h - top - bottom - card.text_height) / 2.0;
             for (std::size_t p = 0; p < card.paragraphs.size(); ++p) {
                 const Paragraph& paragraph = card.paragraphs[p];
@@ -588,7 +626,7 @@ private:
     OrthoGraph graph_;
     OrthoResult layout_;
     std::vector<std::vector<Point>> routes_;
-    std::vector<RectF> label_places_;
+    std::vector<RectF> label_places_, title_places_;
     Canvas canvas_;
 };
 

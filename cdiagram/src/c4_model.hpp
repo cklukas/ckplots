@@ -77,6 +77,7 @@ struct Model {
     int shapes_in_row = 4;
     int boundaries_in_row = 2;
     bool numbered = false;  ///< C4Dynamic
+    bool wrap = true;       ///< off: every text keeps its lines, however long
 };
 
 Model parse(const Document& document, const RenderOptions& options);

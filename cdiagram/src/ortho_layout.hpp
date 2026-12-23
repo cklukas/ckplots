@@ -14,8 +14,9 @@
 //     Where they have to cross they cross at a right angle, away from the
 //     corners of both; line_jumps() gives the places, for the builder to
 //     interrupt one of them.
-//   * A label stands on its line, and nothing else runs through it. The title
-//     of a frame has a place beside the lines that enter there.
+//   * A label stands on its line, and nothing else runs through it, no border
+//     either. The title of a frame has a place beside the lines that enter there.
+//   * A line meets a box in the middle of its side, if there is room.
 //
 // How: the edges of all boxes and frames cut the plane into strips, and the
 // strips into cells. A connection is a way from cell to cell (the cheapest,
@@ -101,10 +102,19 @@ OrthoResult layout_ortho(const OrthoGraph& graph);
 /// Lead an end of `route` on to the shape that is drawn inside its box. A
 /// route ends at the box's rectangle; a circle, a cylinder or a slanted side
 /// begins further in, at `outline`, a closed polygon around `center`. The line
-/// goes on straight; where it would miss the shape, because several lines come
-/// in side by side, it turns towards the middle at the last moment.
+/// goes on straight; where it would miss the shape or come in the way of a line
+/// at the next side, because there are several side by side, it turns towards
+/// the shape at the last moment.
 void meet_outline(std::vector<Point>& route, bool at_front, Point center,
                   const std::vector<Point>& outline);
+
+/// Whether a route comes into `rect`, or closer to it than `clearance`.
+bool runs_through(const std::vector<Point>& route, const RectF& rect, double clearance = 0.0);
+
+/// The `texts` a route runs through: the title of a frame has its place beside
+/// the lines, and where widening the frame gave it none, the line is
+/// interrupted at the height of the text and goes on below it.
+std::vector<RectF> texts_under(const std::vector<Point>& route, const std::vector<RectF>& texts);
 
 /// Where one route crosses another: for each route the places at which it has
 /// to be interrupted so that the other visibly passes over it. It is the

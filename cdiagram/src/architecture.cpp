@@ -112,7 +112,7 @@ public:
         for (const auto& [ref, link] : model_.links)
             if (service_.count(ref) == 0 && group_.count(ref) == 0)
                 diagnose(options_, cworks::Diagnostic::Severity::Warning,
-                         document_.type_name() + ": click: there is no service '" + ref + "' (ignored)");
+                         at_line(document_.type_name(), link.line, "there is no service or group '" + ref + "' to link (ignored)"));
         return std::move(model_);
     }
 
@@ -313,13 +313,12 @@ private:
         edge.from.side = *leaves;
         cursor.skip_blanks();
         edge.from.arrow = cursor.take("<");
-        if (cursor.take("--")) {
-        } else if (cursor.sees("-[")) {
+        if (cursor.sees("-[")) {
             cursor.advance();
             const auto label = cursor.take_enclosed("[", "]");
             if (!label || !cursor.take("-")) return refuse("the label of the connection has no end");
             edge.label = std::string(*label);
-        } else {
+        } else if (!cursor.take("--")) {
             return refuse("there is no '--'");
         }
         edge.to.arrow = cursor.take(">");
@@ -336,20 +335,9 @@ private:
         cursor.skip_blanks();
         if (!cursor.at_end())
             warn(statement.number, "cannot read '" + excerpt(std::string(cursor.rest())) + "' (ignored)");
-        for (const auto& [id, end] : {std::pair{&from, &edge.from}, std::pair{&to, &edge.to}}) {
-            const auto it = service_.find(*id);
-            if (it == service_.end()) {
-                pending_.push_back({*id, statement.number});
-                unresolved_ = true;
-                continue;
-            }
-            end->service = it->second;
-        }
-        if (unresolved_) {
-            unresolved_ = false;
-            report_unknown_ends();
-            return true;
-        }
+        const bool starts = find_end(from, statement.number, edge.from);
+        const bool arrives_somewhere = find_end(to, statement.number, edge.to);
+        if (!starts || !arrives_somewhere) return true;
         if (model_.edges.size() == kMaxEdges)
             throw Error(cworks::validation_failed(at_line(
                 document_.type_name(), statement.number, "more than 4096 connections cannot be drawn")));
@@ -357,13 +345,17 @@ private:
         return true;
     }
 
-    void report_unknown_ends() {
-        for (const auto& [id, line] : pending_)
-            warn(line, group_.count(id) != 0
-                           ? "'" + id + "' is a group; a connection names a service in it, as in "
-                                 "'service{group}:R' (not drawn)"
-                           : "there is no service '" + id + "' above this line (not drawn)");
-        pending_.clear();
+    /// The service an end names. False, with a message, when there is none.
+    bool find_end(const std::string& id, std::size_t line, End& end) const {
+        if (const auto it = service_.find(id); it != service_.end()) {
+            end.service = it->second;
+            return true;
+        }
+        warn(line, group_.count(id) != 0
+                       ? "'" + id + "' is a group; a connection names a service in it, as in "
+                             "'service{group}:R' (not drawn)"
+                       : "there is no service '" + id + "' above this line (not drawn)");
+        return false;
     }
 
     bool read_align(const SourceLine& statement, Cursor& cursor) {
@@ -399,8 +391,6 @@ private:
     Model model_;
     std::map<std::string, int> service_, group_;
     std::vector<std::string> service_parents_, group_parents_;
-    std::vector<std::pair<std::string, std::size_t>> pending_;
-    bool unresolved_ = false;
 };
 
 /// The distances of the drawing, as the author's configuration has them.
@@ -423,7 +413,7 @@ Metrics read_metrics(const Document& document, const RenderOptions& options, Fon
     };
     if (const auto v = length("iconSize", 16.0, 256.0)) m.icon = *v;
     if (const auto v = length("fontSize", 6.0, 64.0)) font = font.with_size(*v);
-    if (const auto v = length("padding", 0.0, 400.0)) m.group_pad = std::max(8.0, *v);
+    if (const auto v = length("padding", 0.0, 400.0)) m.group_pad = std::max(16.0, *v);
     if (const auto v = length("nodeSeparation", 0.0, 1000.0)) m.gap = std::max(32.0, *v);
     // Mermaid's default is 1.5; a larger number asks for longer lines.
     if (const auto v = length("idealEdgeLengthMultiplier", 0.1, 20.0)) m.gap = std::max(32.0, m.gap * *v / 1.5);
@@ -535,6 +525,16 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
                              " in this order: other lines contradict it"));
 
     // --- How large everything is.
+    std::vector<int> most_ends(model.services.size(), 0);  // at one side of each service
+    {
+        std::vector<std::array<int, 4>> ends(model.services.size(), std::array<int, 4>{});
+        for (const Edge& edge : model.edges)
+            for (const End* end : {&edge.from, &edge.to})
+                if (!end->group)
+                    most_ends[idx(end->service)] =
+                        std::max(most_ends[idx(end->service)],
+                                 ++ends[idx(end->service)][static_cast<std::size_t>(end->side)]);
+    }
     std::vector<Card> cards;
     std::vector<double> col_size(idx(grid.cols), kJunctionCell), row_size(idx(grid.rows), kJunctionCell);
     for (std::size_t i = 0; i < model.services.size(); ++i) {
@@ -551,6 +551,11 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
             card.w = std::max({card.label.width(), icon_w, 60.0}) + 2.0 * kCardPad;
             card.h = card.label.height() + (icon_h > 0.0 ? icon_h + kIconGap : 0.0) + 2.0 * kCardPad;
         }
+        // The lines of each side of a junction need room to reach the dot
+        // without meeting those of the next side: a square with place for
+        // the side that has most of them.
+        if (service.junction)
+            card.w = card.h = kJunctionCell + 14.0 * std::max(0, most_ends[i] - 1);
         const GridSpot& spot = grid.services[i];
         col_size[idx(spot.col)] = std::max(col_size[idx(spot.col)], card.w);
         row_size[idx(spot.row)] = std::max(row_size[idx(spot.row)], card.h);
@@ -565,7 +570,7 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
     std::vector<Label> titles;
     for (const Group& group : model.groups)
         titles.push_back(make_label(group.label, {&options, type, group.line}, {title_font, 260.0}));
-    const auto title_height = [&](std::size_t g) { return std::max(titles[g].height(), kTitleIcon) + 10.0; };
+    const auto title_height = [&](std::size_t g) { return std::max(titles[g].height(), kTitleIcon) + 14.0; };
 
     // How many borders lie one inside the other at each side of each group.
     const std::size_t groups = model.groups.size();
@@ -679,6 +684,11 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
         }
         routes.push_back(std::move(route));
     }
+    std::vector<RectF> title_texts;
+    for (std::size_t g = 0; g < groups; ++g) {
+        const RectF place = moved(layout.titles[g]);
+        title_texts.push_back({place.x + kTitlePad, place.y + 7.0, place.w - 2.0 * kTitlePad, title_height(g) - 14.0});
+    }
     const std::vector<std::vector<RectF>> jumps = line_jumps(routes);
     for (std::size_t k = 0; k < model.edges.size(); ++k) {
         const Edge& edge = model.edges[k];
@@ -692,6 +702,7 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
         line.stroke = sty.edge;
         line.stroke_width = 1.4;
         std::vector<RectF> gaps = jumps[k];
+        for (const RectF& text : texts_under(route, title_texts)) gaps.push_back(text);
         const RectF label = moved(layout.label_rects[k]);
         if (label.w > 0.0) gaps.push_back(label);
         std::vector<Point> drawn = route;
@@ -724,8 +735,8 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
     for (std::size_t g = 0; g < groups; ++g) {
         const Group& group = model.groups[g];
         const RectF place = moved(layout.titles[g]);
-        double x = place.x + kTitlePad;
-        const double y = place.y + 4.0 + title_height(g) / 2.0;
+        double x = title_texts[g].x;
+        const double y = middle(title_texts[g]).y;
         if (!group.icon.empty()) {
             draw_architecture_icon(canvas, group.icon, {x + kTitleIcon / 2.0, y}, kTitleIcon, sty.text,
                                    sty.node_fill);

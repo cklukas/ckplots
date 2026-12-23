@@ -226,23 +226,23 @@ void Line::shorten(const std::vector<Pull>& pulls, int& moves) {
             if (at(change, i) < 0) network.link(source, i, -at(change, i), 0);
             if (at(change, i) > 0) network.link(i, sink, at(change, i), 0);
         }
-        const std::vector<char> moves = network.cut(source, sink);
+        const std::vector<char> carried = network.cut(source, sink);
         // As far as every pull goes on getting shorter and every rule holds.
         int step = std::numeric_limits<int>::max();
         bool any = false;
-        for (int i = 0; i < n; ++i) any = any || at(moves, i);
+        for (int i = 0; i < n; ++i) any = any || at(carried, i);
         if (!any) break;
         for (const Pull& pull : pulls) {
-            if (at(moves, pull.u) == at(moves, pull.v)) continue;
+            if (at(carried, pull.u) == at(carried, pull.v)) continue;
             const int distance = at(at_, pull.u) - at(at_, pull.v);
-            if (at(moves, pull.u) ? distance < 0 : distance > 0) step = std::min(step, std::abs(distance));
+            if (at(carried, pull.u) ? distance < 0 : distance > 0) step = std::min(step, std::abs(distance));
         }
         for (const Rule& rule : rules_)
-            if (rule.active && at(moves, rule.u) && !at(moves, rule.v))
+            if (rule.active && at(carried, rule.u) && !at(carried, rule.v))
                 step = std::min(step, at(at_, rule.v) - at(at_, rule.u) - rule.gap);
         if (step == std::numeric_limits<int>::max() || step <= 0) break;
         for (int i = 0; i < n; ++i)
-            if (at(moves, i)) at(at_, i) += step;
+            if (at(carried, i)) at(at_, i) += step;
     }
     const int lowest = at_.empty() ? 0 : *std::min_element(at_.begin(), at_.end());
     for (int& place : at_) place -= lowest;

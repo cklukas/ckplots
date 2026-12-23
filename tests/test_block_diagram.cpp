@@ -137,13 +137,19 @@ TEST_CASE("block: block arrows point where they say") {
             if (shape.kind == "polygon") return shape;
         return probe::Shape{};
     };
-    // The tip of a head is the only point at its side.
+    // The tip of a head is the only point at its side, and in its middle.
     const auto points_at = [](const probe::Shape& s, char side) {
-        int count = 0;
-        for (const cplot::Point p : s.points)
-            count += side == 'r' ? near(p.x, s.box.x + s.box.w) : side == 'l' ? near(p.x, s.box.x)
-                     : side == 'u' ? near(p.y, s.box.y) : near(p.y, s.box.y + s.box.h);
-        return count == 1;
+        const cplot::RectF& r = s.box;
+        const bool level = side == 'l' || side == 'r';
+        const double border = side == 'r' ? r.x + r.w : side == 'l' ? r.x : side == 'u' ? r.y : r.y + r.h;
+        const double centre = level ? r.y + r.h / 2.0 : r.x + r.w / 2.0;
+        int at_border = 0, tips = 0;
+        for (const cplot::Point p : s.points) {
+            if (!near(level ? p.x : p.y, border)) continue;
+            ++at_border;
+            if (near(level ? p.y : p.x, centre)) ++tips;
+        }
+        return at_border == 1 && tips == 1;
     };
     const auto is = [&](const std::string& directions, const std::string& sides) {
         const probe::Shape s = arrow(directions);
@@ -257,12 +263,12 @@ TEST_CASE("block: what cannot be read is reported with its line") {
     CHECK(d.reports("(line 4): a width is a number of columns"));
     CHECK(d.reports("(line 5): 'end' without a 'block'"));
     CHECK(d.reports("(line 6)"));
-    const Drawing e = drawn("block\n  a b a\n  a -->\n  block:q\n    c\n  click ghost \"https://example.org\"\n  ? !\n");
+    const Drawing e = drawn("block\n  a b a\n  a -->\n  block:q\n    c\n  click ghost \"https://example.org\"\n  = !\n");
     CHECK(e.reports("(line 2): the block 'a' already has its place in line 2"));
     CHECK(e.reports("(line 3): the connection from 'a' leads nowhere"));
     CHECK(e.reports("(line 4): 'block' has no 'end'"));
-    CHECK(e.reports("there is no block 'ghost'"));
-    CHECK(e.reports("(line 7): unrecognized statement '? !'"));
+    CHECK(e.reports("(line 6): there is no block 'ghost'"));
+    CHECK(e.reports("(line 7): unrecognized statement '= !'"));
     CHECK_THROWS_AS(cdiagram::render("block\n  space\n"), cdiagram::Error);
 }
 

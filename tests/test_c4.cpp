@@ -267,6 +267,46 @@ TEST_CASE("c4: a label moves by its offset, as far as there is room") {
     CHECK_NO_OVERLAPS(far);
 }
 
+TEST_CASE("c4: a moved label stays closest to its own line") {
+    // 100 px down from the upper line is where the lower one runs.
+    for (const char* offset : {"60", "90", "120", "150", "200"}) {
+        const Drawing d = drawn("C4Context\n  System(a, \"A\")\n  System(b, \"B\")\n  System(c, \"C\")\n  System(d, \"D\")\n"
+                                "  Rel(a, b, \"upper\")\n  Rel(c, d, \"lower\")\n  UpdateLayoutConfig($c4ShapeInRow=\"2\")\n"
+                                "  UpdateRelStyle(a, b, $offsetY=\"" + std::string(offset) + "\")\n");
+        const cplot::RectF label = d.word("upper")->box;
+        std::vector<double> distances;
+        for (const cdiagram::DrawnRegion& region : d.regions)
+            if (region.role == 1) distances.push_back(std::abs(region.path.front().y - label.y - label.h / 2.0));
+        CHECK_EQ(distances.size(), 2U);
+        CHECK(distances[0] + 5.0 < distances[1]);
+        CHECK(distances[0] < 30.0);
+    }
+}
+
+TEST_CASE("c4: no text of a queue lies on its visible end") {
+    const Drawing d = drawn("C4Context\n  SystemQueue(q, \"A queue with a name that needs several lines\", \"Everything that waits here has a long description as well.\")\n");
+    const RectF box = place(d, "q");
+    CHECK(!d.words.empty());
+    for (const probe::Word& word : d.words) {
+        CHECK(word.box.x > box.x + 6.0);
+        CHECK(word.box.x + word.box.w < box.x + box.w - 18.0);
+    }
+}
+
+TEST_CASE("c4: the settings of the configuration") {
+    const std::string body = "C4Context\n  System(a, \"A system with a name of many words in one line\", \"And a description that is as long as that\")\n"
+                             "  System(b, \"B\")\n  System(c, \"C\")\n  Rel(a, b, \"a relation with a text of many words as well\")\n";
+    const Drawing wrapped = drawn(body);
+    CHECK(!wrapped.shows("A system with a name of many words in one line"));
+    const Drawing wide = drawn("---\nconfig:\n  c4:\n    wrap: false\n    c4ShapeInRow: 2\n---\n" + body);
+    CHECK_NOTHING(wide.report(), body);
+    CHECK(wide.shows("A system with a name of many words in one line") && wide.shows("a relation with a text of many words as well"));
+    CHECK(in(wide, "A system with a name of many words in one line", "a"));
+    CHECK(above(place(wide, "a"), place(wide, "c")));
+    const Drawing wrong = drawn("---\nconfig:\n  c4:\n    c4BoundaryInRow: 0\n    c4ShapeMargin: 7\n---\n" + body);
+    CHECK(wrong.reports("c4BoundaryInRow has to be a number from 1") && wrong.reports("c4ShapeMargin"));
+}
+
 TEST_CASE("c4: the numbers of elements and boundaries in a row") {
     const std::string four = "  System(a, \"A\")\n  System(b, \"B\")\n  System(c, \"C\")\n"
                              "  Boundary(x, \"X\") {\n  }\n  Boundary(y, \"Y\") {\n  }\n";
@@ -313,8 +353,19 @@ TEST_CASE("c4: every text is readable in every style") {
             options.mode = mode;
             options.theme.increased_contrast = strong;
             const Drawing d = drawn(source, options);
+            // Several elements share a text («system»), so by place, not by text.
+            const auto behind = [&](const probe::Word& word) {
+                const probe::Shape* best = nullptr;
+                const double x = word.box.x + word.box.w / 2.0, y = word.box.y + word.box.h / 2.0;
+                for (const probe::Shape& shape : d.shapes)
+                    if (shape.style.fill && x > shape.box.x && x < shape.box.x + shape.box.w && y > shape.box.y &&
+                        y < shape.box.y + shape.box.h &&
+                        (best == nullptr || shape.box.w * shape.box.h < best->box.w * best->box.h))
+                        best = &shape;
+                return best;
+            };
             for (const probe::Word& word : d.words) {
-                const probe::Shape* const box = d.box_of(word.text);
+                const probe::Shape* const box = behind(word);
                 CHECK(box != nullptr);
                 if (box == nullptr) continue;
                 CHECK_NOTHING(probe::contrast(word.color, *box->style.fill) >= 4.5 ? "" : word.text + " is unreadable", source);

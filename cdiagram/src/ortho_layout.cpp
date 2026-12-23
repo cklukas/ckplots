@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <queue>
 #include <utility>
@@ -197,6 +198,13 @@ private:
     int vote(int ea, int ia, int sa, int eb, int ib, int sb, int travel);
     int before(const Item& a, const Item& b, int axis);
     void pack(int axis, int s);
+    /// The box, and its side, at which a stretch of a line ends.
+    struct Dock {
+        int box = -1;
+        int side = 0;
+    };
+    Dock dock_of(const Item& item, int axis) const;
+    void spread(int axis, int s);
     void settle();
     void make_room_for_titles();
     bool place_title(int f, RectF& place, double& missing) const;
@@ -211,6 +219,7 @@ private:
     std::vector<char> solid_;     ///< per cell: a box
     std::vector<char> title_;     ///< per cell: the title band of a frame
     std::vector<int> frame_at_;   ///< per cell: the innermost frame
+    std::vector<char> fence_[2];  ///< per cell: a frame's border between it and the next, by axis
     std::vector<int> straight_[2];  ///< per cell: ways straight through, by axis
     std::vector<int> corner_;       ///< per cell: ways that turn there
     std::vector<int> cover_[2];     ///< per cell: runs on either axis
@@ -252,6 +261,7 @@ void Ortho::cut_into_cells() {
     for (int a = 0; a < 2; ++a) {
         straight_[a].assign(count, 0);
         cover_[a].assign(count, 0);
+        fence_[a].assign(count, 0);
     }
     const auto each_cell = [&](const Span& s, auto&& visit) {
         for (int row = s.lo[1]; row <= s.hi[1]; ++row)
@@ -265,6 +275,11 @@ void Ortho::cut_into_cells() {
             at(frame_at_, c) = static_cast<int>(f);
             at(title_, c) = 0;
         });
+        for (int a = 0; a < 2 && !span.empty(); ++a)
+            for (int k = span.lo[1 - a]; k <= span.hi[1 - a]; ++k) {
+                if (span.lo[a] > 0) at(fence_[a], cell_on(a, span.lo[a] - 1, k)) = 1;
+                at(fence_[a], cell_on(a, span.hi[a], k)) = 1;
+            }
         if (frame.title_band <= 0.0 || span.empty()) continue;
         Span band = span;
         band.hi[1] = axis_[1].border(frame.rect.y + frame.title_band);
@@ -563,11 +578,15 @@ LabelSpot Ortho::best_spot(int k) const {
                           25.0 * strangers(p) + 10.0 + off_middle(p, p));
                 continue;
             }
+            // As far as nothing crosses, neither a line nor the border of a frame.
             int q = p;
-            while (q < run.hi && strangers(q + 1) == 0) ++q;
-            double room = 0.0;
+            while (q < run.hi && strangers(q + 1) == 0 &&
+                   !at(fence_[1 - run.axis], cell_on(run.axis, run.strip, q)))
+                ++q;
+            double room = 0.0, beside_title = 0.0;
             bool open = false;
             for (int i = p; i <= q; ++i) {
+                if (at(title_, cell_on(run.axis, run.strip, i))) beside_title = 40.0;
                 if (corners(i) == 0) {
                     room += at(lengthwise.nominal, i);
                     open = true;
@@ -577,11 +596,12 @@ LabelSpot Ortho::best_spot(int k) const {
             }
             if (open) {
                 offer({static_cast<int>(r), p, q, false},
-                      base + 3.0 * std::max(0.0, length + lead(p) + trail(q) - room) + off_middle(p, q));
+                      base + beside_title + 3.0 * std::max(0.0, length + lead(p) + trail(q) - room) +
+                          off_middle(p, q));
             } else {
                 for (int i = p; i <= q; ++i)
                     offer({static_cast<int>(r), i, i, true},
-                          base + 10.0 + off_middle(i, i) +
+                          base + beside_title + 10.0 + off_middle(i, i) +
                               3.0 * std::max(0.0, length + 2.0 * kLabelGap + corners(i) * kMargin -
                                                       at(lengthwise.nominal, i)));
             }
@@ -835,29 +855,76 @@ void Ortho::pack(int axis, int s) {
     at(needed_[axis], s) = needed;
 }
 
-/// The final width of every strip, and with it the place of every item: half
-/// way between as far to one side as it can go and as far to the other.
+/// The box beside which a stretch begins or ends: the smaller one if it goes
+/// straight from one to another, because there the eye sees the middle.
+Ortho::Dock Ortho::dock_of(const Item& item, int axis) const {
+    Dock best;
+    if (item.run < 0) return best;
+    const Way& way = at(ways_, item.edge);
+    const OrthoEdge& edge = at(g_.edges, item.edge);
+    double least = 0.0;
+    const auto offer = [&](const OrthoEnd& end, int side) {
+        const int box = end.is_frame ? end.beside : end.index;
+        if (box < 0) return;
+        const RectF& rect = at(g_.boxes, box).rect;
+        const double size = axis == 0 ? rect.w : rect.h;
+        if (best.box >= 0 && size >= least) return;
+        best = {box, side};
+        least = size;
+    };
+    if (item.run == 0) offer(edge.from, way.start_dir);
+    if (item.run + 1 == static_cast<int>(way.runs.size())) offer(edge.to, opposite(way.end_dir));
+    return best;
+}
+
+/// Give the items of a strip their final places. A line that ends at a box
+/// meets it in the middle of its side, several of them stand evenly around
+/// it, as far as there is room; everything else goes half way between as far
+/// to one side as it can go and as far to the other.
+void Ortho::spread(int axis, int s) {
+    std::vector<Item>& items = at(items_[axis], s);
+    const Axis& strips = axis_[axis];
+    const double origin = at(strips.start, s), width = at(strips.start, s + 1) - origin;
+    std::vector<double> highest(items.size());
+    for (std::size_t i = items.size(); i-- > 0;) {
+        highest[i] = width - items[i].trail;
+        for (std::size_t j = i + 1; j < items.size(); ++j)
+            if (const double gap = apart(items[i], items[j]); gap >= 0.0)
+                highest[i] = std::min(highest[i], highest[j] - gap);
+    }
+    std::vector<Dock> docks;
+    std::map<std::pair<int, int>, int> total, seen;
+    for (const Item& item : items) {
+        docks.push_back(dock_of(item, axis));
+        if (docks.back().box >= 0) ++total[{docks.back().box, docks.back().side}];
+    }
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        Item& item = items[i];
+        double place = (item.lowest + highest[i]) / 2.0;
+        if (const Dock& dock = docks[i]; dock.box >= 0) {
+            const std::pair<int, int> side{dock.box, dock.side};
+            const Span& box = at(box_span_, dock.box);
+            const double middle = (at(strips.start, box.lo[axis]) + at(strips.start, box.hi[axis] + 1)) / 2.0;
+            const double rank = seen[side]++ - (total[side] - 1) / 2.0;
+            place = std::clamp(middle + rank * kTrack - origin, item.lowest, std::max(item.lowest, highest[i]));
+        }
+        // Those before it leave it room up to `highest`, whatever they chose.
+        for (std::size_t j = 0; j < i; ++j)
+            if (const double gap = apart(items[j], item); gap >= 0.0)
+                place = std::max(place, items[j].at - origin + gap);
+        item.at = origin + place;
+        if (item.run >= 0) at(at(ways_, item.edge).runs, item.run).at = item.at;
+    }
+}
+
+/// The final width of every strip, and with it the place of every item.
 void Ortho::settle() {
     for (int a = 0; a < 2; ++a) {
         Axis& axis = axis_[a];
         axis.start.assign(1, 0.0);
-        for (int s = 0; s < axis.strips(); ++s) {
-            std::vector<Item>& items = at(items_[a], s);
-            const double width = std::max(at(axis.least, s), at(needed_[a], s));
-            std::vector<double> highest(items.size());
-            for (std::size_t i = items.size(); i-- > 0;) {
-                highest[i] = width - items[i].trail;
-                for (std::size_t j = i + 1; j < items.size(); ++j)
-                    if (const double gap = apart(items[i], items[j]); gap >= 0.0)
-                        highest[i] = std::min(highest[i], highest[j] - gap);
-            }
-            for (std::size_t i = 0; i < items.size(); ++i) {
-                Item& item = items[i];
-                item.at = axis.start.back() + (item.lowest + highest[i]) / 2.0;
-                if (item.run >= 0) at(at(ways_, item.edge).runs, item.run).at = item.at;
-            }
-            axis.start.push_back(axis.start.back() + width);
-        }
+        for (int s = 0; s < axis.strips(); ++s)
+            axis.start.push_back(axis.start.back() + std::max(at(axis.least, s), at(needed_[a], s)));
+        for (int s = 0; s < axis.strips(); ++s) spread(a, s);
     }
 }
 
@@ -879,15 +946,20 @@ bool Ortho::place_title(int f, RectF& place, double& missing) const {
     const RectF rect = rect_of(span);
     const int last_row = axis_[1].border(frame.rect.y + frame.title_band);
     const double height = at(axis_[1].start, last_row + 1) - rect.y;
-    std::vector<double> lines;
+    // From where to where each line there keeps the title away, with its label.
+    std::vector<std::pair<double, double>> lines;
     for (int s = span.lo[0]; s <= span.hi[0]; ++s)
-        for (const Item& item : at(items_[0], s))
-            if (item.run >= 0 && item.lo <= last_row && item.hi >= span.lo[1]) lines.push_back(item.at);
+        for (const Item& item : at(items_[0], s)) {
+            if (item.run < 0 || item.lo > last_row || item.hi < span.lo[1]) continue;
+            const bool label = item.fat_lo <= std::min(item.fat_hi, last_row) && item.fat_hi >= span.lo[1];
+            const double half = (label ? item.fat : 0.0) + kLabelGap;
+            lines.push_back({item.at - half, item.at + half});
+        }
     std::sort(lines.begin(), lines.end());
     double x = rect.x;
-    for (const double line : lines) {
-        if (x + frame.title.w <= line - kLabelGap) break;
-        x = std::max(x, line + kLabelGap);
+    for (const auto& [from, to] : lines) {
+        if (x + frame.title.w <= from) break;
+        x = std::max(x, to);
     }
     place = {x, rect.y, frame.title.w, height};
     missing = x + frame.title.w - (rect.x + rect.w);
@@ -1025,24 +1097,62 @@ void meet_outline(std::vector<Point>& route, bool at_front, Point center,
     const Point end = route.back(), before = route[route.size() - 2];
     const bool upright = end.x == before.x;
     const double ahead = upright ? (end.y >= before.y ? 1.0 : -1.0) : (end.x >= before.x ? 1.0 : -1.0);
-    const Point straight = upright ? Point{end.x, end.y + ahead} : Point{end.x + ahead, end.y};
-    if (const std::optional<Point> hit = first_meeting(end, straight, outline)) {
+    // `far` counts from the middle towards where the line comes from, `aside`
+    // away from the axis of the shape.
+    const auto far_of = [&](Point p) { return -ahead * (upright ? p.y - center.y : p.x - center.x); };
+    const double shift = upright ? end.x - center.x : end.y - center.y;
+    const double aside = std::abs(shift), hand = shift < 0.0 ? -1.0 : 1.0;
+    const auto point = [&](double far, double off) {
+        return upright ? Point{center.x + hand * off, center.y - ahead * far}
+                       : Point{center.x - ahead * far, center.y + hand * off};
+    };
+    double reach = 0.0, breadth = 0.0;
+    for (const Point p : outline) {
+        reach = std::max(reach, std::abs(upright ? p.y - center.y : p.x - center.x));
+        breadth = std::max(breadth, std::abs(upright ? p.x - center.x : p.y - center.y));
+    }
+    const std::optional<Point> hit = first_meeting(end, point(far_of(end) - 1.0, aside), outline);
+    // The lines of each side of a shape keep to the sector between its middle
+    // and its corners, so that those of two sides cannot meet. `corner` is how
+    // far aside the outline leaves the sector. A line goes on straight in the
+    // inner half of that, or where the shape begins at once.
+    double corner = 0.0;
+    if (const std::optional<Point> diagonal = first_meeting(point(reach, breadth), center, outline))
+        corner = std::abs(upright ? diagonal->x - center.x : diagonal->y - center.y);
+    const double inner = corner / 2.0;
+    if (hit && (aside <= inner || far_of(*hit) >= reach - kMargin + 2.0)) {
         route.back() = *hit;
-    } else {
-        // Straight on it would pass the shape: aim at its middle from just
-        // before it.
+    } else if (breadth > 0.0 && aside > 0.0) {
+        // The others turn towards the shape just before it, in their order:
+        // the farther out a line comes in, the farther out it arrives.
         constexpr double kBefore = 8.0;
-        double reach = 0.0;
-        for (const Point p : outline)
-            reach = std::max(reach, std::abs(upright ? p.y - center.y : p.x - center.x));
-        const double stop = (upright ? center.y : center.x) - ahead * (reach + kBefore);
-        Point turn = end;
-        if (upright) turn.y = ahead > 0.0 ? std::max(end.y, stop) : std::min(end.y, stop);
-        else turn.x = ahead > 0.0 ? std::max(end.x, stop) : std::min(end.x, stop);
+        const double stop = std::max(reach, aside * reach / breadth) + kBefore;
+        const Point turn = point(std::min(far_of(end), stop), aside);
+        const double arrives = aside > inner ? corner - (corner - inner) * inner / aside : aside;
+        const Point level = point(reach + 1.0, arrives);
         route.back() = turn;
-        if (const std::optional<Point> aimed = first_meeting(turn, center, outline)) route.push_back(*aimed);
+        if (const std::optional<Point> aimed = first_meeting(level, point(reach, arrives), outline))
+            route.push_back(*aimed);
     }
     if (at_front) std::reverse(route.begin(), route.end());
+}
+
+bool runs_through(const std::vector<Point>& route, const RectF& rect, double clearance) {
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        const auto [x0, x1] = std::minmax(route[i - 1].x, route[i].x);
+        const auto [y0, y1] = std::minmax(route[i - 1].y, route[i].y);
+        if (x1 > rect.x - clearance && x0 < rect.x + rect.w + clearance && y1 > rect.y - clearance &&
+            y0 < rect.y + rect.h + clearance)
+            return true;
+    }
+    return false;
+}
+
+std::vector<RectF> texts_under(const std::vector<Point>& route, const std::vector<RectF>& texts) {
+    std::vector<RectF> under;
+    for (const RectF& text : texts)
+        if (text.w > 0.0 && runs_through(route, text)) under.push_back(text);
+    return under;
 }
 
 std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes) {

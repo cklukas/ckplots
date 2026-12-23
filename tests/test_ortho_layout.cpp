@@ -10,6 +10,8 @@
 
 #include <cworks/microtest.hpp>
 
+#include <ckplots/math.hpp>
+
 #include "../cdiagram/src/ortho_layout.hpp"
 #include "scene_lines.hpp"
 
@@ -43,6 +45,12 @@ struct Dice {
 
 std::string name_of(const OrthoEnd& end) {
     return (end.is_frame ? "frame " : "box ") + std::to_string(end.index);
+}
+
+/// Whether two segments have a point in common.
+bool cross(Point a, Point b, Point c, Point d) {
+    const auto side = [](Point p, Point q, Point r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
+    return side(a, b, c) * side(a, b, d) <= 0.0 && side(c, d, a) * side(c, d, b) <= 0.0;
 }
 
 bool apart(const RectF& a, const RectF& b) { return !cdiagram_test::overlap_detail::meet(a, b, 0.0); }
@@ -89,6 +97,12 @@ std::string broken_promises(const OrthoGraph& graph, const OrthoResult& out) {
         if (!on_line) problems.push_back(line + " has its label beside it");
         for (std::size_t i = 0; i < out.boxes.size(); ++i)
             if (!apart(label, out.boxes[i])) problems.push_back(line + " has its label on box " + std::to_string(i));
+        for (std::size_t f = 0; f < out.frames.size(); ++f) {
+            if (!apart(label, out.frames[f]) && !holds(out.frames[f], label))
+                problems.push_back(line + " has its label on the border of frame " + std::to_string(f));
+            if (graph.frames[f].title.w > 0.0 && !apart(label, out.titles[f]))
+                problems.push_back(line + " has its label on the title of frame " + std::to_string(f));
+        }
         for (std::size_t j = 0; j < graph.edges.size(); ++j) {
             if (j > k && graph.edges[j].label.w > 0.0 && !apart(label, out.label_rects[j]))
                 problems.push_back("the labels of " + std::to_string(k) + " and " + std::to_string(j) + " overlap");
@@ -227,6 +241,71 @@ TEST_CASE("ortho: nothing in, nothing out; frames alone are kept") {
     CHECK(out.titles[0].w <= out.frames[0].w);
 }
 
+TEST_CASE("ortho: lines meet a box in the middle of its side") {
+    // The box below begins further left, which divides the strips unevenly.
+    OrthoGraph graph;
+    graph.boxes = {box(0.0, 0.0, 200.0), box(0.0, 100.0, 60.0), box(300.0, 0.0)};
+    graph.edges = {{at_box(0, Side::Bottom), at_box(0, Side::Bottom), {}}};
+    OrthoResult out = layout_ortho(graph);
+    CHECK_APPROX((out.routes[0].front().x + out.routes[0].back().x) / 2.0, out.boxes[0].x + out.boxes[0].w / 2.0);
+    graph.edges = {{at_box(0, Side::Right), at_box(2, Side::Left), {}}};
+    out = layout_ortho(graph);
+    CHECK_APPROX(out.routes[0].front().y, out.boxes[0].y + out.boxes[0].h / 2.0);
+    CHECK_NOTHING(broken_promises(graph, out), std::string());
+}
+
+TEST_CASE("ortho: a label stays on one side of the border its line crosses") {
+    OrthoGraph graph;
+    OrthoBox inside = box(140.0, 20.0);
+    inside.frame = 0;
+    graph.boxes = {box(0.0, 20.0), inside};
+    graph.frames = {{{120.0, 0.0, 120.0, 80.0}, -1, 0.0, {}}};
+    graph.edges = {{at_box(0, Side::Right), at_box(1, Side::Left), {50.0, 14.0}}};
+    const OrthoResult out = layout_ortho(graph);
+    CHECK_NOTHING(broken_promises(graph, out), std::string());
+}
+
+TEST_CASE("ortho: lines from all sides reach a round shape without meeting") {
+    for (const double radius : {4.5, 20.0, 60.0})
+        for (int count = 1; count <= 6; ++count) {
+            const double half = std::max(radius, 7.0 * (count - 1) + 16.0);
+            std::vector<Point> circle;
+            for (int i = 0; i < 72; ++i) {
+                const double angle = 3.14159265358979323846 * i / 36.0;
+                circle.push_back({radius * ckplots::math::cos(angle), radius * ckplots::math::sin(angle)});
+            }
+            std::vector<std::vector<Point>> routes;
+            for (int side = 0; side < 4; ++side)
+                for (int k = 0; k < count; ++k) {
+                    const double off = 14.0 * (k - (count - 1) / 2.0);
+                    const auto turned = [&](double far) {
+                        return side == 0 ? Point{-far, off} : side == 1 ? Point{far, off}
+                               : side == 2 ? Point{off, -far} : Point{off, far};
+                    };
+                    std::vector<Point> route = {turned(half + 50.0), turned(half)};
+                    meet_outline(route, false, {0.0, 0.0}, circle);
+                    const Point end = route.back();
+                    CHECK_APPROX_EPS(std::sqrt(end.x * end.x + end.y * end.y), radius, 0.01 * radius);
+                    routes.push_back(route);
+                }
+            for (std::size_t a = 0; a < routes.size(); ++a)
+                for (std::size_t b = a + 1; b < routes.size(); ++b)
+                    for (std::size_t i = 0; i + 1 < routes[a].size(); ++i)
+                        for (std::size_t j = 0; j + 1 < routes[b].size(); ++j)
+                            CHECK(!cross(routes[a][i], routes[a][i + 1], routes[b][j], routes[b][j + 1]));
+        }
+}
+
+TEST_CASE("ortho: a line under a title is interrupted there and nowhere else") {
+    const std::vector<Point> route = {{50.0, 0.0}, {50.0, 100.0}};
+    const std::vector<RectF> texts = {{20.0, 30.0, 60.0, 14.0}, {70.0, 30.0, 60.0, 14.0}, {}};
+    const std::vector<RectF> under = cdiagram::detail::texts_under(route, texts);
+    CHECK_EQ(under.size(), 1U);
+    CHECK_APPROX(under[0].x, 20.0);
+    CHECK(!cdiagram::detail::runs_through(route, texts[1]));
+    CHECK(cdiagram::detail::runs_through(route, texts[1], 21.0));
+}
+
 TEST_CASE("ortho: every promise holds for any graph") {
     for (std::uint32_t seed = 1; seed <= 300; ++seed) {
         const OrthoGraph graph = random_graph(seed);
@@ -259,11 +338,11 @@ TEST_CASE("ortho: where two lines cross, the level one is interrupted") {
 
 TEST_CASE("ortho: a line goes on to the shape inside its box") {
     const std::vector<Point> diamond = {{50.0, 0.0}, {100.0, 50.0}, {50.0, 100.0}, {0.0, 50.0}};
-    std::vector<Point> straight = {{70.0, -40.0}, {70.0, 0.0}};
+    std::vector<Point> straight = {{60.0, -40.0}, {60.0, 0.0}};
     meet_outline(straight, false, {50.0, 50.0}, diamond);
     CHECK_EQ(straight.size(), 2U);
-    CHECK_APPROX(straight.back().x, 70.0);
-    CHECK_APPROX(straight.back().y, 20.0);
+    CHECK_APPROX(straight.back().x, 60.0);
+    CHECK_APPROX(straight.back().y, 10.0);
     // One that would pass it turns to it.
     std::vector<Point> beside = {{120.0, 160.0}, {120.0, 120.0}};
     meet_outline(beside, false, {50.0, 50.0}, diamond);

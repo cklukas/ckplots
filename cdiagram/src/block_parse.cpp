@@ -70,9 +70,7 @@ public:
         for (std::size_t i = 1; i < open_.size(); ++i)
             warn(block(open_[i]).line, "'block' has no 'end'");
         for (const auto& [ref, link] : model_.links)
-            if (by_id_.count(ref) == 0)
-                diagnose(options_, cworks::Diagnostic::Severity::Warning,
-                         document_.type_name() + ": click: there is no block '" + ref + "' (ignored)");
+            if (by_id_.count(ref) == 0) warn(link.line, "there is no block '" + ref + "' to link (ignored)");
         for (const auto& [id, line] : styled_)
             if (by_id_.count(id) == 0) warn(line, "there is no block '" + id + "' to style (ignored)");
         model_.sheet.report_undefined(options_, document_.type_name());
@@ -311,31 +309,28 @@ private:
             read_directions(cursor, made);
             return true;
         }
-        // The slanted ones can be opened with one side and closed with the
-        // other, which is another shape.
-        for (const std::string_view open : {std::string_view("[/"), std::string_view("[\\")}) {
-            if (!cursor.sees(open)) continue;
-            Cursor straight = cursor, crossed = cursor;
-            const bool slash = open[1] == '/';
-            const auto same = straight.take_enclosed(open, slash ? "/]" : "\\]");
-            const auto other = crossed.take_enclosed(open, slash ? "\\]" : "/]");
-            if (!same && !other) break;  // a plain box whose text begins so
-            const bool is_same = same && (!other || straight.position() < crossed.position());
-            made.shape = is_same ? (slash ? flow::Shape::LeanRight : flow::Shape::LeanLeft)
-                                 : (slash ? flow::Shape::Trapezoid : flow::Shape::InvTrapezoid);
-            made.label = std::string(is_same ? *same : *other);
-            cursor.go(is_same ? straight.position() : crossed.position());
-            return true;
-        }
         for (const Brackets& brackets : kBrackets) {
             if (!cursor.sees(brackets.open)) continue;
             const auto label = cursor.take_enclosed(brackets.open, brackets.close);
             if (!label) return unclosed(cursor, brackets.open, brackets.close);
             made.shape = brackets.shape;
             made.label = std::string(*label);
+            if (brackets.open == "[") slant(made);
             return true;
         }
         return false;
+    }
+
+    /// `[/Text/]` and its three relatives: a box with a slash or a backslash
+    /// at both of its ends has slanted sides.
+    static void slant(Block& made) {
+        const std::string& text = made.label;
+        const auto slanted = [](char c) { return c == '/' || c == '\\'; };
+        if (text.size() < 2 || !slanted(text.front()) || !slanted(text.back())) return;
+        const bool slash = text.front() == '/';
+        made.shape = text.front() == text.back() ? (slash ? flow::Shape::LeanRight : flow::Shape::LeanLeft)
+                                                 : (slash ? flow::Shape::Trapezoid : flow::Shape::InvTrapezoid);
+        made.label = text.substr(1, text.size() - 2);
     }
 
     /// The rest of the line belongs to a label without an end.
@@ -427,8 +422,11 @@ private:
         c.skip_blanks();
         const std::size_t from = c.position();
         if (c.peek() == '"' && !c.take_quoted()) return false;
+        const char dash = edge.stroke == Stroke::Thick ? '=' : edge.stroke == Stroke::Dotted ? '.' : '-';
         for (; !c.at_end(); c.advance()) {
             const std::size_t to = c.position();
+            // A run of dashes that is no end from its first one on is none from a later one.
+            if (to > from && c.peek() == dash && c.previous() == dash) continue;
             Cursor end = c;
             if (!take_line_end(end, edge, 2)) continue;
             edge.label = cworks::trim(std::string(c.between(from, to)));

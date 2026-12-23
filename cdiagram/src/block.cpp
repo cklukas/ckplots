@@ -44,6 +44,7 @@ using block::Stroke;
 constexpr double kGap = 16.0;          ///< between two blocks
 constexpr double kGapWithEdges = 32.0; ///< the same where lines run between them
 constexpr double kPad = 14.0;          ///< between a composite's border and its blocks
+constexpr double kTitleGap = 14.0;     ///< above and below a composite's title together
 constexpr double kPageEdge = 16.0;
 constexpr double kLeastWidth = 44.0, kLeastHeight = 38.0;
 constexpr flow::Padding kTextPad{14.0, 9.0};
@@ -202,8 +203,9 @@ private:
             DagNodeSize& least = least_[i];
             if (b.kind == Kind::Shape) {
                 DagNodeSize inner = text;
-                // Lines that meet a round shape side by side need its breadth.
-                if (keeps_form(b)) inner.h = std::max(inner.h, std::min(ends[i], 40) * 10.0 - 20.0);
+                // The lines of each side of a round shape turn towards it in
+                // front of it, which needs room for all but one of them.
+                if (keeps_form(b)) inner.h = std::max(inner.h, std::min(ends[i], 40) * 14.0 - 28.0);
                 least = flow::figure_of(b.shape, inner, kTextPad, FlowDir::Down).size;
                 inner_[i] = inner;
             } else if (b.kind == Kind::Arrow) {
@@ -280,7 +282,7 @@ private:
         if (c > 0) {
             grid.pad = kPad;
             if (!labels_[idx(c)].empty()) {
-                grid.band = labels_[idx(c)].height() + 10.0;
+                grid.band = labels_[idx(c)].height() + kTitleGap;
                 width = std::max(width, labels_[idx(c)].width());
             }
             width += 2.0 * kPad;
@@ -394,9 +396,19 @@ private:
         canvas_.width = layout_.width + 2.0 * kPageEdge;
         canvas_.height = layout_.height + 2.0 * kPageEdge;
         for (std::size_t f = 0; f < frames_.size(); ++f) draw_frame(f);
+        lead_routes();
+        place_titles();
         draw_edges();
+        for (std::size_t f = 0; f < frames_.size(); ++f)
+            labels_[idx(frames_[f])].draw(canvas_, middle(titles_[f]), frame_ink(model_.sheet.resolve(block(frames_[f]).id)));
+        for (std::size_t b = 0; b < boxes_.size(); ++b) draw_block(b);
+    }
+
+    /// Where the title of each composite stands, as the rectangle of its text.
+    void place_titles() {
         for (std::size_t f = 0; f < frames_.size(); ++f) {
             const Label& title = labels_[idx(frames_[f])];
+            titles_.push_back({});
             if (title.empty()) continue;
             RectF place = moved(layout_.titles[f]);
             // In the middle, as long as no line comes in there.
@@ -404,22 +416,17 @@ private:
             RectF central = place;
             central.x = frame.x + (frame.w - place.w) / 2.0;
             if (std::none_of(routes_.begin(), routes_.end(),
-                             [&](const auto& route) { return enters(route, central); }))
+                             [&](const auto& route) { return runs_through(route, central); }) &&
+                std::none_of(layout_.label_rects.begin(), layout_.label_rects.end(),
+                             [&](const RectF& label) { return label.w > 0.0 && overlap(moved(label), central); }))
                 place = central;
-            const StyleProps props = model_.sheet.resolve(block(frames_[f]).id);
-            title.draw(canvas_, {place.x + place.w / 2.0, place.y + 7.0}, frame_ink(props), HAlign::Center,
-                       VAlign::Top);
+            titles_.back() = {place.x + (place.w - title.width()) / 2.0, place.y + kTitleGap / 2.0, title.width(),
+                              title.height()};
         }
-        for (std::size_t b = 0; b < boxes_.size(); ++b) draw_block(b);
     }
 
-    static bool enters(const std::vector<Point>& route, const RectF& rect) {
-        for (std::size_t i = 1; i < route.size(); ++i) {
-            const auto [x0, x1] = std::minmax(route[i - 1].x, route[i].x);
-            const auto [y0, y1] = std::minmax(route[i - 1].y, route[i].y);
-            if (x1 > rect.x && x0 < rect.x + rect.w && y1 > rect.y && y0 < rect.y + rect.h) return true;
-        }
-        return false;
+    static bool overlap(const RectF& a, const RectF& b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     }
 
     /// The author's text colour for a composite's title, if it is readable on
@@ -493,7 +500,7 @@ private:
         }
     }
 
-    void draw_edges() {
+    void lead_routes() {
         for (std::size_t k = 0; k < drawn_.size(); ++k) {
             std::vector<Point> route = layout_.routes[k];
             for (Point& p : route) p = {p.x + kPageEdge, p.y + kPageEdge};
@@ -506,6 +513,9 @@ private:
             lead_on(drawn_[k]->to, graph_.edges[k].to, false);
             routes_.push_back(std::move(route));
         }
+    }
+
+    void draw_edges() {
         const std::vector<std::vector<RectF>> jumps = line_jumps(routes_);
         for (std::size_t k = 0; k < drawn_.size(); ++k) {
             const Edge& edge = *drawn_[k];
@@ -520,6 +530,7 @@ private:
             line.stroke_width = edge.stroke == Stroke::Thick ? 3.0 : 1.4;
             if (edge.stroke == Stroke::Dotted) line.dash = cplot::DashPattern{{3.0, 3.0}};
             std::vector<RectF> gaps = jumps[k];
+            for (const RectF& text : texts_under(route, titles_)) gaps.push_back(text);
             const RectF label = moved(layout_.label_rects[k]);
             const bool labelled = !edge_labels_[k].empty();
             if (labelled) gaps.push_back(label);
@@ -563,6 +574,7 @@ private:
     std::vector<Label> edge_labels_;
     OrthoResult layout_;
     std::vector<std::vector<Point>> routes_;
+    std::vector<RectF> titles_;          ///< per frame of the graph
     Canvas canvas_;
 };
 

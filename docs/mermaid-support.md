@@ -384,8 +384,9 @@ reported.
 | Parameters by name, `$techn="C++"` | Yes, for all of them. `$link` puts a link over the element. |
 | `$sprite`, `$tags`, `$legendText`, `$legendSprite`, `$shadowing`, `$shape` | Reported. |
 | `UpdateElementStyle` | `$bgColor`, `$fontColor`, `$borderColor`, `$techn`, for boundaries too. |
-| `UpdateRelStyle` | `$textColor`, `$lineColor`, `$offsetX`, `$offsetY`. A label moves as far as nothing is in its way. |
+| `UpdateRelStyle` | `$textColor`, `$lineColor`, `$offsetX`, `$offsetY`. A label moves as far as nothing is in its way and it stays closest to its own line. |
 | `UpdateLayoutConfig` | `$c4ShapeInRow` (4), `$c4BoundaryInRow` (2). |
+| `config.c4` | `c4BoundaryInRow c4ShapeInRow wrap` |
 | `AddElementTag`, `AddRelTag`, `Lay_D` and other macros of C4-PlantUML | Reported; Mermaid has none of them either. |
 
 The lines run at right angles and around the elements, so no label or line

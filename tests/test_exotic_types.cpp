@@ -69,7 +69,7 @@ TEST_CASE("block flows blocks into a column grid with spans") {
     const std::string src =
         "block-beta\n  columns 3\n  a[\"A\"] b[\"B\"] c[\"C\"]\n  d[\"D\"]:2 e[\"E\"]\n";
     const cplot::Scene scene = render(src);
-    CHECK(count<cplot::PathItem>(scene) >= 5u);  // 5 blocks (rounded-rect paths)
+    CHECK(count<cplot::RectItem>(scene) >= 5u);  // 5 blocks
     check_deterministic(src);
 }
 

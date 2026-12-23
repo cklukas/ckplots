@@ -26,6 +26,7 @@
 #include "cdiagram/error.hpp"
 #include "cursor.hpp"
 #include "diagnostics.hpp"
+#include "frontmatter.hpp"
 
 namespace cdiagram::detail::c4 {
 
@@ -110,6 +111,7 @@ public:
     Model run() {
         const std::vector<SourceLine>& statements = document_.statements();
         model_.numbered = !statements.empty() && starts_word(statements.front().text, "C4Dynamic");
+        read_configuration();
         for_each_statement(document_, options_, known_,
                            [&](const SourceLine& statement) { return read(statement); });
         for (const int open : around_)
@@ -120,7 +122,7 @@ public:
         for (const auto& [ref, link] : model_.links)
             if (known_as_.count(ref) == 0)
                 diagnose(options_, cworks::Diagnostic::Severity::Warning,
-                         document_.type_name() + ": click: there is no element '" + ref + "' (ignored)");
+                         at_line(document_.type_name(), link.line, "there is no element '" + ref + "' to link (ignored)"));
         return std::move(model_);
     }
 
@@ -475,6 +477,20 @@ private:
             }
         if (!found)
             warn(line, "there is no relation from '" + from + "' to '" + to + "' to style (ignored)");
+    }
+
+    /// `config.c4`, which UpdateLayoutConfig may still change.
+    void read_configuration() {
+        const FrontMatter config(document_, options_, "c4");
+        model_.wrap = config.boolean("wrap").value_or(config.shared_boolean("wrap").value_or(true));
+        const auto read_count = [&](const char* key, int& target) {
+            const std::optional<double> count = config.number(key);
+            if (!count) return;
+            if (*count >= 1.0 && *count <= kMaxInRow) target = static_cast<int>(*count);
+            else warn(1, std::string(key) + " has to be a number from 1 to 1024 (ignored)");
+        };
+        read_count("c4ShapeInRow", model_.shapes_in_row);
+        read_count("c4BoundaryInRow", model_.boundaries_in_row);
     }
 
     void configure(const Values& values, std::size_t line) {
