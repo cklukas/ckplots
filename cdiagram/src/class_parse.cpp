@@ -390,8 +390,8 @@ private:
 
     /// The last text counts, as in Mermaid, and the author hears of the first.
     void relabel(std::optional<std::string>& shown, std::string text, const std::string& what) const {
-        if (shown && *shown != text)
-            warn(line_, what + " is shown as '" + excerpt(*shown) + "' already; this text counts");
+        if (shown && unquote(*shown) != unquote(text))
+            warn(line_, what + " is shown as '" + excerpt(unquote(*shown)) + "' already; this text counts");
         shown = std::move(text);
     }
 
@@ -559,7 +559,8 @@ private:
             return true;
         }
         if (word == "style") {
-            const StyleProps props = parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
+            const StyleProps props =
+                parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
             for (const std::string& name : names) refer(name, "style").props = props;
         } else {
             for (const std::string& name : names)
