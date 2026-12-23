@@ -3,10 +3,16 @@
 // SPDX-License-Identifier: MIT
 //
 // Requirement diagram (`requirementDiagram`): SysML requirements and
-// elements with typed relationships, laid out with the layered engine.
+// elements with their fields and typed relationships, laid out with the
+// layered engine.
 
 #include <algorithm>
+#include <cstddef>
+#include <map>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <cworks/app_error.hpp>
@@ -17,184 +23,306 @@
 #include "cdiagram/error.hpp"
 #include "dag_layout.hpp"
 #include "diagnostics.hpp"
+#include "label.hpp"
 #include "links.hpp"
-#include "styleprops.hpp"
 #include "source.hpp"
 #include "style.hpp"
+#include "styleprops.hpp"
 
 namespace cdiagram::detail {
 
 namespace {
 
-struct RNode {
-    std::string name;
-    std::string stereotype;  // «requirement» / «element»
-    std::string detail;      // a short field (risk / type)
-    DagNodeSize size;
-    double header_h = 0.0;
+constexpr const char* kType = "requirementDiagram";
+constexpr double kWrapWidth = 220.0; ///< of a name or a field
+
+struct Field {
+    std::string text; ///< `Risk: High`, source text of a label
+    std::size_t line = 0;
 };
-struct RRel {
-    int from = 0;
-    int to = 0;
+
+struct Node {
+    std::string name;
+    std::string stereotype; ///< empty while the node was only referred to
+    std::vector<Field> fields;
+    std::size_t line = 0;   ///< where it was first named
+};
+
+struct Relation {
+    std::size_t from = 0;
+    std::size_t to = 0;
     std::string type;
 };
-struct RModel {
-    std::vector<RNode> nodes;
-    std::vector<RRel> rels;
-    StyleSheet styles;  ///< classDef / class / ::: / style resolution (v11)
+
+struct Model {
+    std::vector<Node> nodes;
+    std::vector<Relation> relations;
+    StyleSheet styles;  ///< classDef / class / ::: / style
     LinkTable links;    ///< requirement/element name -> hyperlink (click …)
+    FlowDir direction = FlowDir::Down;
 };
 
-int node_index(RModel& model, const std::string& name) {
-    for (std::size_t i = 0; i < model.nodes.size(); ++i)
-        if (model.nodes[i].name == name) return static_cast<int>(i);
-    model.nodes.push_back({name, "requirement", "", {}, 0.0});
-    return static_cast<int>(model.nodes.size()) - 1;
+/// The kinds of box and how each is titled.
+constexpr std::pair<std::string_view, std::string_view> kKinds[] = {
+    {"requirement", "Requirement"},
+    {"functionalRequirement", "Functional Requirement"},
+    {"interfaceRequirement", "Interface Requirement"},
+    {"performanceRequirement", "Performance Requirement"},
+    {"physicalRequirement", "Physical Requirement"},
+    {"designConstraint", "Design Constraint"},
+    {"element", "Element"}};
+
+/// True when `word` is one of the seven SysML relationships Mermaid defines.
+/// Requiring one keeps a stray line that merely contains ` - ` from making up
+/// boxes.
+bool is_relation(std::string_view word) {
+    static constexpr std::string_view kWords[] = {"contains", "copies",  "derives", "satisfies",
+                                                  "verifies", "refines", "traces"};
+    return std::find(std::begin(kWords), std::end(kWords), word) != std::end(kWords);
 }
 
-/// True when `token` is one of the seven SysML requirement relationship
-/// keywords Mermaid defines. A real relationship line has one of these as
-/// its middle token; requiring it stops a stray line that merely happens to
-/// contain ` - ` from fabricating phantom requirement boxes via node_index.
-bool is_rel_type(const std::string& token) {
-    return token == "contains" || token == "copies" || token == "derives" ||
-           token == "satisfies" || token == "verifies" || token == "refines" ||
-           token == "traces";
-}
-
-RModel parse_requirement(const Document& source, const RenderOptions& options) {
-    const std::vector<SourceLine> lines = significant_lines(source);
-    static const std::vector<std::string> kKnown = {
-        "requirement", "element", "functionalRequirement", "interfaceRequirement",
-        "performanceRequirement", "physicalRequirement", "designConstraint", "click"};
-    RModel model;
-    int block = -1;
-    for (std::size_t li = 1; li < lines.size(); ++li) {
-        const std::string& line = lines[li].text;
-        const std::size_t number = lines[li].number;
-        if (block >= 0) {
-            if (line == "}") {
-                block = -1;
-                continue;
-            }
-            const std::size_t colon = line.find(':');
-            if (colon != std::string::npos) {
-                const std::string key = cworks::trim(line.substr(0, colon));
-                const std::string value = cworks::trim(line.substr(colon + 1));
-                if (key == "risk" || key == "type" || key == "verifymethod")
-                    model.nodes[static_cast<std::size_t>(block)].detail = value;
-            }
-            continue;
-        }
-        // `<kind> <name> {`
-        if (!line.empty() && line.back() == '{') {
-            const std::string head = cworks::trim(line.substr(0, line.size() - 1));
-            const std::size_t sp = head.find_first_of(" \t");
-            if (sp != std::string::npos) {
-                const std::string kind = head.substr(0, sp);
-                const std::string name = cworks::trim(head.substr(sp + 1));
-                const int idx = node_index(model, name);
-                model.nodes[static_cast<std::size_t>(idx)].stereotype =
-                    kind == "element" ? "element" : "requirement";
-                block = idx;
-                continue;
-            }
-        }
-        const std::string keyword = line.substr(0, line.find_first_of(" \t"));
-        // Interaction: `click <name> "url" ["tip"] [_target]` attaches a
-        // hyperlink to the requirement/element box. JS callback forms carry no
-        // URL and cannot be exported, so they are reported, not linked.
-        if (is_click_statement(line)) {
-            std::string ref;
-            LinkDirective link;
-            if (parse_click_statement(line, ref, link) && !link.callback) {
-                if (!model.links.emplace(ref, std::move(link)).second)
-                    diagnose(options, cworks::Diagnostic::Severity::Warning,
-                             at_line("requirementDiagram", number,
-                                     "'" + ref + "' already has a link (kept the first)"));
-            } else {
-                diagnose_unsupported(options, "requirementDiagram", number, "click",
-                                     "callbacks are not rendered in a static export");
-            }
-            continue;
-        }
-        // Recognised requirementDiagram directives the engine does not
-        // render. Without this, `direction TB` was dropped silently.
-        if (keyword == "direction") {
-            diagnose_unsupported(options, "requirementDiagram", number, keyword,
-                                 "layout direction is not rendered");
-            continue;
-        }
-        // C2 (v11 requirement styling): classDef / class / style.
-        if (parse_style_statement(line, model.styles, options, "requirementDiagram", number))
-            continue;
-        // Relationship: `src - type -> dst`  or  `src - type - dst`. The
-        // middle token must be a SysML relationship keyword; otherwise the
-        // loose ` - … - ` shape would let node_index() fabricate phantom
-        // requirement boxes for any stray line that merely contains ` - `.
-        std::string src, type, dst;
-        bool matched = false;
-        const std::size_t arrow = line.find(" -> ");
-        if (arrow != std::string::npos) {
-            const std::string before = line.substr(0, arrow);
-            const std::size_t dash = before.find(" - ");
-            if (dash != std::string::npos) {
-                src = cworks::trim(before.substr(0, dash));
-                type = cworks::trim(before.substr(dash + 3));
-                dst = cworks::trim(line.substr(arrow + 4));
-                matched = true;
-            }
-        } else {
-            const std::size_t d1 = line.find(" - ");
-            const std::size_t d2 =
-                d1 == std::string::npos ? std::string::npos : line.find(" - ", d1 + 3);
-            if (d1 != std::string::npos && d2 != std::string::npos) {
-                src = cworks::trim(line.substr(0, d1));
-                type = cworks::trim(line.substr(d1 + 3, d2 - d1 - 3));
-                dst = cworks::trim(line.substr(d2 + 3));
-                matched = true;
-            }
-        }
-        if (matched && !src.empty() && !dst.empty() && is_rel_type(type)) {
-            model.rels.push_back({node_index(model, src), node_index(model, dst), type});
-            continue;
-        }
-        // Nothing matched: report the line rather than dropping or
-        // misparsing it (the never-silently-drop-input charter).
-        diagnose_unrecognized(options, "requirementDiagram", number, keyword, kKnown);
+/// Position of `what` outside of double quotes, or npos.
+std::size_t find_unquoted(std::string_view text, std::string_view what, std::size_t from = 0) {
+    bool quoted = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '"') quoted = !quoted;
+        if (!quoted && i >= from && text.compare(i, what.size(), what) == 0) return i;
     }
-    if (model.nodes.empty())
-        throw Error(cworks::validation_failed("requirementDiagram: no requirements"));
-    return model;
+    return std::string_view::npos;
 }
+
+/// Names and fields are Markdown in this diagram without being marked as such.
+std::string markdown(const std::string& text) { return "`" + text + "`"; }
+
+class Reader {
+public:
+    explicit Reader(const RenderOptions& options) : options_(options) {}
+
+    Model read(const Document& source) {
+        static const std::vector<std::string> kKnown = {
+            "requirement", "functionalRequirement", "interfaceRequirement",
+            "performanceRequirement", "physicalRequirement", "designConstraint", "element",
+            "direction", "classDef", "class", "style", "click"};
+        for_each_statement(source, options_, kKnown,
+                           [&](const SourceLine& line) { return statement(line); });
+        if (block_)
+            warn(model_.nodes[*block_].line,
+                 "the '{' of '" + excerpt(model_.nodes[*block_].name) + "' is never closed");
+        if (model_.nodes.empty())
+            throw Error(cworks::validation_failed("requirementDiagram: no requirements"));
+        model_.styles.report_undefined(options_, kType);
+        for (const Node& node : model_.nodes)
+            if (node.stereotype.empty())
+                warn(node.line, "'" + excerpt(node.name) +
+                                    "' is no requirement or element of this diagram "
+                                    "(drawn as an empty box)");
+        return std::move(model_);
+    }
+
+private:
+    void warn(std::size_t line, const std::string& message) const {
+        diagnose(options_, cworks::Diagnostic::Severity::Warning, at_line(kType, line, message));
+    }
+
+    std::size_t node(const std::string& written, std::size_t line) {
+        const std::string name = unquote(cworks::trim(written));
+        const auto [found, added] = index_.emplace(name, model_.nodes.size());
+        if (added) model_.nodes.push_back({name, "", {}, line});
+        return found->second;
+    }
+
+    bool statement(const SourceLine& line) {
+        const std::string& text = line.text;
+        if (block_) {
+            fields(text, line.number);
+            return true;
+        }
+        if (read_click_statement(line, options_, kType, model_.links)) return true;
+        if (starts_word(text, "direction")) {
+            const std::string where = cworks::trim(text.substr(9));
+            if (where == "TB" || where == "TD") model_.direction = FlowDir::Down;
+            else if (where == "BT") model_.direction = FlowDir::Up;
+            else if (where == "LR") model_.direction = FlowDir::Right;
+            else if (where == "RL") model_.direction = FlowDir::Left;
+            else diagnose_unsupported(options_, kType, line.number, "direction " + where,
+                                      "expects TB, BT, LR or RL");
+            return true;
+        }
+        if (parse_style_statement(text, model_.styles, options_, kType, line.number)) return true;
+        return definition(line) || relation(line) || annotation(line);
+    }
+
+    /// `<kind> <name>[:::class] {`, with fields on the same line or on those
+    /// that follow.
+    bool definition(const SourceLine& line) {
+        const std::size_t brace = find_unquoted(line.text, "{");
+        if (brace == std::string::npos) return false;
+        const std::string head = cworks::trim(line.text.substr(0, brace));
+        const std::size_t space = head.find_first_of(" \t");
+        if (space == std::string::npos) return false;
+        const std::string word = head.substr(0, space);
+        const auto kind = std::find_if(std::begin(kKinds), std::end(kKinds),
+                                       [&](const auto& known) { return known.first == word; });
+        if (kind == std::end(kKinds)) return false;
+        const std::size_t index = name_with_classes(head.substr(space), line.number);
+        Node& defined = model_.nodes[index];
+        if (!defined.stereotype.empty())
+            warn(line.number, "'" + excerpt(defined.name) + "' is defined twice; the fields add up");
+        defined.stereotype = kind->second;
+        block_ = index;
+        fields(line.text.substr(brace + 1), line.number);
+        return true;
+    }
+
+    /// `name:::class`, alone on its line.
+    bool annotation(const SourceLine& line) {
+        if (find_unquoted(line.text, ":::") == std::string::npos ||
+            line.text.find_first_of("{}<>") != std::string::npos)
+            return false;
+        name_with_classes(line.text, line.number);
+        return true;
+    }
+
+    std::size_t name_with_classes(const std::string& text, std::size_t line) {
+        const std::size_t mark = find_unquoted(text, ":::");
+        const std::size_t index = node(text.substr(0, mark), line);
+        if (mark != std::string::npos)
+            (void)take_class_annotations(model_.nodes[index].name + text.substr(mark),
+                                         model_.styles, line);
+        return index;
+    }
+
+    /// The fields in one line of a block, and the brace that closes it.
+    void fields(const std::string& text, std::size_t line) {
+        const std::size_t close = find_unquoted(text, "}");
+        const std::string one = cworks::trim(text.substr(0, close));
+        if (!one.empty()) field(one, line);
+        if (close == std::string::npos) return;
+        block_.reset();
+        if (const std::string rest = cworks::trim(text.substr(close + 1)); !rest.empty())
+            warn(line, "'" + excerpt(rest) + "' after the closing brace is not read");
+    }
+
+    void field(const std::string& text, std::size_t line) {
+        struct Key {
+            std::string_view key, title;
+            std::initializer_list<std::string_view> values;
+        };
+        static const Key kKeys[] = {
+            {"id", "ID", {}},
+            {"text", "Text", {}},
+            {"risk", "Risk", {"low", "medium", "high"}},
+            {"verifymethod", "Verification", {"analysis", "inspection", "test", "demonstration"}},
+            {"type", "Type", {}},
+            {"docref", "Doc Ref", {}}};
+        const std::size_t colon = text.find(':');
+        const std::string key = lowercase(cworks::trim(text.substr(0, colon)));
+        const auto known = std::find_if(std::begin(kKeys), std::end(kKeys),
+                                        [&](const Key& one) { return one.key == key; });
+        if (colon == std::string::npos || known == std::end(kKeys)) {
+            diagnose_unrecognized(options_, kType, line, text,
+                                  {"id", "text", "risk", "verifymethod", "type", "docref"});
+            return;
+        }
+        const std::string value = unquote(cworks::trim(text.substr(colon + 1)));
+        const std::string lower = lowercase(value);
+        if (known->values.size() != 0 &&
+            std::find(known->values.begin(), known->values.end(), lower) == known->values.end())
+            warn(line, "'" + excerpt(value) + "' is no value that " + key + " has in SysML");
+        if (value.empty()) return;
+        model_.nodes[*block_].fields.push_back({std::string(known->title) + ": " + value, line});
+    }
+
+    /// `a - type -> b` or `b <- type - a`.
+    bool relation(const SourceLine& line) {
+        const std::string& text = line.text;
+        std::string from, to, type;
+        if (const std::size_t back = find_unquoted(text, "<-"); back != std::string::npos) {
+            const std::size_t dash = find_unquoted(text, "-", back + 2);
+            if (dash == std::string::npos) return false;
+            to = text.substr(0, back);
+            type = text.substr(back + 2, dash - back - 2);
+            from = text.substr(dash + 1);
+        } else {
+            // The word before the arrow names the relation; the name before
+            // it may hold dashes of its own.
+            std::size_t head = find_unquoted(text, "->");
+            std::size_t after = head + 2;
+            if (head == std::string::npos) {
+                head = text.rfind(" - ");
+                after = head + 3;
+            }
+            if (head == std::string::npos || head == 0) return false;
+            const std::string left = text.substr(0, head);
+            const std::size_t dash = left.rfind('-');
+            if (dash == std::string::npos) return false;
+            from = left.substr(0, dash);
+            type = left.substr(dash + 1);
+            to = text.substr(after);
+        }
+        type = cworks::trim(type);
+        if (cworks::trim(from).empty() || cworks::trim(to).empty() || !is_relation(type))
+            return false;
+        const std::size_t a = node(from, line.number);
+        const std::size_t b = node(to, line.number);
+        model_.relations.push_back({a, b, type});
+        return true;
+    }
+
+    const RenderOptions& options_;
+    Model model_;
+    std::map<std::string, std::size_t, std::less<>> index_;
+    std::optional<std::size_t> block_; ///< the node whose braces are open
+};
+
+/// A box measured: its titles, and its fields under a line.
+struct Box {
+    Label stereotype;
+    Label name;
+    std::vector<Label> fields;
+    double head_h = 0.0;
+    DagNodeSize size;
+};
 
 } // namespace
 
 cplot::Scene build_requirement(const Document& source, const RenderOptions& options) {
-    const cplot::Theme& theme = options.theme;
     const DiagramStyle sty = style_for(options);
-    RModel model = parse_requirement(source, options);
-    const Font name_font = theme.base_font().with_weight(cplot::FontWeight::Bold);
-    const Font font = theme.base_font();
+    const Model model = Reader(options).read(source);
+    const Font font = options.theme.base_font();
+    const Font name_font = font.with_weight(cplot::FontWeight::Bold);
     const Font small = font.with_size(font.size - 1.0);
-    const double line_h = font.size * 1.4;
+    constexpr double kPad = 12.0;
 
-    std::vector<DagNodeSize> sizes(model.nodes.size());
-    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
-        RNode& node = model.nodes[i];
-        double w = text_width(node.name, name_font);
-        w = std::max(w, text_width("\xC2\xAB" + node.stereotype + "\xC2\xBB", small));
-        if (!node.detail.empty()) w = std::max(w, text_width(node.detail, small));
-        node.header_h = small.size * 1.4;
-        const double h = node.header_h + line_h + (node.detail.empty() ? 6.0 : line_h);
-        node.size = {w + 26.0, h};
-        sizes[i] = node.size;
+    std::vector<Box> boxes;
+    std::vector<DagNodeSize> sizes;
+    for (const Node& node : model.nodes) {
+        const LabelSite site{&options, kType, node.line};
+        Box box;
+        if (!node.stereotype.empty())
+            box.stereotype = Label(literal_label("\xC2\xAB" + node.stereotype + "\xC2\xBB"), {small});
+        box.name = make_label(markdown(node.name), site, {name_font, kWrapWidth});
+        double w = std::max(box.stereotype.width(), box.name.width());
+        box.head_h = box.stereotype.height() + box.name.height() + 12.0;
+        double h = box.head_h;
+        for (const Field& field : node.fields) {
+            box.fields.push_back(
+                make_label(markdown(field.text), {&options, kType, field.line},
+                           {small, kWrapWidth}));
+            w = std::max(w, box.fields.back().width());
+            h += box.fields.back().height();
+        }
+        if (!box.fields.empty()) h += 12.0;
+        box.size = {w + 2.0 * kPad, h};
+        sizes.push_back(box.size);
+        boxes.push_back(std::move(box));
     }
     std::vector<DagEdge> edges;
-    for (const RRel& r : model.rels) edges.push_back({r.from, r.to});
+    for (const Relation& r : model.relations)
+        edges.push_back({static_cast<int>(r.from), static_cast<int>(r.to)});
 
     DagParams params;
-    params.dir = FlowDir::Down;
+    params.dir = model.direction;
     const DagResult layout = layout_dag(DagGraph{sizes, edges, {}, {}}, params);
 
     const double margin = 24.0;
@@ -206,57 +334,75 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
     const Color line_color = sty.entity_stroke;
     LabelLayout labels;
 
-    for (std::size_t k = 0; k < model.rels.size(); ++k) {
-        const RRel& r = model.rels[k];
+    for (std::size_t k = 0; k < model.relations.size(); ++k) {
+        const Relation& r = model.relations[k];
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
-        const DagNodeSize sf = sizes[static_cast<std::size_t>(r.from)];
-        const DagNodeSize st = sizes[static_cast<std::size_t>(r.to)];
-        route = clip_route(route, shift(layout.centers[static_cast<std::size_t>(r.from)]),
-                           sf.w, sf.h, shift(layout.centers[static_cast<std::size_t>(r.to)]),
-                           st.w, st.h);
-        ShapeStyle ls;
-        ls.stroke = line_color;
-        ls.stroke_width = 1.3;
-        ls.dash = cplot::DashPattern{{5.0, 3.0}};  // requirement relations are dashed
+        route = clip_route(route, shift(layout.centers[r.from]), sizes[r.from].w, sizes[r.from].h,
+                           shift(layout.centers[r.to]), sizes[r.to].w, sizes[r.to].h);
+        ShapeStyle line;
+        line.stroke = line_color;
+        line.stroke_width = 1.3;
         const Point tip = route.back();
-        const Point from = route[route.size() - 2];
-        canvas.polyline(retract_end(route, 8.0), ls);
-        canvas.arrow_head(tip, from, 9.0, 8.0, line_color);
-        if (!r.type.empty())
-            labels.add(route, "\xC2\xAB" + r.type + "\xC2\xBB", small);
+        const Point before = route[route.size() - 2];
+        if (r.type == "contains") {
+            // SysML's containment: a solid line from a circled cross at the
+            // whole; every other relation is a dashed arrow.
+            constexpr double kRadius = 6.0;
+            std::vector<Point> reversed(route.rbegin(), route.rend());
+            const Point at = retract_end(reversed, kRadius).back();
+            canvas.polyline(retract_end(route, 8.0), line);
+            ShapeStyle circle = line;
+            circle.fill = sty.label_mask;
+            canvas.circle(at, kRadius, circle);
+            canvas.line({at.x - kRadius, at.y}, {at.x + kRadius, at.y}, line);
+            canvas.line({at.x, at.y - kRadius}, {at.x, at.y + kRadius}, line);
+        } else {
+            line.dash = cplot::DashPattern{{5.0, 3.0}};
+            canvas.polyline(retract_end(route, 8.0), line);
+        }
+        canvas.arrow_head(tip, before, 9.0, 8.0, line_color);
+        labels.add(route, "\xC2\xAB" + r.type + "\xC2\xBB", small);
     }
-
-    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
-        const RNode& node = model.nodes[i];
-        const Point c = shift(layout.centers[i]);
-        const RectF box{c.x - node.size.w / 2.0, c.y - node.size.h / 2.0, node.size.w,
-                        node.size.h};
-        // C2: layer the resolved classDef/style properties over the theme.
-        const StyleProps sp = model.styles.resolve(node.name);
-        ShapeStyle body;
-        body.fill = sp.fill.value_or(sty.entity_fill);
-        body.stroke = sp.stroke.value_or(sty.node_stroke);
-        body.stroke_width = sp.stroke_width.value_or(1.0);
-        if (sp.dash) body.dash = *sp.dash;
-        canvas.rect(box, body);
-        if (options.regions != nullptr)
-            options.regions->push_back({node.name, 0 /* HitRole::Node */, box});
-        if (const auto it = model.links.find(node.name); it != model.links.end())
-            canvas.add_link(box, it->second.href, it->second.title, it->second.target);
-        double y = box.y + node.header_h / 2.0 + 2.0;
-        canvas.text({c.x, y}, "\xC2\xAB" + node.stereotype + "\xC2\xBB", small,
-                    sty.muted, HAlign::Center, VAlign::Middle);
-        y = box.y + node.header_h + line_h / 2.0 + 2.0;
-        canvas.text({c.x, y}, node.name, name_font, sp.text.value_or(sty.text),
-                    HAlign::Center, VAlign::Middle);
-        if (!node.detail.empty())
-            canvas.text({c.x, y + line_h}, node.detail, small, sty.muted,
-                        HAlign::Center, VAlign::Middle);
-    }
+    // Before the boxes: the ground of a label must not wipe out a frame.
     labels.draw(canvas, sty.muted, sty.label_mask);
 
+    for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+        const Node& node = model.nodes[i];
+        const Box& box = boxes[i];
+        const Point c = shift(layout.centers[i]);
+        const RectF frame{c.x - box.size.w / 2.0, c.y - box.size.h / 2.0, box.size.w, box.size.h};
+        const StyleProps props = model.styles.resolve(node.name);
+        ShapeStyle body;
+        body.fill = props.fill.value_or(sty.entity_fill);
+        body.stroke = props.stroke.value_or(sty.node_stroke);
+        body.stroke_width = props.stroke_width.value_or(1.0);
+        if (props.dash) body.dash = *props.dash;
+        canvas.rect(frame, body);
+        // The author's text colour, or one that reads well on the author's fill.
+        const Color text = props.text.value_or(props.fill ? text_on(*props.fill, sty) : sty.text);
+        const Color quiet = props.text || props.fill ? text : sty.muted;
+        if (options.regions != nullptr)
+            options.regions->push_back({node.name, 0 /* HitRole::Node */, frame});
+        if (const LinkDirective* link = find_link(model.links, {node.name}))
+            canvas.add_link(frame, link->href, link->title, link->target);
+        double y = frame.y + 6.0;
+        box.stereotype.draw(canvas, {c.x, y}, quiet, HAlign::Center, VAlign::Top);
+        y += box.stereotype.height();
+        box.name.draw(canvas, {c.x, y}, text, HAlign::Center, VAlign::Top);
+        if (box.fields.empty()) continue;
+        y = frame.y + box.head_h;
+        ShapeStyle rule;
+        rule.stroke = *body.stroke;
+        rule.stroke_width = 1.0;
+        canvas.line({frame.x, y}, {frame.x + frame.w, y}, rule);
+        y += 6.0;
+        for (const Label& field : box.fields) {
+            field.draw(canvas, {frame.x + kPad, y}, text, HAlign::Left, VAlign::Top);
+            y += field.height();
+        }
+    }
     return canvas.bake();
 }
 

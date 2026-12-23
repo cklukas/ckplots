@@ -231,6 +231,23 @@ TEST_CASE("a created participant begins at its message and a destroyed one ends 
     CHECK(longest > end + 20.0);
 }
 
+TEST_CASE("an activation of a created participant begins below its head") {
+    const Drawing d = drawn("sequenceDiagram\n  A->>B: hello\n  create participant C as Carl\n"
+                            "  B->>+C: make\n  C-->>-B: made\n");
+    CHECK_EQ(d.report(), "");
+    REQUIRE(d.shows("Carl"));
+    const probe::Shape* const head = d.box_of("Carl");
+    REQUIRE(head != nullptr);
+    CHECK(head->box.w > d.word("Carl")->box.w); // the head itself, not a bar on top of it
+    std::size_t bars = 0;
+    for (const probe::Shape& shape : d.shapes) {
+        if (shape.kind != "rect" || shape.box.w > 12.0 || shape.box.h < 4.0) continue;
+        ++bars;
+        CHECK(shape.box.y >= head->box.y + head->box.h - 0.5);
+    }
+    CHECK_EQ(bars, 1u);
+}
+
 TEST_CASE("create and destroy without their message are reported") {
     const Drawing d = drawn("sequenceDiagram\n  A->>B: x\n  create participant C\n  A->>B: y\n"
                             "  destroy B\n  A->>C: z\n");
