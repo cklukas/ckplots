@@ -130,6 +130,7 @@ struct RegionNotes {
     bool leads = false;     ///< …and its direction before that
     int start = -1;
     int end = -1;
+    OncePerDiagram once{};  ///< a region has one direction, as a diagram has
 };
 
 class Parser {
@@ -148,6 +149,7 @@ public:
             throw Error(cworks::validation_failed("state diagram: no states"));
         settle();
         report_references();
+        report_refused();
         return std::move(model_);
     }
 
@@ -364,7 +366,7 @@ private:
     int add_region(int composite, std::size_t line) {
         const int region = static_cast<int>(model_.regions.size());
         model_.regions.push_back({composite, std::nullopt});
-        notes_.push_back({line, false, false, -1, -1});
+        notes_.push_back({line, false, false, -1, -1, {}});
         (composite < 0 ? model_.top : model_.composites[composite].regions).push_back(region);
         return region;
     }
@@ -395,6 +397,7 @@ private:
         }
         const int s = it->second;
         for (const std::string& cls : name.classes) model_.sheet.assign(name.id, cls, line_);
+        if (!name.classes.empty()) styled_.push_back({name.id, line_});
         const int region = scope().region;
         notes_[region].occupied = true;
         // Within its own block a state names itself, not a state inside.
@@ -447,6 +450,10 @@ private:
             model_.states[s].composite = composite;
             model_.states[s].region = scope().region;
             add_region(composite, line_);
+        } else if (opened_[s] == 0) {
+            const int first = model_.composites[model_.states[s].composite].regions.front();
+            warn(line_, "'" + model_.states[s].id + "' has a block in line " + std::to_string(notes_[first].line) +
+                            " already; what stands in this one is drawn in the same frame");
         }
         if (open_.size() > 2 * kMaxComposites)
             throw Error(cworks::validation_failed(at_line(name_, line_, "blocks are nested too deep")));
@@ -634,11 +641,17 @@ private:
         static constexpr std::pair<std::string_view, Kind> kKinds[] = {
             {"fork", Kind::Fork}, {"join", Kind::Join}, {"choice", Kind::Choice}};
         const std::string wanted = lowercase(std::string(word));
-        for (const auto& [kind_name, kind] : kKinds)
-            if (wanted == kind_name) {
-                model_.states[s].kind = kind;
-                return;
+        for (const auto& [kind_name, kind] : kKinds) {
+            if (wanted != kind_name) continue;
+            if (const auto [at, first] = kinds_.emplace(s, Reference{wanted, line_}); !first) {
+                if (at->second.name != wanted)
+                    warn(line_, "'" + model_.states[s].id + "' is a " + at->second.name + " in line " +
+                                    std::to_string(at->second.line) + "; this kind counts");
+                at->second = {wanted, line_};
             }
+            model_.states[s].kind = kind;
+            return;
+        }
         warn(line_, "'<<" + excerpt(std::string(word)) + ">>' is none of fork, join and choice: '" +
                         model_.states[s].id + "' is drawn as an ordinary state");
     }
@@ -656,6 +669,7 @@ private:
             return {};
         }
         const int region = scope().region;
+        notes_[region].once(options_, name_, line_, "direction");
         model_.regions[region].direction = Direction{*dir, line_};
         notes_[region].leads = notes_[region].leads || !notes_[region].occupied;
         rest = skip_blanks(rest);
@@ -673,8 +687,10 @@ private:
         if (keyword == "classDef") return behind;
         const std::size_t split = keyword == "class" ? rest.find_last_of(" \t") : end_of_names(rest);
         if (split == std::string_view::npos) return behind;
-        for (std::string& id : split_commas(unquote(trimmed(rest.substr(0, split)))))
+        for (std::string& id : split_commas(unquote(trimmed(rest.substr(0, split))))) {
+            styled_.push_back({id, line_});
             references_.push_back({std::move(id), line_});
+        }
         return behind;
     }
 
@@ -711,6 +727,7 @@ private:
             if (close != std::string_view::npos) {
                 const int region = scope().region;
                 notes_[region].occupied = true;
+                warn(line_, "a note without a state is not in Mermaid's documentation (drawn on its own)");
                 model_.loose_notes.push_back({{std::string(rest.substr(0, close + 1)), true, line_}, region});
                 rest = skip_blanks(rest.substr(close + 1));
                 if (take_word(rest, "as")) take_id(rest);
@@ -877,6 +894,34 @@ private:
         model_.sheet.report_undefined(options_, name_);
     }
 
+    /// What is drawn although Mermaid's documentation rules it out, so that
+    /// the author knows that other renderers will not show it.
+    void report_refused() {
+        const auto around = [&](int s) { return model_.regions[model_.states[s].region].composite; };
+        const auto holds = [&](int outer, int inner) {
+            while (inner >= 0 && inner != outer) inner = around(model_.composites[inner].state);
+            return inner == outer;
+        };
+        const auto called = [&](int s) { return model_.states[s].id.empty() ? "[*]" : model_.states[s].id; };
+        for (const Transition& t : model_.transitions) {
+            const int from = around(t.from), to = around(t.to);
+            if (from < 0 || to < 0 || holds(from, to) || holds(to, from)) continue;
+            warn(t.line, "'" + called(t.from) + "' and '" + called(t.to) +
+                             "' stand in different composite states, '" + state_of(from).id + "' and '" +
+                             state_of(to).id + "' (drawn; Mermaid refuses such a transition)");
+        }
+        for (const auto& [id, line] : styled_) {
+            const auto known = by_id_.find(id);
+            if (known == by_id_.end()) continue;
+            if (model_.states[known->second].composite < 0 && around(known->second) < 0) continue;
+            warn(line, "'" + excerpt(id) + (model_.states[known->second].composite >= 0
+                                                ? "' is a composite state"
+                                                : "' stands in a composite state") +
+                           ", where Mermaid's documentation allows no classes (applied; said once per diagram)");
+            break;
+        }
+    }
+
     const Document& document_;
     const RenderOptions& options_;
     const std::string name_;
@@ -901,6 +946,8 @@ private:
         std::size_t line = 0;
     };
     std::vector<Reference> references_{};
+    std::vector<Reference> styled_{};      ///< the states that classes and styles are for
+    std::map<int, Reference> kinds_{};     ///< `<<fork>>` and the like, by state
 };
 
 } // namespace

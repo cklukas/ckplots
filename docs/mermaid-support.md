@@ -121,12 +121,13 @@ bottom, which Mermaid does by default.
 | `A --> B`, `A --> B : text` | Yes, also from a state to itself. `A --> B --> C` is reported and drawn as two transitions. |
 | `[*]` | A start where a transition comes from, an end where one goes to. The diagram, every composite state and every concurrent region have a pair of their own. |
 | `state X { … }` | A frame with its title, nested to any depth, also on one line: `state X { a --> b }`. One without states inside is drawn as a simple state. |
-| Transitions into, out of and between composite states and the states inside them | Yes, also between states inside different composite states, which Mermaid refuses, and between a composite state and a state inside it. |
+| Transitions into, out of and between composite states and the states inside them | Yes, also between a composite state and a state inside it. One between states inside different composite states is reported and drawn; Mermaid refuses it. |
 | `--` | Concurrent regions side by side, with a dashed line between them; on the level of the diagram as well. |
 | `<<fork>>`, `<<join>>`, `<<choice>>`, `[[fork]]`, `[[join]]`, `[[choice]]` | A bar across the flow, or a diamond. They show no text; one given to them is reported. |
 | `note right of A : text`, `note left of A … end note` | Beside the state, or beside the frame of a composite state; several on a side stand one below the other. In a flow to the side (`LR`, `RL`) a note stands in the column before or after its state. |
-| `note "text" as N` | A note of its own. |
-| `direction TB`, `TD`, `BT`, `LR`, `RL` | For the diagram, a composite state and a region. |
+| `note "text" as N` | Reported and drawn on its own: Mermaid's documentation has no notes without a state. |
+| `direction TB`, `TD`, `BT`, `LR`, `RL` | For the diagram, a composite state and a region. A second one in the same place counts and is reported. |
+| A state with two blocks, or declared as two kinds (`<<fork>>`, then `<<join>>`) | Reported. Both blocks are drawn in one frame; the last kind counts. |
 | `classDef`, `class A,B name`, `A:::name`, `style A …` | `fill`, `stroke`, `stroke-width`, `stroke-dasharray`, `color`, `font-size`, `font-weight` and `font-style`, for states, forks, joins, choices and composite states, whose `fill` is that of the title and tints the rest of the frame. A class called `default` is for every state that is not composite. |
 | `click A "https://…"` | A link, see above. |
 | `hide empty description`, `scale 350 width` | Reported; they have no effect. |
@@ -141,8 +142,9 @@ What is decided differently, or left open by Mermaid:
 - A state stands where it is declared (`id`, `id : text`, `state …`). One that is
   only used in transitions and notes stands in the composite state that uses it,
   the last one if there are several, which is reported.
-- Classes and styles apply to composite states and inside them, where Mermaid
-  has no support for them. A start or an end takes neither.
+- Classes and styles apply to composite states and inside them. Mermaid's
+  documentation rules that out, so it is reported, once per diagram. A start or
+  an end takes neither.
 - A `state` with another word in `<<…>>`, or `[H]` for a history state, is
   reported and drawn as an ordinary state: Mermaid has no history states.
 - A name with spaces in it is reported, and drawn.

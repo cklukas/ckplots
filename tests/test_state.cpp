@@ -324,7 +324,10 @@ TEST_CASE("state: where a state named in several places stands") {
     // Used by two: the last one, as in Mermaid, and the author is told.
     const Read used = read(diagram("state X {\na --> b\n}\nstate Y {\na --> c\n}\n"));
     CHECK_EQ(used.tree(), std::string("X{b} Y{a c}"));
-    CHECK_EQ(used.report(), std::string("state (line 3): state 'a' is used in 'X' and in 'Y'; it is drawn in 'Y'\n"));
+    CHECK_EQ(used.diagnostics.size(), 2u);
+    CHECK(used.reports("state (line 3): state 'a' is used in 'X' and in 'Y'; it is drawn in 'Y'\n"));
+    // Which takes it away from the state it leads to.
+    CHECK(used.reports("state (line 3): 'a' and 'b' stand in different composite states, 'Y' and 'X'"));
     // A block written on the top level belongs into the state that uses it.
     CHECK_EQ(read(diagram("state X {\na --> Y\n}\nstate Y {\nc\n}\n")).tree(), std::string("X{a Y{c}}"));
     // Unless that lies inside of it.
@@ -422,6 +425,13 @@ TEST_CASE("state: what is not drawn as written is said, with its line") {
         {"state a <<fork>> {\nb\n}\n", "(line 2)", "composite"},
         {"a --> b\na[label]\n", "(line 3)", "a[label]"},
         {"a --> b\nsomething odd here\n", "(line 3)", "something odd here"},
+        {"direction LR\na --> b\ndirection TB\n", "(line 4)", "'direction' stands in line 2 already"},
+        {"state X {\ndirection LR\na\ndirection LR\n}\n", "(line 5)", "'direction' stands in line 3 already"},
+        {"state a <<fork>>\nstate a <<join>>\na --> b\n", "(line 3)", "'a' is a fork in line 2; this kind counts"},
+        {"state X {\na\n}\nstate X {\nb\n}\n", "(line 5)", "'X' has a block in line 2 already"},
+        {"a --> b\nnote \"loose\" as N\n", "(line 3)", "a note without a state"},
+        {"state X {\na\n}\nstate Y {\nb\n}\na --> b\n", "(line 8)", "Mermaid refuses such a transition"},
+        {"classDef k fill:red\nstate X {\na\n}\nclass X k\nclass a k\n", "(line 6)", "'X' is a composite state"},
     };
     for (const auto& c : cases) {
         const Read r = read(diagram(c.body));
@@ -431,6 +441,18 @@ TEST_CASE("state: what is not drawn as written is said, with its line") {
         // And nothing around it is lost.
         CHECK(!r.model.states.empty());
     }
+}
+
+TEST_CASE("state: what may stand more than once is no reason for a message") {
+    const char* const sources[] = {
+        // A direction for the diagram, for each composite state and each region.
+        "direction LR\nstate X {\ndirection TB\na\n--\ndirection BT\nb\n}\nstate Y {\ndirection TB\nc\n}\n",
+        // A kind repeated as it was, or added to a state that was only named.
+        "state a <<fork>>\nstate a <<fork>>\na --> b\n", "x --> a\nstate a <<fork>>\na --> b\n",
+        // Into, out of and within one composite state.
+        "state X {\na\nstate Z {\nb\n}\n}\nstate Y {\nc\n}\nX --> Y\na --> Y\nX --> c\na --> b\nb --> d\n",
+    };
+    for (const char* source : sources) CHECK_EQ(read(diagram(source)).report(), std::string());
 }
 
 TEST_CASE("state: nothing to draw is an error, not an empty picture") {
@@ -469,7 +491,9 @@ TEST_CASE("state: transitions end at the frame or at the state, as written") {
     const std::string source = diagram("state X {\na --> b\n}\nstate Y {\nc --> d\n}\nX --> Y : frames\na --> e : out\n"
                                        "b --> c : across\ne --> X\n");
     const Drawing d = drawn(source);
-    CHECK_EQ(d.report(), std::string());
+    // Drawn, though Mermaid refuses one of them, which is said.
+    CHECK_EQ(d.diagnostics.size(), 1u);
+    CHECK(d.reports("state (line 10): 'b' and 'c' stand in different composite states, 'X' and 'Y'"));
     const struct {
         std::size_t k;
         const char* from;
@@ -718,7 +742,9 @@ TEST_CASE("state: classes and styles reach states, forks and composite states") 
                 "classDef slanted font-style:italic\nclassDef default fill:#eeeeff\na --> b:::hot\n"
                 "class c, X slanted\nstate X {\nc --> d\n}\nstate f <<fork>>\nb --> f\nf --> X\nstyle f fill:#0000ff\n"
                 "style X fill:#ffff00\n"));
-    CHECK_EQ(d.report(), std::string());
+    // Mermaid's documentation excludes composite states; that is said once.
+    CHECK_EQ(d.diagnostics.size(), 1u);
+    CHECK(d.reports("state (line 6): 'c' stands in a composite state"));
     const probe::Shape* hot = d.box_of("b");
     REQUIRE(hot != nullptr);
     CHECK(hot->style.fill == cplot::Color(255, 0, 0));
