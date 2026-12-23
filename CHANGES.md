@@ -41,6 +41,7 @@ type by type.
   refused with the type, the line and the limit. Some small inputs, for example
   nested subgraphs, a class given to thousands of nodes, or `maxDistance: 1e300`,
   took minutes or gigabytes. [The limits](docs/mermaid-support.md#limits).
+- Pictures with many long connections take about half the memory.
 - A link that could run a script (`javascript:`, `data:`) is left out and reported.
 
 ### Charts
@@ -52,12 +53,24 @@ type by type.
   each other.
 - Numbers are written out for readers: 100000 instead of 1e+05.
 - Radar charts end at a ring, so no value stands outside.
+- **Treemaps:** names get smaller before they are left out, and a tile without
+  its name shows it under the pointer. `width`, `height`, `padding`,
+  `diagramPadding`, `nodeWidth`, `nodeHeight`, `borderWidth`, `labelFontSize` and
+  `valueFontSize` have an effect.
+- The entries a legend has no room for are reported by name.
+- A table of equal values has a colour scale with readable ticks, also for very
+  large values.
+- **Changed:** a heat map in which every value is missing is refused, like other
+  charts without data. It was an empty grid.
 - Text is readable on every coloured area, in every theme.
 
 ### Library
 
 - Pictures are the same, byte for byte, on macOS, Linux and Windows.
 - `render()` throws `cdiagram::Error` and nothing else, and `check()` never throws.
+- A scene has tooltips (`collect_tooltips()`), which the SVG writer puts out as
+  titles. `TreemapChart` has `gap`, `margin`, `border_width`, `label_size` and
+  `caption_size`.
 - `PolygonItem::gradient` fills a polygon with a colour gradient. A backend without
   gradients paints `style.fill`.
 - **Changed:** in architecture, block and C4 diagrams the key of a `DrawnRegion` is
