@@ -855,7 +855,11 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
     DagGraph graph;
     graph.nodes = sizes;
     graph.edges.reserve(model.edges.size());
-    for (const Edge& e : model.edges) graph.edges.push_back({e.from, e.to});
+    for (const Edge& e : model.edges) {
+        DagEdge edge{e.from, e.to};
+        if (!e.label.empty()) edge.label = {text_width(e.label, font), line_h};
+        graph.edges.push_back(edge);
+    }
 
     // C3: hand the subgraphs to the layout as a CONSTRAINT. The frame's
     // padding and label band are the room it has to reserve around the
@@ -889,8 +893,9 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
     // Authored placement (the documented front-matter extension) corrects the
     // computed layout; it never replaces it. A diagram with no block, or one
     // read by a renderer that ignores the key, draws exactly as it always did.
-    if (const Placement placement = Placement::parse(source, options.diagnostics);
-        !placement.empty()) {
+    const Placement placement = Placement::parse(source, options.diagnostics);
+    const bool placed = !placement.empty();
+    if (placed) {
         std::vector<std::string> keys;
         keys.reserve(model.nodes.size());
         for (const Node& node : model.nodes) keys.push_back(node.id);
@@ -907,7 +912,27 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
     const Color node_fill = sty.node_fill;
     const Color node_stroke = sty.node_stroke;
     const Color edge_color = sty.edge;
-    LabelLayout labels;
+    const auto outline = [&](DagEnd end) -> std::vector<Point> {
+        if (end.is_cluster) return {};
+        const std::size_t i = static_cast<std::size_t>(end.index);
+        const Point c = shift(layout.centers[i]);
+        const DagNodeSize s = sizes[i];
+        switch (model.nodes[i].shape) {
+        case Shape::Diamond: return diamond_outline(c, s.w, s.h);
+        case Shape::Circle:
+        case Shape::DoubleCircle: return circle_outline(c, s.w / 2.0);
+        case Shape::Stadium: return pill_outline(c, s.w, s.h);
+        default: return box_outline(c, s.w, s.h);
+        }
+    };
+
+    // Where the edges run, cut at the outlines of the nodes they join.
+    std::vector<std::vector<Point>> routes = layout.routes;
+    for (std::size_t k = 0; k < routes.size(); ++k) {
+        for (Point& p : routes[k]) p = shift(p);
+        routes[k] = clip_route(std::move(routes[k]), outline(model.edges[k].from), outline(model.edges[k].to));
+    }
+    std::vector<RectF> titles;  // of the frames, which the edges leave free
 
     // C3: subgraph boundary frames, drawn first so the graph sits on top.
     // The rectangles come from the layout, which reserved the room for
@@ -947,27 +972,18 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
                 sty.grid.with_alpha(cluster_tint_alpha(depth[static_cast<std::size_t>(c)])));
             if (cluster.resolved.dash) fs.dash = *cluster.resolved.dash;
             canvas.rounded_rect(frame, 6.0, fs);
-            if (!cluster.title.empty())
-                canvas.text({frame.x + cluster_pad, frame.y + cluster_label_h / 2.0},
-                            cluster.title, cluster_font,
-                            cluster.resolved.text.value_or(sty.muted), HAlign::Left,
-                            VAlign::Middle);
+            if (cluster.title.empty()) continue;
+            // The title band is the frame's own: an edge that enters there
+            // passes beside the title if there is room for both.
+            const double height = cluster_font.size * 1.2;
+            titles.push_back(title_place({frame.x + cluster_pad,
+                                          frame.y + (cluster_label_h - height) / 2.0,
+                                          frame.w - 2.0 * cluster_pad, height},
+                                         text_width(cluster.title, cluster_font), routes));
+            canvas.text_in(titles.back(), cluster.title, cluster_font,
+                           cluster.resolved.text.value_or(sty.muted));
         }
     }
-
-    // Land an edge on the actual node outline (rhombus / circle / pill),
-    // not the bounding box — otherwise a diamond or circle leaves a gap
-    // between its slanted/curved face and the edge end.
-    const auto node_border = [&](const Node& node, Point center, DagNodeSize s,
-                                 Point toward) -> Point {
-        switch (node.shape) {
-        case Shape::Diamond: return diamond_border(center, s.w, s.h, toward);
-        case Shape::Circle:
-        case Shape::DoubleCircle: return circle_border(center, s.w / 2.0, toward);
-        case Shape::Stadium: return stadium_border(center, s.w, s.h, toward);
-        default: return box_border(center, s.w, s.h, toward);
-        }
-    };
 
     // A terminal marker at `tip`, approached from `from`; the stroke is
     // retracted by marker_inset() so only the marker forms the line end.
@@ -1025,76 +1041,17 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
         if (e.link.dash) line_style.dash = *e.link.dash;
         else if (e.style == EdgeStyle::Dotted) line_style.dash = cplot::DashPattern{{3.0, 3.0}};
 
-        std::vector<Point> route = layout.routes[k];
+        const std::vector<Point>& route = routes[k];
         if (route.size() < 2) {
-            const bool self_loop =
-                !e.from.is_cluster && !e.to.is_cluster && e.from.index == e.to.index;
-            if (!self_loop) {
-                // C3: an end named a subgraph the layout could not reach —
-                // one with no members, or one whose only member is the
-                // other end. Say so; do not drop the link in silence.
-                diagnose(options, cworks::Diagnostic::Severity::Warning,
-                         at_line("flowchart", e.line,
-                                 "this link names a subgraph with nothing of its own to "
-                                 "attach to and was not drawn"));
-                continue;
-            }
-            // Self-loop: a small loop on the node's right side.
-            const Point c = shift(layout.centers[static_cast<std::size_t>(e.from.index)]);
-            const DagNodeSize s = sizes[static_cast<std::size_t>(e.from.index)];
-            const double x = c.x + s.w / 2.0;
-            std::vector<Point> loop{{x, c.y - 8.0}, {x + 26.0, c.y - 8.0},
-                                    {x + 26.0, c.y + 8.0}, {x, c.y + 8.0}};
-            const double inset = marker_inset(e.end);
-            canvas.polyline(inset > 0.0 ? retract_end(loop, inset) : loop, line_style);
-            draw_marker(e.end, {x, c.y + 8.0}, {x + 26.0, c.y + 8.0}, arrow_col);
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     at_line("flowchart", e.line,
+                             "this link names a subgraph with nothing of its own to "
+                             "attach to and was not drawn"));
             continue;
         }
-        for (Point& p : route) p = shift(p);
-
-        // A point is inside a node when it has not reached that node's own
-        // outline in its own direction. Asked through node_border so every
-        // shape answers with its real silhouette rather than a bounding box:
-        // a diamond's corners are outside it and its middle is not.
-        const auto inside = [&](std::size_t index, Point p) {
-            const Point c = shift(layout.centers[index]);
-            const Point edge = node_border(model.nodes[index], c, sizes[index], p);
-            const double dp = (p.x - c.x) * (p.x - c.x) + (p.y - c.y) * (p.y - c.y);
-            const double de = (edge.x - c.x) * (edge.x - c.x) + (edge.y - c.y) * (edge.y - c.y);
-            return dp < de;
-        };
-
-        // Drop route points that lie INSIDE the end nodes before clipping.
-        //
-        // A curved route - a back edge, a link between two nodes a layer
-        // apart - can pass through the node it is heading for, so the point
-        // next to the end is often inside it. Snapping the end to the border
-        // and then aiming the marker from that inner point builds the
-        // arrowhead on the wrong side of the border, where the node is drawn
-        // over it: the line arrived and the arrow was invisible. Trimming
-        // first means the marker is always aimed from outside.
-        if (!e.to.is_cluster) {
-            const std::size_t i = static_cast<std::size_t>(e.to.index);
-            while (route.size() > 2 && inside(i, route[route.size() - 2])) route.pop_back();
-        }
-        if (!e.from.is_cluster) {
-            const std::size_t i = static_cast<std::size_t>(e.from.index);
-            while (route.size() > 2 && inside(i, route[1])) route.erase(route.begin());
-        }
-
-        // Clip the endpoints to the node borders. C3: an end that named a
-        // subgraph already sits on that subgraph's frame — the layout put
-        // it there — so it is left exactly where it is.
-        if (!e.from.is_cluster) {
-            const std::size_t i = static_cast<std::size_t>(e.from.index);
-            route.front() =
-                node_border(model.nodes[i], shift(layout.centers[i]), sizes[i], route[1]);
-        }
-        if (!e.to.is_cluster) {
-            const std::size_t i = static_cast<std::size_t>(e.to.index);
-            route.back() = node_border(model.nodes[i], shift(layout.centers[i]), sizes[i],
-                                       route[route.size() - 2]);
-        }
+        RectF label_rect = layout.label_rects[k];
+        label_rect.x += margin;
+        label_rect.y += margin;
         const Point tip = route.back();
         const Point from = route[route.size() - 2];
         // Stop the stroke at each marker's base so only the marker forms
@@ -1107,7 +1064,11 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
             stroke_route = retract_end(std::move(stroke_route), inset);
             std::reverse(stroke_route.begin(), stroke_route.end());
         }
-        canvas.polyline(stroke_route, line_style);
+        std::vector<RectF> gaps = titles;
+        gaps.push_back(label_rect);
+        if (placed)  // by hand, without regard to what the edges pass
+            for (const RectF& r : layout.label_rects) gaps.push_back({r.x + margin, r.y + margin, r.w, r.h});
+        canvas.polyline_around(stroke_route, gaps, line_style);
         draw_marker(e.end, tip, from, arrow_col);
         draw_marker(e.start, route.front(), route[1], arrow_col);
 
@@ -1135,7 +1096,7 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
         }
 
         // C2: linkStyle `color:` styles the edge label text.
-        labels.add(route, e.label, font, e.link.text);
+        canvas.text_in(label_rect, e.label, font, e.link.text.value_or(sty.muted));
     }
 
     // Nodes.
@@ -1166,7 +1127,6 @@ cplot::Scene build_flowchart(std::string_view source, const RenderOptions& optio
                                   sizes[i].h},
                             it->second.href, it->second.title, it->second.target);
     }
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     return canvas.bake();
 }

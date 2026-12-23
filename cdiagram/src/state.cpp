@@ -202,7 +202,11 @@ cplot::Scene build_state(std::string_view source, const RenderOptions& options) 
         sizes[i] = node.size;
     }
     std::vector<DagEdge> edges;
-    for (const STrans& t : model.trans) edges.push_back({t.from, t.to});
+    for (const STrans& t : model.trans) {
+        DagEdge edge{t.from, t.to};
+        if (!t.label.empty()) edge.label = {text_width(t.label, font), font.size * 1.35};
+        edges.push_back(edge);
+    }
 
     DagParams params;
     params.dir = model.dir;
@@ -214,8 +218,8 @@ cplot::Scene build_state(std::string_view source, const RenderOptions& options) 
     canvas.width = layout.width + 2.0 * margin;
     canvas.height = layout.height + 2.0 * margin;
     const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    const auto shift_rect = [&](RectF r) { return RectF{r.x + margin, r.y + margin, r.w, r.h}; };
     const Color edge_color = sty.edge;
-    LabelLayout labels;
 
     // Transitions.
     for (std::size_t k = 0; k < model.trans.size(); ++k) {
@@ -223,6 +227,7 @@ cplot::Scene build_state(std::string_view source, const RenderOptions& options) 
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
+        const RectF label_rect = shift_rect(layout.label_rects[k]);
         const DagNodeSize sf = sizes[static_cast<std::size_t>(t.from)];
         const DagNodeSize st = sizes[static_cast<std::size_t>(t.to)];
         route = clip_route(route, shift(layout.centers[static_cast<std::size_t>(t.from)]),
@@ -250,9 +255,9 @@ cplot::Scene build_state(std::string_view source, const RenderOptions& options) 
         line_style.stroke_width = 1.4;
         const Point tip = route.back();
         const Point from = route[route.size() - 2];
-        canvas.polyline(retract_end(route, 8.0), line_style);
+        canvas.polyline_around(retract_end(route, 8.0), {label_rect}, line_style);
         canvas.arrow_head(tip, from, 9.0, 8.0, edge_color);
-        labels.add(route, t.label, font);
+        canvas.text_in(label_rect, t.label, font, sty.muted);
     }
 
     // States.
@@ -294,7 +299,6 @@ cplot::Scene build_state(std::string_view source, const RenderOptions& options) 
                 canvas.add_link(box, it->second.href, it->second.title, it->second.target);
         }
     }
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     return canvas.bake();
 }

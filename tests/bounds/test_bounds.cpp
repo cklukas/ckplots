@@ -145,12 +145,12 @@ TEST_CASE("bounds: a layered graph has at most 128 clusters") {
                   "graph exceeds 1024 nodes, 4096 edges, or 128 clusters");
 }
 
-TEST_CASE("bounds: a layered graph has at most 16384 routing points") {
-    // A chain of 200 ranks and 100 links from its first node to its last:
+TEST_CASE("bounds: a layered graph has at most 65536 routing points") {
+    // A chain of 200 ranks and 400 links from its first node to its last:
     // each link needs one routing point per rank it crosses, 198 of them.
     std::string source = flowchart(199, [](int i) {
         return "  c" + std::to_string(i) + " --> c" + std::to_string(i + 1) + "\n";
     });
-    for (int i = 0; i < 100; ++i) source += "  c0 --> c199\n";
-    check_refused(source, "graph exceeds 16384 routing points");
+    for (int i = 0; i < 400; ++i) source += "  c0 --> c199\n";
+    check_refused(source, "graph exceeds 65536 routing points");
 }

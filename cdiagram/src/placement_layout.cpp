@@ -5,8 +5,14 @@
 #include "placement_layout.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
+#include <utility>
+
+#include <ckplots/math.hpp>
+
+#include "canvas.hpp"
 
 namespace cdiagram::detail {
 
@@ -18,11 +24,22 @@ void report(cworks::Diagnostics* diagnostics, std::string message) {
         {cworks::Diagnostic::Severity::Warning, "placement: " + std::move(message)});
 }
 
-bool same_point(Point a, Point b) {
-    // The routes were built from these very values, so equality is a copy
-    // comparison rather than a geometric one — but a tolerance costs nothing
-    // and survives any future rounding in the layout.
-    return std::abs(a.x - b.x) < 1e-9 && std::abs(a.y - b.y) < 1e-9;
+/// The size of a rectangle put around another point.
+RectF centered(Point c, const RectF& size) {
+    return {c.x - size.w / 2.0, c.y - size.h / 2.0, size.w, size.h};
+}
+
+/// Move edge `k` with its labels.
+void shift(DagResult& result, std::size_t k, double dx, double dy) {
+    for (Point& point : result.routes[k]) {
+        point.x += dx;
+        point.y += dy;
+    }
+    for (RectF* rect : {&result.label_rects[k], &result.from_label_rects[k], &result.to_label_rects[k]})
+        if (rect->w > 0.0) {
+            rect->x += dx;
+            rect->y += dy;
+        }
 }
 
 } // namespace
@@ -102,26 +119,8 @@ void apply_placement(const Placement& placement, const std::vector<std::string>&
         report(diagnostics, "'" + pending[i]->first + "' is part of a circular alignment, ignored");
     }
 
-    // --- 3. Edges follow their endpoints. A route runs from the source centre
-    // through its routing points to the target centre, so moving a node means
-    // moving the end of every route that started or finished on it.
-    for (std::size_t k = 0; k < result.routes.size() && k < graph.edges.size(); ++k) {
-        std::vector<Point>& route = result.routes[k];
-        if (route.size() < 2) continue;
-        const DagEdge& edge = graph.edges[k];
-        if (!edge.from.is_cluster) {
-            const auto from = static_cast<std::size_t>(edge.from.index);
-            if (from < moved.size() && moved[from] && same_point(route.front(), original[from]))
-                route.front() = result.centers[from];
-        }
-        if (!edge.to.is_cluster) {
-            const auto to = static_cast<std::size_t>(edge.to.index);
-            if (to < moved.size() && moved[to] && same_point(route.back(), original[to]))
-                route.back() = result.centers[to];
-        }
-    }
-
-    // --- 4. Cluster frames grow to keep their moved members inside. A frame
+    const std::vector<RectF> frames = result.cluster_rects;
+    // --- 3. Cluster frames grow to keep their moved members inside. A frame
     // that no longer encloses its contents would be a drawing that contradicts
     // itself, so the frame yields rather than the author's position.
     for (std::size_t i = 0; i < graph.node_cluster.size() && i < moved.size(); ++i) {
@@ -142,6 +141,119 @@ void apply_placement(const Placement& placement, const std::vector<std::string>&
         }
     }
 
+    // --- 4. Edges follow their endpoints. The route the layout found led past
+    // what was in its way between two places that are no longer these, so an
+    // edge whose end moved is drawn straight, the way its author sees the two
+    // nodes, with its label in the middle. A self-loop moves with its node.
+    const auto grew = [&](int cluster) {
+        const RectF& now = result.cluster_rects[static_cast<std::size_t>(cluster)];
+        const RectF& then = frames[static_cast<std::size_t>(cluster)];
+        return now.x != then.x || now.y != then.y || now.w != then.w || now.h != then.h;
+    };
+    const auto displaced = [&](DagEnd end) {
+        return end.is_cluster ? grew(end.index) : moved[static_cast<std::size_t>(end.index)] != 0;
+    };
+    const auto middle_of = [&](DagEnd end) {
+        if (!end.is_cluster) return result.centers[static_cast<std::size_t>(end.index)];
+        const RectF& r = result.cluster_rects[static_cast<std::size_t>(end.index)];
+        return Point{r.x + r.w / 2.0, r.y + r.h / 2.0};
+    };
+    const auto outline_of = [&](DagEnd end) {
+        if (end.is_cluster) {
+            const RectF& r = result.cluster_rects[static_cast<std::size_t>(end.index)];
+            return box_outline(middle_of(end), r.w, r.h);
+        }
+        const DagNodeSize& size = graph.nodes[static_cast<std::size_t>(end.index)];
+        return box_outline(middle_of(end), size.w, size.h);
+    };
+    // Edges between the same two ends lie side by side, as they did before.
+    using Pair = std::array<int, 4>;
+    const auto pair_of = [](const DagEdge& e) {
+        Pair a{e.from.is_cluster, e.from.index, e.to.is_cluster, e.to.index};
+        const Pair b{e.to.is_cluster, e.to.index, e.from.is_cluster, e.from.index};
+        return std::min(a, b);
+    };
+    struct Bundle {
+        int count = 0;  ///< the edges between the same two ends
+        int drawn = 0;
+        DagNodeSize label{};  ///< the largest of them
+    };
+    std::map<Pair, Bundle> bundles;
+    for (std::size_t k = 0; k < result.routes.size() && k < graph.edges.size(); ++k) {
+        if (result.routes[k].size() < 2) continue;
+        Bundle& bundle = bundles[pair_of(graph.edges[k])];
+        ++bundle.count;
+        bundle.label = {std::max(bundle.label.w, graph.edges[k].label.w),
+                        std::max(bundle.label.h, graph.edges[k].label.h)};
+    }
+    for (std::size_t k = 0; k < result.routes.size() && k < graph.edges.size(); ++k) {
+        std::vector<Point>& route = result.routes[k];
+        const DagEdge& edge = graph.edges[k];
+        if (route.size() < 2 || (!displaced(edge.from) && !displaced(edge.to))) continue;
+        if (edge.from == edge.to) {
+            if (edge.from.is_cluster) {
+                const RectF& now = result.cluster_rects[static_cast<std::size_t>(edge.from.index)];
+                const RectF& then = frames[static_cast<std::size_t>(edge.from.index)];
+                shift(result, k, now.x + now.w - then.x - then.w,
+                      now.y + now.h / 2.0 - then.y - then.h / 2.0);
+            } else {
+                const std::size_t i = static_cast<std::size_t>(edge.from.index);
+                shift(result, k, result.centers[i].x - original[i].x, result.centers[i].y - original[i].y);
+            }
+            continue;
+        }
+        const Point p = middle_of(edge.from), q = middle_of(edge.to);
+        const double length = ckplots::math::hypot(q.x - p.x, q.y - p.y);
+        if (length < 1e-9) {
+            route.clear();  // one on top of the other: there is no line between them
+            continue;
+        }
+        const Point along{(q.x - p.x) / length, (q.y - p.y) / length};
+        // Between the two outlines, which is what a reader sees of it.
+        std::vector<Point> seen = clip_route({p, q}, outline_of(edge.from), outline_of(edge.to));
+        Point middle{(seen.front().x + seen.back().x) / 2.0, (seen.front().y + seen.back().y) / 2.0};
+        std::vector<Point> way{p, q};
+        if (Bundle& bundle = bundles[pair_of(edge)]; bundle.count > 1) {
+            // Several edges between the same two ends spread like the strings
+            // of a bow, as far apart as their labels are wide. Counted as seen
+            // from the smaller end, so that an edge back does not land on the
+            // edge there.
+            const Pair self{edge.from.is_cluster, edge.from.index, edge.to.is_cluster, edge.to.index};
+            const double side = self == pair_of(edge) ? 1.0 : -1.0;
+            const double apart = std::max(14.0, std::abs(along.y) * bundle.label.w +
+                                                    std::abs(along.x) * bundle.label.h + 8.0);
+            const double off = (bundle.drawn++ - (bundle.count - 1) / 2.0) * apart * side;
+            middle = {middle.x - along.y * off, middle.y + along.x * off};
+            // The parabola from p to q that is at `middle` half way.
+            const Point control{2.0 * middle.x - (p.x + q.x) / 2.0, 2.0 * middle.y - (p.y + q.y) / 2.0};
+            constexpr int kSteps = 16;
+            way.assign(1, p);
+            for (int i = 1; i <= kSteps; ++i) {
+                const double t = static_cast<double>(i) / kSteps, u = 1.0 - t;
+                way.push_back({u * u * p.x + 2.0 * u * t * control.x + t * t * q.x,
+                               u * u * p.y + 2.0 * u * t * control.y + t * t * q.y});
+            }
+            seen = clip_route(way, outline_of(edge.from), outline_of(edge.to));
+        }
+        if (edge.from.is_cluster || edge.to.is_cluster)
+            way = clip_route(std::move(way), edge.from.is_cluster ? outline_of(edge.from) : std::vector<Point>{},
+                             edge.to.is_cluster ? outline_of(edge.to) : std::vector<Point>{});
+        route = std::move(way);
+        if (RectF& label = result.label_rects[k]; label.w > 0.0) label = centered(middle, label);
+        // The small labels stand beside the line, as far along it as they
+        // reach and just next to it.
+        const auto beside = [&](RectF& rect, Point end, double way) {
+            if (rect.w <= 0.0) return;
+            const double reach = (std::abs(along.x) * rect.w + std::abs(along.y) * rect.h) / 2.0 + 6.0;
+            const double aside = (std::abs(along.y) * rect.w + std::abs(along.x) * rect.h) / 2.0 + 6.0;
+            rect = centered({end.x + along.x * way * reach + along.y * aside,
+                             end.y + along.y * way * reach - along.x * aside},
+                            rect);
+        };
+        beside(result.from_label_rects[k], seen.front(), 1.0);
+        beside(result.to_label_rects[k], seen.back(), -1.0);
+    }
+
     // --- 5. Normalise: a pin may sit at a negative coordinate, which is a
     // legal thing for an author to ask for and an illegal thing to draw. Shift
     // everything so the drawing starts at the origin again, then grow the
@@ -158,13 +270,22 @@ void apply_placement(const Placement& placement, const std::vector<std::string>&
         max_x = std::max(max_x, result.centers[i].x + half_w);
         max_y = std::max(max_y, result.centers[i].y + half_h);
     }
-    for (const RectF& rect : result.cluster_rects) {
-        if (rect.w <= 0.0 || rect.h <= 0.0) continue;
-        min_x = std::min(min_x, rect.x);
-        min_y = std::min(min_y, rect.y);
-        max_x = std::max(max_x, rect.x + rect.w);
-        max_y = std::max(max_y, rect.y + rect.h);
-    }
+    for (const std::vector<RectF>* rects : {&result.cluster_rects, &result.label_rects,
+                                            &result.from_label_rects, &result.to_label_rects})
+        for (const RectF& rect : *rects) {
+            if (rect.w <= 0.0 || rect.h <= 0.0) continue;
+            min_x = std::min(min_x, rect.x);
+            min_y = std::min(min_y, rect.y);
+            max_x = std::max(max_x, rect.x + rect.w);
+            max_y = std::max(max_y, rect.y + rect.h);
+        }
+    for (const std::vector<Point>& route : result.routes)
+        for (const Point& point : route) {
+            min_x = std::min(min_x, point.x);
+            min_y = std::min(min_y, point.y);
+            max_x = std::max(max_x, point.x);
+            max_y = std::max(max_y, point.y);
+        }
 
     if (min_x < 0.0 || min_y < 0.0) {
         const double dx = -std::min(0.0, min_x);
@@ -173,11 +294,7 @@ void apply_placement(const Placement& placement, const std::vector<std::string>&
             centre.x += dx;
             centre.y += dy;
         }
-        for (std::vector<Point>& route : result.routes)
-            for (Point& point : route) {
-                point.x += dx;
-                point.y += dy;
-            }
+        for (std::size_t k = 0; k < result.routes.size(); ++k) shift(result, k, dx, dy);
         for (RectF& rect : result.cluster_rects) {
             rect.x += dx;
             rect.y += dy;

@@ -191,7 +191,14 @@ cplot::Scene build_requirement(std::string_view source, const RenderOptions& opt
         sizes[i] = node.size;
     }
     std::vector<DagEdge> edges;
-    for (const RRel& r : model.rels) edges.push_back({r.from, r.to});
+    const auto rel_label = [](const RRel& r) {
+        return r.type.empty() ? std::string() : "\xC2\xAB" + r.type + "\xC2\xBB";
+    };
+    for (const RRel& r : model.rels) {
+        DagEdge edge{r.from, r.to};
+        if (!r.type.empty()) edge.label = {text_width(rel_label(r), small), small.size * 1.35};
+        edges.push_back(edge);
+    }
 
     DagParams params;
     params.dir = FlowDir::Down;
@@ -203,14 +210,15 @@ cplot::Scene build_requirement(std::string_view source, const RenderOptions& opt
     canvas.width = layout.width + 2.0 * margin;
     canvas.height = layout.height + 2.0 * margin;
     const auto shift = [&](Point p) { return Point{p.x + margin, p.y + margin}; };
+    const auto shift_rect = [&](RectF r) { return RectF{r.x + margin, r.y + margin, r.w, r.h}; };
     const Color line_color = sty.entity_stroke;
-    LabelLayout labels;
 
     for (std::size_t k = 0; k < model.rels.size(); ++k) {
         const RRel& r = model.rels[k];
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
+        const RectF label_rect = shift_rect(layout.label_rects[k]);
         const DagNodeSize sf = sizes[static_cast<std::size_t>(r.from)];
         const DagNodeSize st = sizes[static_cast<std::size_t>(r.to)];
         route = clip_route(route, shift(layout.centers[static_cast<std::size_t>(r.from)]),
@@ -222,10 +230,9 @@ cplot::Scene build_requirement(std::string_view source, const RenderOptions& opt
         ls.dash = cplot::DashPattern{{5.0, 3.0}};  // requirement relations are dashed
         const Point tip = route.back();
         const Point from = route[route.size() - 2];
-        canvas.polyline(retract_end(route, 8.0), ls);
+        canvas.polyline_around(retract_end(route, 8.0), {label_rect}, ls);
         canvas.arrow_head(tip, from, 9.0, 8.0, line_color);
-        if (!r.type.empty())
-            labels.add(route, "\xC2\xAB" + r.type + "\xC2\xBB", small);
+        canvas.text_in(label_rect, rel_label(r), small, sty.muted);
     }
 
     for (std::size_t i = 0; i < model.nodes.size(); ++i) {
@@ -255,7 +262,6 @@ cplot::Scene build_requirement(std::string_view source, const RenderOptions& opt
             canvas.text({c.x, y + line_h}, node.detail, small, sty.muted,
                         HAlign::Center, VAlign::Middle);
     }
-    labels.draw(canvas, sty.muted, sty.label_mask);
 
     return canvas.bake();
 }

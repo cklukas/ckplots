@@ -182,7 +182,8 @@ cplot::Scene build_mindmap(std::string_view source, const RenderOptions& options
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const double w = text_width(nodes[i].label, font) + 24.0;
         const double h = line_h + 14.0;
-        nodes[i].size = {w, h};
+        // A circle is as tall as it is wide.
+        nodes[i].size = {w, nodes[i].shape == MShape::Circle ? w : h};
         sizes[i] = nodes[i].size;
     }
     std::vector<DagEdge> edges;
@@ -210,15 +211,16 @@ cplot::Scene build_mindmap(std::string_view source, const RenderOptions& options
     // pill, or rectangle) so the connector touches the bubble precisely —
     // the bounding box would poke into round nodes on one axis and fall
     // short on the other.
-    const auto mnode_border = [&](const MNode& node, Point center, DagNodeSize s,
-                                  Point toward) -> Point {
+    const auto outline = [&](int i) {
+        const MNode& node = nodes[static_cast<std::size_t>(i)];
+        const Point center = shift(layout.centers[static_cast<std::size_t>(i)]);
         switch (node.shape) {
         case MShape::Circle:
-            return circle_border(center, std::max(s.w, s.h) / 2.0, toward);
+            return circle_outline(center, std::max(node.size.w, node.size.h) / 2.0);
         case MShape::Rect:
-            return box_border(center, s.w, s.h, toward);
+            return box_outline(center, node.size.w, node.size.h);
         default:
-            return stadium_border(center, s.w, s.h, toward);
+            return pill_outline(center, node.size.w, node.size.h);
         }
     };
 
@@ -227,15 +229,8 @@ cplot::Scene build_mindmap(std::string_view source, const RenderOptions& options
         std::vector<Point> route = layout.routes[k];
         if (route.size() < 2) continue;
         for (Point& p : route) p = shift(p);
-        const int parent = edges[k].from.index;
         const int child = edges[k].to.index;
-        route.front() = mnode_border(nodes[static_cast<std::size_t>(parent)],
-                                     shift(layout.centers[static_cast<std::size_t>(parent)]),
-                                     sizes[static_cast<std::size_t>(parent)], route[1]);
-        route.back() = mnode_border(nodes[static_cast<std::size_t>(child)],
-                                    shift(layout.centers[static_cast<std::size_t>(child)]),
-                                    sizes[static_cast<std::size_t>(child)],
-                                    route[route.size() - 2]);
+        route = clip_route(std::move(route), outline(edges[k].from.index), outline(child));
         ShapeStyle ls;
         ls.stroke = branch_color(nodes[static_cast<std::size_t>(child)].branch);
         ls.stroke_width = 1.6;
