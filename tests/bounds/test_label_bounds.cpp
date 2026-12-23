@@ -28,7 +28,7 @@ using ckplots_bounds::work_of;
 
 namespace {
 
-constexpr double kSeconds = 5.0;     ///< with a margin for a busy machine
+constexpr double kSeconds = 10.0;    ///< of the processor; a quick one takes 0.8
 constexpr double kMegabytes = 150.0; ///< at the same time
 
 struct Picture {

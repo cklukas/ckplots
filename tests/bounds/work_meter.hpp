@@ -8,7 +8,6 @@
 #pragma once
 
 #include <cstddef>
-#include <ctime>
 #include <functional>
 #include <string>
 
@@ -19,17 +18,20 @@ std::size_t heap_in_use();
 std::size_t heap_peak();
 void reset_peak();
 
+/// Seconds of the processor this program has used so far.
+double processor_seconds();
+
 struct Work {
-    double seconds = 0.0;    ///< of the processor, so other programs do not count (on Windows they do)
+    double seconds = 0.0;    ///< of the processor, so other programs do not count
     double megabytes = 0.0;  ///< the most that was in use at one time, beyond what was before
 };
 
 inline Work work_of(const std::function<void()>& call) {
     const std::size_t before = heap_in_use();
     reset_peak();
-    const std::clock_t started = std::clock();
+    const double started = processor_seconds();
     call();
-    return {static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC,
+    return {processor_seconds() - started,
             static_cast<double>(heap_peak() - before) / 1e6};
 }
 
