@@ -11,6 +11,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,9 @@
 #include "cdiagram/render.hpp"
 
 namespace cdiagram::detail {
+
+/// The widest line a style may ask for, in pixels. Beyond it a typing error.
+inline constexpr double kWidestStroke = 100.0;
 
 /// Parsed style properties (each optional so overlays merge last-wins).
 struct StyleProps {
@@ -62,6 +66,15 @@ StyleProps parse_style_props(std::string_view text, const RenderOptions& options
                              std::string_view what, std::size_t line,
                              StyleVocabulary vocabulary = StyleVocabulary::Shapes);
 
+/// The style classes one statement gives. Every element the statement names
+/// refers to the same list: a list of its own for each would take the number
+/// of elements times the number of classes.
+struct StyleClasses {
+    std::vector<std::string> names;
+    std::size_t line = 0;  ///< of the source, for the report of a class nobody defines
+};
+using StyleClassesPtr = std::shared_ptr<const StyleClasses>;
+
 /// The classDef registry plus per-element assignments — one resolution
 /// model for the `classDef` / `class` / `:::` / `style` directives, shared
 /// by the id-keyed builders (class, state, ER, requirement, block; the
@@ -72,7 +85,8 @@ StyleProps parse_style_props(std::string_view text, const RenderOptions& options
 class StyleSheet {
 public:
     void define(const std::string& name, const StyleProps& props);   ///< classDef
-    /// class / :::, written on source line `line`
+    void assign(const std::string& element, StyleClassesPtr classes); ///< class / :::
+    /// The same for a single class, written on source line `line`.
     void assign(const std::string& element, std::string cls, std::size_t line = 0);
     void style(const std::string& element, const StyleProps& props); ///< style
     /// `with_default` is off for what the `default` class is not about: in a
@@ -84,9 +98,18 @@ public:
 
 private:
     std::map<std::string, StyleProps> defs_;
-    std::map<std::string, std::vector<std::string>> classes_;
+    const StyleProps& of_classes(const std::string& element,
+                                 const std::vector<StyleClassesPtr>& given) const;
+
+    std::map<std::string, std::vector<StyleClassesPtr>> classes_;
     std::map<std::string, std::size_t> class_lines_; ///< where each was first used
+    StyleClassesPtr last_;  ///< the list class_lines_ was filled from last
     std::map<std::string, StyleProps> direct_;
+    // What the classes of a list, and all those of an element, come to. Both
+    // are worked out once, when they are asked for, and forgotten when a class
+    // or an assignment is added.
+    mutable std::map<const StyleClasses*, StyleProps> merged_lists_;
+    mutable std::map<std::string, StyleProps> merged_;
 };
 
 /// Split a comma-separated list, trimming each entry (the id lists of
@@ -115,14 +138,8 @@ bool parse_style_statement(const std::string& line, StyleSheet& sheet,
                            std::size_t number, const char* assign_keyword = "class",
                            StyleVocabulary vocabulary = StyleVocabulary::Shapes);
 
-/// Strip a trailing `:::class` annotation from an element token, recording
-/// the assignment in `sheet` under the stripped identifier. Repeatable
-/// (`Foo:::a:::b`); returns the bare element identifier.
-std::string take_class_annotations(std::string token, StyleSheet& sheet, std::size_t line = 0);
-
-/// As above, but collects the class names instead of assigning them — for
-/// callers whose element key differs from the stripped token (ER aliases:
-/// `c[Customer]:::big` styles the entity id `c`).
-std::string take_class_annotations(std::string token, std::vector<std::string>& classes);
+/// Give an element the classes of `Foo:::a:::b`: its name, and an annotation
+/// for each class.
+void assign_annotations(std::string_view token, StyleSheet& sheet, std::size_t line);
 
 } // namespace cdiagram::detail
