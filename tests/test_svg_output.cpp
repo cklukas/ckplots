@@ -55,6 +55,32 @@ TEST_CASE("an SVG document stays readable whatever the text holds") {
     for (const char c : svg) CHECK(static_cast<unsigned char>(c) >= 0x20 || c == '\n');
 }
 
+TEST_CASE("a gradient is defined once and each polygon names its own") {
+    const std::vector<cplot::Point> square = {{0, 0}, {10, 0}, {10, 10}, {0, 10}};
+    const auto fading = [&](cplot::Color end) {
+        cplot::PolygonItem item{square, {}, cplot::LinearGradient{{0, 0}, {10, 0}, cplot::Color(17, 34, 51), end}};
+        item.style.fill = cplot::colors::black; // for a backend without gradients
+        return cplot::SceneItem(item);
+    };
+    cplot::Scene scene = scene_with_text("x");
+    cplot::Group inner;
+    inner.clip = cplot::RectF{0, 0, 5, 5};
+    inner.add(fading(cplot::Color(68, 85, 102, 0.5)));
+    scene.root.add(std::move(inner));
+    scene.root.add(cplot::SceneItem(cplot::PolygonItem{square, {}}));
+    scene.root.add(fading(cplot::colors::white));
+    cplot::SvgRenderer::Options options;
+    options.id_prefix = "p-";
+    const std::string svg = cplot::SvgRenderer(options).render(scene);
+    CHECK(svg.find("<linearGradient id=\"p-gradient-0\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" "
+                   "x2=\"10\" y2=\"0\"><stop offset=\"0\" stop-color=\"#112233\"/><stop offset=\"1\" "
+                   "stop-color=\"#445566\" stop-opacity=\"0.5\"/></linearGradient>") != std::string::npos);
+    const std::size_t first = svg.find("fill=\"url(#p-gradient-0)\"");
+    const std::size_t second = svg.find("fill=\"url(#p-gradient-1)\"");
+    CHECK(first != std::string::npos && second != std::string::npos && first < second);
+    CHECK(svg.find("gradient-2") == std::string::npos);
+}
+
 TEST_CASE("links that run a script are recognised in every spelling") {
     for (const char* href :
          {"javascript:alert(1)", "JavaScript:alert(1)", "  javascript:x", "java\tscript:x",

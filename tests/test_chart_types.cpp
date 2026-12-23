@@ -252,6 +252,11 @@ TEST_CASE("sankey: colours of links and nodes, and the format of values") {
     CHECK(wears(with("    linkColor: '#445566'\n"), "polygon", "#445566"));
     CHECK(wears(with("    linkColor: source\n    nodeColors:\n      Coal: '#112233'\n"), "polygon",
                 "#112233"));
+    // A gradient is one shape for each flow, from the source's colour to the target's.
+    const Drawing fading = with("    linkColor: gradient\n    nodeColors:\n      Coal: '#112233'\n      Power: '#445566'\n");
+    CHECK_EQ(fading.count("polygon"), 2u);
+    const std::string svg = cplot::SvgRenderer().render(fading.scene);
+    CHECK(svg.find("stop-color=\"#112233\"") != std::string::npos && svg.find("stop-color=\"#445566\"") != std::string::npos);
     CHECK(with("    linkColor: rainbow\n").reports("rainbow"));
     CHECK(with("    prefix: '~'\n    suffix: ' TWh'\n").shows("Coal ~30 TWh"));
 }

@@ -97,8 +97,11 @@ std::string alpha_num(double a) {
 /// only when it differs from SVG's own initial value, so a document
 /// that uses the defaults stays as small — and as byte-stable — as the
 /// geometry it describes.
-void append_style(std::ostringstream& o, const ShapeStyle& s) {
-    if (s.fill) {
+void append_style(std::ostringstream& o, const ShapeStyle& s, const std::string& gradient = {}) {
+    if (!gradient.empty()) {
+        o << " fill=\"url(#" << gradient << ")\"";
+        if (s.fill_rule == FillRule::EvenOdd) o << " fill-rule=\"evenodd\"";
+    } else if (s.fill) {
         if (s.fill->a <= 0.0) {
             o << " fill=\"none\"";
         } else {
@@ -142,12 +145,13 @@ void append_style(std::ostringstream& o, const ShapeStyle& s) {
 }
 
 /// What painting a scene carries from group to group: the cancellation it
-/// polls, the id namespace and the next clip id, and the fonts the text is
-/// set in when the document carries them.
+/// polls, the id namespace and the next clip and gradient ids, and the fonts
+/// the text is set in when the document carries them.
 struct RenderContext {
     const cworks::CancelToken* cancellation = nullptr;
     const std::string& id_prefix;
     std::size_t next_clip = 0;
+    std::size_t next_gradient = 0;
     const SvgFontEmbedding* fonts = nullptr;
 };
 
@@ -247,7 +251,7 @@ double polyline_length(const std::vector<Point>& points, bool closed) {
     return length;
 }
 
-void render_item(std::ostringstream& o, const SceneItem& item, const RenderContext& context,
+void render_item(std::ostringstream& o, const SceneItem& item, RenderContext& context,
                  const StrokeReveal* reveal = nullptr) {
     const cworks::CancelToken* cancellation = context.cancellation;
     if (const auto* line = std::get_if<LineItem>(&item)) {
@@ -286,7 +290,9 @@ void render_item(std::ostringstream& o, const SceneItem& item, const RenderConte
             o << svg_num(pg->points[i].x) << "," << svg_num(pg->points[i].y);
         }
         o << "\"";
-        append_style(o, pg->style);
+        append_style(o, pg->style,
+                     pg->gradient ? context.id_prefix + "gradient-" + std::to_string(context.next_gradient++)
+                                  : std::string{});
         if (reveal != nullptr && pg->style.stroke) {
             append_reveal(o, pg->style, *reveal, polyline_length(pg->points, true));
             o << "  </polygon>\n";
@@ -463,18 +469,29 @@ bool group_has_image(const Group& group) {
 /// scene that has neither stays byte-identical to the historical output.
 bool scene_needs_image_xlink(const Scene& scene) { return group_has_image(scene.root); }
 
-/// Every clip in the tree, in the order the walk will meet them — which is
-/// how their generated ids are assigned, so this pre-pass and
+/// Every clip and every gradient in the tree, in the order the walk will meet
+/// them — which is how their generated ids are assigned, so this pre-pass and
 /// render_group() must agree: a group's own clip is numbered before its
 /// children's.
 ///
-/// The pass exists because `<clipPath>` elements live in `<defs>`, which
-/// SVG puts before the geometry that references them.
-void collect_group_clips(const Group& group, std::vector<const RectF*>& out) {
-    if (group.clip) out.push_back(&*group.clip);
+/// The pass exists because `<clipPath>` and `<linearGradient>` elements live
+/// in `<defs>`, which SVG puts before the geometry that references them.
+struct Definitions {
+    std::vector<const RectF*> clips;
+    std::vector<const LinearGradient*> gradients;
+};
+
+void collect_definitions(const Group& group, Definitions& out) {
+    if (group.clip) out.clips.push_back(&*group.clip);
     if (group.svg) return; // its children are not written
-    for (const Node& child : group.children)
-        if (child.is_group()) collect_group_clips(child.group(), out);
+    for (const Node& child : group.children) {
+        if (child.is_group()) {
+            collect_definitions(child.group(), out);
+        } else if (const auto* polygon = std::get_if<PolygonItem>(&child.item());
+                   polygon != nullptr && polygon->gradient) {
+            out.gradients.push_back(&*polygon->gradient);
+        }
+    }
 }
 
 /// Emit one `<a>` wrapping a transparent, fully hit-testable rectangle. A
@@ -667,24 +684,37 @@ std::string SvgRenderer::render(const Scene& scene) const {
         o << "</metadata>\n";
     }
 
-    std::vector<const RectF*> group_clips;
-    collect_group_clips(scene.root, group_clips);
+    Definitions definitions;
+    collect_definitions(scene.root, definitions);
 
     const auto clip_path = [&](const std::string& id, const RectF& r) {
         o << "    <clipPath id=\"" << id << "\"><rect x=\"" << svg_num(r.x) << "\" y=\""
           << svg_num(r.y) << "\" width=\"" << svg_num(r.w) << "\" height=\"" << svg_num(r.h)
           << "\"/></clipPath>\n";
     };
+    const auto linear_gradient = [&](const std::string& id, const LinearGradient& g) {
+        o << "    <linearGradient id=\"" << id << "\" gradientUnits=\"userSpaceOnUse\" x1=\""
+          << svg_num(g.from.x) << "\" y1=\"" << svg_num(g.from.y) << "\" x2=\"" << svg_num(g.to.x)
+          << "\" y2=\"" << svg_num(g.to.y) << "\">";
+        for (const auto& [offset, color] : {std::pair{"0", g.start}, std::pair{"1", g.end}}) {
+            o << "<stop offset=\"" << offset << "\" stop-color=\"" << color.hex() << "\"";
+            if (color.a < 1.0) o << " stop-opacity=\"" << alpha_num(color.a) << "\"";
+            o << "/>";
+        }
+        o << "</linearGradient>\n";
+    };
     std::unique_ptr<SvgFontEmbedding> fonts;
     if (options_.embed_fonts) {
         fonts = svg_font_embedder()(scene.root, options_.id_prefix);
         if (fonts && fonts->empty()) fonts.reset();
     }
-    if (!group_clips.empty() || fonts) {
+    if (!definitions.clips.empty() || !definitions.gradients.empty() || fonts) {
         o << "  <defs>\n";
         if (fonts) fonts->write_style(o);
-        for (std::size_t i = 0; i < group_clips.size(); ++i)
-            clip_path(options_.id_prefix + "clip-" + std::to_string(i), *group_clips[i]);
+        for (std::size_t i = 0; i < definitions.clips.size(); ++i)
+            clip_path(options_.id_prefix + "clip-" + std::to_string(i), *definitions.clips[i]);
+        for (std::size_t i = 0; i < definitions.gradients.size(); ++i)
+            linear_gradient(options_.id_prefix + "gradient-" + std::to_string(i), *definitions.gradients[i]);
         o << "  </defs>\n";
     }
 
@@ -696,7 +726,7 @@ std::string SvgRenderer::render(const Scene& scene) const {
         o << "/>\n";
     }
 
-    RenderContext context{options_.cancellation, options_.id_prefix, 0, fonts.get()};
+    RenderContext context{options_.cancellation, options_.id_prefix, 0, 0, fonts.get()};
     render_group(o, scene.root, Transform{}, context);
 
     // Anchors are painted last, above all geometry, and in collect_links()

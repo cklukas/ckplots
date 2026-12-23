@@ -1083,18 +1083,15 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
             }
             offset += slice_height;
         }
+        const std::vector<Point> outline = ribbon_polygon(source_top, target_top, ribbon_height);
         if (chart.link_color == SankeyLinkColor::Gradient) {
-            const RibbonEdges edges = ribbon_edges(source_top, target_top, ribbon_height);
-            const std::size_t segments = edges.top.size() - 1;
-            for (std::size_t s = 0; s < segments; ++s) {
-                ShapeStyle style;
-                style.fill = cplot::lerp(source_color, target_color,
-                                         (static_cast<double>(s) + 0.5) /
-                                             static_cast<double>(segments))
-                                 .with_alpha(kRibbonAlpha);
-                panel.marks.emplace_back(std::in_place_type<PolygonItem>, PolygonItem{
-                    {edges.top[s], edges.top[s + 1], edges.bottom[s + 1], edges.bottom[s]}, style});
-            }
+            // One shape with one gradient: strips of many colours would show
+            // where they meet, because the ribbons are translucent.
+            ShapeStyle style;
+            style.fill = cplot::lerp(source_color, target_color, 0.5).with_alpha(kRibbonAlpha);
+            panel.marks.emplace_back(std::in_place_type<PolygonItem>, PolygonItem{outline, style,
+                LinearGradient{{source_top.x, 0.0}, {target_top.x, 0.0},
+                               source_color.with_alpha(kRibbonAlpha), target_color.with_alpha(kRibbonAlpha)}});
         } else {
             ShapeStyle style;
             switch (chart.link_color) {
@@ -1106,7 +1103,7 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
                     chart.ribbon_color.value_or(theme.muted_text_color).with_alpha(kRibbonAlpha);
                 break;
             }
-            panel.marks.emplace_back(std::in_place_type<PolygonItem>, PolygonItem{ribbon_polygon(source_top, target_top, ribbon_height), style});
+            panel.marks.emplace_back(std::in_place_type<PolygonItem>, PolygonItem{outline, style});
         }
     }
     for (std::size_t node = 0; node < node_count; ++node) {

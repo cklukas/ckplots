@@ -244,9 +244,19 @@ struct PolylineItem {
     ShapeStyle style;
 };
 
+/// A fill that turns from one colour into another along the line `from`–`to`,
+/// in the space of the item's points. Beyond the ends the end colours go on.
+struct LinearGradient {
+    Point from, to;
+    Color start, end;
+};
+
 struct PolygonItem {
     std::vector<Point> points;
     ShapeStyle style;
+    /// Painted instead of `style.fill`. A backend without gradients paints
+    /// `style.fill`, so a producer sets that to a colour in between.
+    std::optional<LinearGradient> gradient{};
 };
 
 struct RectItem {
