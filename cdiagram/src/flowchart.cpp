@@ -265,21 +265,27 @@ private:
         // subgraph it stands in reads.
         settings_.layout.dir = model_.dir;
         graph_.nodes.resize(model_.nodes.size());
-        const std::vector<FlowDir> directions = cluster_directions(graph_, model_.dir);
+        directions_ = cluster_directions(graph_, model_.dir);
         for (std::size_t i = 0; i < model_.nodes.size(); ++i) {
             const flow::Node& node = model_.nodes[i];
             node_styles_.push_back(layered(colors_.node, model_.sheet.resolve(node.id)));
             node_labels_.push_back(label(node.text, node.line, node_styles_.back(), settings_.wrap));
-            const DagNodeSize text{node_labels_.back().width(), node_labels_.back().height()};
-            const FlowDir dir = node.cluster >= 0 ? directions[node.cluster] : model_.dir;
-            figures_.push_back(node.picture ? flow::figure_of(*node.picture, text)
-                                            : flow::figure_of(node.shape, text, settings_.padding, dir));
+            figures_.push_back(figure(i, {}));
             if (!figures_.back().holds_text && node.titled && !node_labels_.back().empty())
                 report(cworks::Diagnostic::Severity::Note, node.line,
                        "the shape of '" + node.id + "' is a symbol without a text: '" +
                            excerpt(node_labels_.back().text()) + "' is not drawn");
             graph_.nodes[i] = figures_.back().size;
         }
+    }
+
+    /// The figure of a node, with `more` room inside than its text needs.
+    flow::Figure figure(std::size_t i, DagNodeSize more) const {
+        const flow::Node& node = model_.nodes[i];
+        const DagNodeSize text{node_labels_[i].width() + more.w, node_labels_[i].height() + more.h};
+        if (node.picture) return flow::figure_of(*node.picture, text);
+        const FlowDir dir = node.cluster >= 0 ? directions_[node.cluster] : model_.dir;
+        return flow::figure_of(node.shape, text, settings_.padding, dir);
     }
 
     /// The titles of the subgraphs, and the room their frames need.
@@ -299,6 +305,18 @@ private:
     void lay_out() {
         set_titles();
         layout_ = layout_dag(graph_, settings_.layout);
+        // A node at which many edges end is as long as they need. A picture and
+        // a symbol keep their size.
+        bool grown = false;
+        const std::vector<DagNodeSize> missing = missing_room(graph_, settings_.layout, layout_);
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if ((missing[i].w <= 0.0 && missing[i].h <= 0.0) || model_.nodes[i].picture || !figures_[i].holds_text)
+                continue;
+            figures_[i] = figure(i, missing[i]);
+            graph_.nodes[i] = figures_[i].size;
+            grown = true;
+        }
+        if (grown) layout_ = layout_dag(graph_, settings_.layout);
 
         // Authored placement (the documented front-matter extension) corrects
         // the computed layout; it never replaces it. A diagram with no block,
@@ -459,6 +477,7 @@ private:
     std::vector<Figure> figures_{};
 
     DagGraph graph_{};
+    std::vector<FlowDir> directions_{};  ///< in which the members of each subgraph are laid out
     DagResult layout_{};
     bool placed_ = false;
     std::vector<std::vector<Point>> routes_{};

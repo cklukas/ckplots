@@ -147,13 +147,12 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
         dag.clusters.push_back(cluster);
     }
     size_frames(dag, style.dir);
-    size_for_lines(dag, style.dir);
 
     DagParams params;
     params.dir = style.dir;
     params.node_sep = style.node_sep;
     params.rank_sep = style.rank_sep;
-    layout_ = layout_dag(dag, params);
+    lay_out(dag, params);
 
     canvas.background = colors_.page;
     canvas.width = layout_.width + 2.0 * margin_;
@@ -211,29 +210,23 @@ void BoxGraphDrawing::size_frames(DagGraph& dag, FlowDir dir) const {
 }
 
 /// The lines at one side of a box stand next to each other, and so do the marks
-/// at their ends: a box with many of them is as wide as they are.
-void BoxGraphDrawing::size_for_lines(DagGraph& dag, FlowDir dir) {
-    struct Lines {
-        std::size_t leaving = 0, arriving = 0;
-    };
-    std::vector<Lines> lines(graph_.boxes.size());
-    for (const DagEdge& edge : dag.edges) {
-        if (edge.from == edge.to) continue;
-        if (!edge.from.is_cluster) ++lines[static_cast<std::size_t>(edge.from.index)].leaving;
-        if (!edge.to.is_cluster) ++lines[static_cast<std::size_t>(edge.to.index)].arriving;
-    }
-    const std::vector<FlowDir> dir_of = cluster_directions(dag, dir);
-    const std::vector<double> loops = loop_sides(dag, dir);
+/// at their ends: a box with many of them is as wide as they are, and one with
+/// loops as high as those.
+void BoxGraphDrawing::lay_out(DagGraph& dag, const DagParams& params) {
+    const std::vector<FlowDir> dir_of = cluster_directions(dag, params.dir);
+    const std::vector<double> loops = loop_sides(dag, params.dir);
     for (std::size_t i = 0; i < dag.nodes.size(); ++i) {
         const int frame = dag.node_cluster[i];
-        const FlowDir flow = frame >= 0 ? dir_of[static_cast<std::size_t>(frame)] : dir;
         DagNodeSize& size = dag.nodes[i];
-        double& across = upright(flow) ? size.w : size.h;
-        double& along = upright(flow) ? size.h : size.w;
-        across = std::max(across, kPerLine * static_cast<double>(std::max(lines[i].leaving, lines[i].arriving)));
+        double& along = upright(frame >= 0 ? dir_of[static_cast<std::size_t>(frame)] : params.dir) ? size.h : size.w;
         along = std::max(along, loops[i]);
-        graph_.boxes[i].size = size;
     }
+    layout_ = layout_dag(dag, params);
+    const std::vector<DagNodeSize> missing = missing_room(dag, params, layout_, kPerLine);
+    for (std::size_t i = 0; i < missing.size(); ++i)
+        dag.nodes[i] = {dag.nodes[i].w + missing[i].w, dag.nodes[i].h + missing[i].h};
+    if (!missing.empty()) layout_ = layout_dag(dag, params);
+    for (std::size_t i = 0; i < dag.nodes.size(); ++i) graph_.boxes[i].size = dag.nodes[i];
 }
 
 RectF BoxGraphDrawing::box(std::size_t i) const {

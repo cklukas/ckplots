@@ -19,6 +19,8 @@
 //     every mark drawn there, begins a piece of line long enough to see, and
 //     where the line is interrupted for a text it goes on beyond the text in
 //     the direction it had before;
+//   * two connections do not run side by side closer than the eye can keep them
+//     apart, except for a short piece;
 //   * an arrowhead stands at the end of a line that leads into it, whether or
 //     not the diagram reports its connections.
 //
@@ -34,6 +36,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -219,6 +222,91 @@ inline std::vector<std::string> broken_line(const Track& track, const std::vecto
     return problems;
 }
 
+/// Connections that run so close to each other that they look like one line.
+/// `dots` are nodes too small for the lines to stand apart at their side, such
+/// as a junction or the start of a state diagram: there they meet, and may
+/// before it. Lines that all leave it, or all arrive, are one stream until each
+/// has turned off.
+inline std::vector<std::string> merged_lines(const std::vector<cdiagram::DrawnRegion>& paths,
+                                             const std::vector<cplot::RectF>& dots) {
+    constexpr double kApart = 5.5;     // closer than this they merge
+    constexpr double kShort = 24.0;    // which they may do for so long
+    constexpr double kParallel = 8.0;  // degrees between two that run side by side
+    constexpr double kStep = 2.0;
+    constexpr double kMeeting = 45.0;  // of a line before a dot
+    constexpr double kStream = 130.0;  // and with others that go the same way
+    const auto dot_at = [&](cplot::Point p) {
+        for (std::size_t i = 0; i < dots.size(); ++i)
+            if (holds(grown(dots[i], 2.0), p)) return static_cast<int>(i);
+        return -1;
+    };
+    struct Sample {
+        std::size_t path;
+        double s;
+        cplot::Point at, along;
+        int dot;       ///< from which it comes or to which it goes, or -1
+        double to_dot;  ///< how far along the line that is
+        bool leaves;
+    };
+    std::map<std::pair<long, long>, std::vector<Sample>> grid;
+    std::vector<std::vector<Sample>> samples(paths.size());
+    const auto cell = [&](cplot::Point p) {
+        return std::pair{static_cast<long>(std::floor(p.x / kApart)), static_cast<long>(std::floor(p.y / kApart))};
+    };
+    for (std::size_t k = 0; k < paths.size(); ++k) {
+        if (paths[k].path.size() < 2) continue;
+        const Track track(paths[k].path);
+        const int first = dot_at(paths[k].path.front()), last = dot_at(paths[k].path.back());
+        for (double s = kStep / 2.0; s < track.length(); s += kStep) {
+            const double rest = track.length() - s;
+            const bool leaves = first >= 0 && (last < 0 || s < rest);
+            samples[k].push_back({k, s, track.at(s), from_to(track.at(s - 1.0), track.at(s + 1.0)),
+                                  leaves ? first : last, leaves ? s : rest, leaves});
+            grid[cell(samples[k].back().at)].push_back(samples[k].back());
+        }
+    }
+    std::vector<std::string> problems;
+    for (std::size_t k = 0; k < paths.size(); ++k) {
+        struct Run {
+            double from = 0.0, to = -1e300, longest = 0.0;
+            cplot::Point where;
+        };
+        std::map<std::size_t, Run> beside;
+        for (const Sample& here : samples[k]) {
+            const auto [x, y] = cell(here.at);
+            for (long i = x - 1; i <= x + 1; ++i)
+                for (long j = y - 1; j <= y + 1; ++j) {
+                    const auto found = grid.find({i, j});
+                    if (found == grid.end()) continue;
+                    for (const Sample& other : found->second) {
+                        if (other.path <= k || Track::distance(here.at, other.at) >= kApart) continue;
+                        if (here.dot >= 0 && here.dot == other.dot &&
+                            std::max(here.to_dot, other.to_dot) < (here.leaves == other.leaves ? kStream : kMeeting))
+                            continue;
+                        const double angle = turn(here.along, other.along);
+                        if (std::min(angle, 180.0 - angle) > kParallel) continue;
+                        Run& run = beside[other.path];
+                        if (here.s > run.to + kStep * 1.5) run.from = here.s;
+                        run.to = here.s;
+                        if (run.to - run.from > run.longest) {
+                            run.longest = run.to - run.from;
+                            run.where = here.at;
+                        }
+                    }
+                }
+        }
+        for (const auto& [other, run] : beside)
+            if (run.longest > kShort) {
+                char text[96];
+                std::snprintf(text, sizeof text, " over %.0f px, up to %.0f %.0f", run.longest, run.where.x,
+                              run.where.y);
+                problems.push_back("connections " + paths[k].key + " and " + paths[other].key +
+                                   " run on top of each other" + text);
+            }
+    }
+    return problems;
+}
+
 inline std::string at(const cplot::RectF& r) {
     char text[96];
     std::snprintf(text, sizeof text, " [%.0f %.0f %.0fx%.0f]", r.x, r.y, r.w, r.h);
@@ -237,6 +325,8 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
     std::vector<Stroke> strokes;
     std::vector<std::vector<cplot::Point>> triangles;  // of the heads
     std::vector<cdiagram::DrawnRegion> paths;
+    constexpr double kMark = 6.0, kDot = 10.0;  // the radius of a circle at the end of a line, and of a dot
+    std::vector<cplot::RectF> dots;
     for (const cdiagram::DrawnRegion& region : regions) {
         if (region.role == 0) nodes.push_back({"node '" + region.key + "'", region.bounds});
         else if (region.role == 2) frames.push_back({"frame '" + region.key + "'", region.bounds});
@@ -270,6 +360,11 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
         } else if (const auto* rect = std::get_if<cplot::RectItem>(&*placed.item)) {
             if (rect->style.fill && rect->style.fill->a >= 0.999)
                 backdrops.push_back({"backdrop", ctm.apply_bounds(rect->rect), order});
+        } else if (const auto* circle = std::get_if<cplot::CircleItem>(&*placed.item)) {
+            // The start and the end of a state diagram: no object reports them.
+            const double r = circle->radius;
+            if (r > kMark && r < kDot)
+                dots.push_back(ctm.apply_bounds({circle->center.x - r, circle->center.y - r, 2.0 * r, 2.0 * r}));
         } else if (const auto* poly = std::get_if<cplot::PolygonItem>(&*placed.item)) {
             // Canvas::arrow_head: a small filled triangle.
             if (poly->points.size() != 3 || !poly->style.fill) continue;
@@ -355,6 +450,13 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
     for (const cdiagram::DrawnRegion& path : paths)
         for (const std::string& what : broken_line(Track(path.path), strokes))
             problems.push_back("connection " + path.key + " " + what);
+    // A circle inside a node, such as the head of a person, is no dot.
+    std::erase_if(dots, [&](const cplot::RectF& dot) {
+        return std::any_of(nodes.begin(), nodes.end(), [&](const Named& node) { return holds(node.box, dot, 0.5); });
+    });
+    for (const Named& node : nodes)
+        if (std::max(node.box.w, node.box.h) < 2.0 * kDot) dots.push_back(node.box);
+    for (std::string& what : merged_lines(paths, dots)) problems.push_back(std::move(what));
     for (std::size_t h = 0; h < heads.size(); ++h) {
         // The tip is the corner between the two long sides.
         const std::vector<cplot::Point>& t = triangles[h];

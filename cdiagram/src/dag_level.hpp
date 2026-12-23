@@ -133,6 +133,7 @@ struct Layout {
     std::vector<Box> labels{};                ///< per edge
     std::vector<Box> from_labels{};
     std::vector<Box> to_labels{};
+    std::vector<int> crowd{};                 ///< per node: the most lines at one of its two sides
     Extent size{};
 };
 
@@ -143,5 +144,9 @@ Layout lay_out(const Graph& graph, const Spacing& spacing);
 /// How long the side of a node has to be along the flow for these self-loops,
 /// from the innermost out, to pass around each other's labels.
 double loop_side(const std::vector<Edge>& loops);
+
+/// How long the side of a node has to be across the flow for so many lines to
+/// end there `apart` from each other.
+double crowded_side(int lines, double apart);
 
 } // namespace cdiagram::detail::level

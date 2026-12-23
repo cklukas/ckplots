@@ -36,6 +36,12 @@ title at the top. Where lines cross that side, the title moves next to them, or
 is set in one more line to fit there. If there is no such place, it interrupts
 the lines, and the frame gets the height to show how they go on behind it.
 
+In flowcharts, state, class, entity-relationship and requirement diagrams, lines
+that go sideways between the same two rows run at least 7 px apart, and the rows
+move apart as far as that needs. A box at which many lines end is as long as
+they need to end 8 px apart. The start and the end of a state diagram, pictures,
+and symbols without a text keep their size.
+
 ### Links
 
 `click id "https://…" "tooltip" _blank`, and `click id href …`, put a link over

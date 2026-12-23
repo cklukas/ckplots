@@ -341,6 +341,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
 
     // And put them into each other from the outside in.
     result.centers.resize(graph.nodes.size());
+    result.crowd.resize(graph.nodes.size(), 0);
     result.routes.resize(graph.edges.size());
     result.label_rects.resize(graph.edges.size());
     result.from_label_rects.resize(graph.edges.size());
@@ -353,6 +354,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
             const Point center = level.to_screen(level.layout.centers[i]);
             if (level.node_of[i] >= 0) {
                 result.centers[level.node_of[i]] = center;
+                result.crowd[level.node_of[i]] = level.layout.crowd[i];
                 continue;
             }
             const int c = -1 - level.node_of[i];
@@ -397,6 +399,24 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     result.width = levels[0].size().w;
     result.height = levels[0].size().h;
     return result;
+}
+
+std::vector<DagNodeSize> missing_room(const DagGraph& graph, const DagParams& params, const DagResult& layout,
+                                      double apart) {
+    const std::vector<FlowDir> dir_of = cluster_directions(graph, params.dir);
+    std::vector<DagNodeSize> missing(graph.nodes.size());
+    bool any = false;
+    for (std::size_t i = 0; i < layout.crowd.size(); ++i) {
+        const int c = i < graph.node_cluster.size() ? graph.node_cluster[i] : -1;
+        const bool upright = vertical(c >= 0 ? dir_of[static_cast<std::size_t>(c)] : params.dir);
+        const double more = level::crowded_side(layout.crowd[i], apart) -
+                            (upright ? graph.nodes[i].w : graph.nodes[i].h);
+        if (more < 0.01) continue;
+        (upright ? missing[i].w : missing[i].h) = more;
+        any = true;
+    }
+    if (!any) missing.clear();
+    return missing;
 }
 
 } // namespace cdiagram::detail
