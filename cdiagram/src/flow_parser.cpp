@@ -552,7 +552,7 @@ private:
                                    "): links and styles go to that one");
             else
                 cluster_of_.emplace(cluster.id, static_cast<int>(clusters_.size()));
-            for (std::string& name : classes) model_.sheet.assign(cluster.id, std::move(name));
+            for (std::string& name : classes) model_.sheet.assign(cluster.id, std::move(name), s.number);
         }
         open_.push_back(static_cast<int>(clusters_.size()));
         clusters_.push_back(std::move(cluster));
@@ -596,12 +596,7 @@ private:
             if (cut != std::string::npos)
                 for (const std::string& id : split_commas(unquote(cworks::trim(rest.substr(0, cut)))))
                     named_.push_back({id, word, s.number});
-            if (word == "class" && cut != std::string::npos)
-                used_classes_.push_back({cworks::trim(rest.substr(cut)), word, s.number});
         }
-        if (word == "classDef")
-            for (const std::string& name : split_commas(rest.substr(0, end_of_names(rest))))
-                defined_classes_.insert(name);
         return parse_style_statement(s.text, model_.sheet, options_, "flowchart", s.number, "class",
                                      StyleVocabulary::WithFont);
     }
@@ -854,10 +849,7 @@ private:
     std::vector<DagEnd> add(const std::vector<Mention>& mentions) {
         std::vector<DagEnd> ends;
         for (const Mention& m : mentions) {
-            for (const std::string& name : m.classes) {
-                model_.sheet.assign(m.id, name);
-                used_classes_.push_back({name, ":::", m.line});
-            }
+            for (const std::string& name : m.classes) model_.sheet.assign(m.id, name, m.line);
             if (edge_ids_.count(m.id) != 0 && !m.text && !(m.properties.empty() && m.classes.empty())) {
                 edge_data_[m.id].push_back({m.properties, m.line});
                 continue;
@@ -1020,9 +1012,7 @@ private:
             if (node_of_.count(n.name) == 0 && cluster_of_.count(n.name) == 0 && edges.count(n.name) == 0)
                 warn(n.line, "'" + excerpt(n.name) + "' in '" + n.where + "' is neither a node nor a subgraph nor a "
                                  "link of this flowchart (ignored)");
-        for (const Named& n : used_classes_)
-            if (defined_classes_.count(n.name) == 0 && n.name != "default")
-                note(n.line, "the class '" + excerpt(n.name) + "' is not defined with classDef");
+        model_.sheet.report_undefined(options_, "flowchart");
     }
 
     /// Turn the subgraphs into frames, or into nodes: one without contents is
@@ -1125,8 +1115,6 @@ private:
     std::vector<LinkStyle> link_styles_{};
     LinkStyle every_link_{};
     std::vector<Named> named_{};
-    std::vector<Named> used_classes_{};
-    std::set<std::string> defined_classes_{};
     bool told_animation_ = false;
 };
 

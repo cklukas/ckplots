@@ -75,12 +75,12 @@ public:
     /// class / :::, written on source line `line`
     void assign(const std::string& element, std::string cls, std::size_t line = 0);
     void style(const std::string& element, const StyleProps& props); ///< style
-    /// Report the classes that elements are given but no classDef defines:
-    /// they change nothing, which the author should know.
-    void report_undefined(const RenderOptions& options, std::string_view what) const;
     /// `with_default` is off for what the `default` class is not about: in a
     /// flowchart it styles nodes, neither links nor subgraphs.
     StyleProps resolve(const std::string& element, bool with_default = true) const;
+    /// Report the classes that elements are given but no classDef defines:
+    /// they change nothing, which the author should know.
+    void report_undefined(const RenderOptions& options, std::string_view what) const;
 
 private:
     std::map<std::string, StyleProps> defs_;

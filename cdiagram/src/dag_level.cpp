@@ -355,8 +355,8 @@ private:
     void sort_layer(int layer, bool use_up, bool late_ties);
     void transpose();
     void group_clusters();
-    std::vector<int> arrange(const std::vector<int>& items, int cluster,
-                             const std::vector<double>* keys) const;
+    void arrange(const std::vector<int>& items, int cluster, const std::vector<double>* keys,
+                 std::vector<int>& out) const;
     void assign_breadth();
     void read_gaps();
     void mark_conflicts();
@@ -1081,14 +1081,16 @@ void Component::transpose() {
     }
 }
 
-/// Reorder one layer so that every cluster's items form one run at every
-/// nesting level, disturbing the order found so far as little as that allows
-/// (Forster's constrained crossing reduction). An item's place in `items` is
-/// its key: an integer, hence exact. With `keys`, clusters side by side stand
-/// in the order of their keys, which is the same in every layer.
-std::vector<int> Component::arrange(const std::vector<int>& items, int cluster,
-                                    const std::vector<double>* keys) const {
-    if (items.size() < 2) return items;
+/// Append `items`, all of one layer, to `out` so that every cluster's items
+/// form one run at every nesting level, disturbing the order found so far as
+/// little as that allows (Forster's constrained crossing reduction). An item's
+/// place in `items` is its key: an integer, hence exact. With `keys`, clusters
+/// side by side stand in the order of their keys, which is the same in every
+/// layer.
+void Component::arrange(const std::vector<int>& items, int cluster, const std::vector<double>* keys,
+                        std::vector<int>& out) const {
+    if (items.size() == 1) out.push_back(items.front());
+    if (items.size() < 2) return;
     struct Group {
         int cluster = -1;  ///< -1 marks a bare item that sits directly here
         // 64-bit on every platform: the comparison below multiplies these,
@@ -1133,18 +1135,11 @@ std::vector<int> Component::arrange(const std::vector<int>& items, int cluster,
         });
         for (std::size_t i = 0; i < slots.size(); ++i) order[slots[i]] = clusters[i];
     }
-    std::vector<int> out;
-    out.reserve(items.size());
     for (const int g : order) {
         const Group& group = groups[g];
-        if (group.cluster < 0) {
-            out.push_back(group.items.front());
-            continue;
-        }
-        const std::vector<int> inner = arrange(group.items, group.cluster, keys);
-        out.insert(out.end(), inner.begin(), inner.end());
+        if (group.cluster < 0) out.push_back(group.items.front());
+        else arrange(group.items, group.cluster, keys, out);
     }
-    return out;
 }
 
 /// Make the order one that frames can be drawn around: every cluster in one
@@ -1152,8 +1147,16 @@ std::vector<int> Component::arrange(const std::vector<int>& items, int cluster,
 /// layers they share.
 void Component::group_clusters() {
     if (cn_ == 0) return;
-    for (std::vector<int>& layer : layers_) layer = arrange(layer, -1, nullptr);
-    reindex();
+    const auto arrange_all = [&](const std::vector<double>* keys) {
+        for (std::vector<int>& layer : layers_) {
+            std::vector<int> arranged;
+            arranged.reserve(layer.size());
+            arrange(layer, -1, keys, arranged);
+            layer = std::move(arranged);
+        }
+        reindex();
+    };
+    arrange_all(nullptr);
     if (!siblings_) return;
     std::vector<double> key(static_cast<std::size_t>(cn_), 0.0);
     std::vector<int> count(static_cast<std::size_t>(cn_), 0);
@@ -1165,8 +1168,7 @@ void Component::group_clusters() {
             }
     for (int c = 0; c < cn_; ++c)
         if (count[c] > 0) key[c] /= count[c];
-    for (std::vector<int>& layer : layers_) layer = arrange(layer, -1, &key);
-    reindex();
+    arrange_all(&key);
 }
 
 void Component::order_layers() {

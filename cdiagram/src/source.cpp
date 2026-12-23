@@ -679,7 +679,8 @@ void Document::report_unused_config(const RenderOptions& options) const {
         for (const auto& entry : node.map) {
             if (about_the_browser(entry.first) || used_.count(&entry.second) != 0) continue;
             const std::string here = path.empty() ? entry.first : path + "." + entry.first;
-            if (entry.second.is_map() && any_used(any_used, entry.second)) {
+            if (entry.second.is_map() &&
+                (sections_.count(&entry.second) != 0 || any_used(any_used, entry.second))) {
                 self(self, entry.second, here);
                 continue;
             }

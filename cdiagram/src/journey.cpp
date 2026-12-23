@@ -182,20 +182,21 @@ cplot::Scene build_journey(const Document& source, const RenderOptions& options)
         span.name.draw(canvas, {(from + to) / 2.0, margin + band_h / 2.0}, sty.text);
     }
 
-    // The line through the scores.
+    // The line from score to score.
+    constexpr double kDot = 11.0;
     ShapeStyle track;
     track.stroke = sty.grid;
     track.stroke_width = 2.0;
-    if (tasks.size() > 1)
-        canvas.line({x.front() + width.front() / 2.0, dot_y}, {x.back() + width.back() / 2.0, dot_y},
-                    track);
+    for (std::size_t i = 1; i < tasks.size(); ++i)
+        canvas.line({x[i - 1] + width[i - 1] / 2.0 + kDot, dot_y},
+                    {x[i] + width[i] / 2.0 - kDot, dot_y}, track);
 
     for (std::size_t i = 0; i < tasks.size(); ++i) {
         const Task& task = tasks[i];
         const double middle = x[i] + width[i] / 2.0;
         ShapeStyle dot;
         dot.fill = sty.score_scale[static_cast<std::size_t>(task.score - 1)];
-        canvas.circle({middle, dot_y}, 11.0, dot);
+        canvas.circle({middle, dot_y}, kDot, dot);
         canvas.text({middle, dot_y}, cworks::format_int(task.score),
                     small.with_weight(cplot::FontWeight::Bold), text_on(*dot.fill, sty),
                     HAlign::Center, VAlign::Middle);
