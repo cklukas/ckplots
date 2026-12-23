@@ -25,6 +25,23 @@ void check_drawable(std::span<const double> values, const char* what) {
                 " is too large to draw (at most 1e+150)"));
 }
 
+void check_measurable(double largest, const char* what) {
+    if (largest < kNegligible)
+        throw Error(cworks::validation_failed(
+            std::string(what) + ": the largest value, " + format_value(largest) +
+            ", is too small to draw (at least 1e-300)"));
+}
+
+void check_range(double lo, double hi, const char* what) {
+    const double ends[] = {lo, hi};
+    check_drawable(ends, what);
+    if (widened_when_constant(std::min(lo, hi), std::max(lo, hi)) !=
+        std::pair{std::min(lo, hi), std::max(lo, hi)})
+        throw Error(cworks::validation_failed(std::string(what) + ": the range from " +
+                                              format_value(lo) + " to " + format_value(hi) +
+                                              " is too narrow to draw"));
+}
+
 std::pair<double, double> widened_when_constant(double lo, double hi) {
     const double magnitude = std::max(std::abs(lo), std::abs(hi));
     if (hi - lo > magnitude * 1e-13 && magnitude >= kNegligible) return {lo, hi};

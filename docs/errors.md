@@ -37,7 +37,8 @@ draws nothing. Charts that share a whole need something to share: a pie, funnel,
 heat map, radar chart, sankey or treemap without data is refused.
 
 Values may be as large as 1e150 in size. Larger ones are refused, since their
-squares are no longer numbers. Below 1e-300 a value counts as zero.
+squares are no longer numbers. Below 1e-300 a value counts as zero. An axis
+whose stated ends are closer together than a double can tell apart is refused.
 
 ## Limits
 
@@ -66,9 +67,14 @@ Some settings ask for work without any data, and have fixed limits:
 |---|---|
 | bins of a histogram | 100,000 |
 | levels of a contour plot | 1,000 |
-| levels of a treemap | 500 |
+| levels of a treemap | 64 |
 | each side of a figure | 100,000 pixels |
 | width and precision in a number format | 64 and 32 |
+
+The names on the points of one plot are placed with a fixed amount of work. Of
+more than 1,000 names, 1,000 are looked for a place, required ones first and
+the others evenly from the first point to the last. The rest are in
+`Scene::unplaced_labels`, like all names without room.
 
 Diagrams from text have limits of their own on the size of a source and the
 number of its parts; a source beyond them is refused in the same way.

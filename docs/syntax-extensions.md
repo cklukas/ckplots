@@ -59,9 +59,9 @@ file names it.
 No extra keys are needed to get leader lines, as they are on by default in a
 theme-aware grey. Front matter under `config: xyChart: pointLabels:` can turn
 them off or style them: `leaderLines` (`true` or `false`), `leaderColor` (a CSS
-colour), `leaderWidth` (stroke width in px, default `0.8`), `leaderDash`
+colour), `leaderWidth` (stroke width in px, default `0.8`, at most `20`), `leaderDash`
 (`solid`, `dashed`, `dotted`, or an SVG dasharray such as `"3,2"`), and
-`maxDistance` (maximum reach in px, default `160`).
+`maxDistance` (maximum reach in px, default `160`, at most `10000`).
 
 ## XY charts: series options
 

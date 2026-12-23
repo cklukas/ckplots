@@ -10,6 +10,7 @@
 #include <cplot/figure.hpp>
 #include <cplot/limits.hpp>
 #include <cplot/structured_charts.hpp>
+#include <cplot/svg.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -55,6 +56,8 @@ std::vector<Data> data_sets() {
             {"largest", {kMax, -kMax, kMax}},
             {"tiny", {1e-300, 2e-300, 3e-300}},
             {"smallest", {kMin, 2.0 * kMin, 0.0}},
+            {"largest above zero", {kMax, kMax, 0.5 * kMax}},
+            {"smallest above zero", {kMin, 2.0 * kMin, kMin}},
             {"close", {1.0, 1.0 + 1e-15, 1.0 + 2e-15}},
             {"close and large", {1e15, 1e15 + 1.0, 1e15 + 2.0}},
             {"many decades", {1e-140, 1e-70, 1.0, 1e70, 1e140}}};
@@ -72,9 +75,12 @@ Outcome try_chart(const Kind& kind, const Data& data, const std::function<void(F
         figure.size(480, 360);
         kind.build(figure, data.values);
         prepare(figure);
-        const std::string svg = figure.to_svg();
+        const Scene scene = figure.build_scene();
+        const std::string svg = SvgRenderer().render(scene);
         out.drawn = true;
-        if (std::string bad = unreadable_number(svg); !bad.empty())
+        if (std::string bad = lost_mark(scene); !bad.empty())
+            out.problem = "a " + bad + " has no place";
+        else if (bad = unreadable_number(svg); !bad.empty())
             out.problem = "the picture holds the number " + bad;
         else if (svg.size() > 2000000u)
             out.problem = "the picture has " + std::to_string(svg.size()) + " bytes";

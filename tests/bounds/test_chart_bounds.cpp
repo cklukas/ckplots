@@ -8,8 +8,10 @@
 // to it (they took minutes when a step was quadratic).
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cplot/error.hpp>
@@ -18,6 +20,9 @@
 #include <cplot/structured_charts.hpp>
 #include <cplot/ticks.hpp>
 #include <cworks/microtest.hpp>
+
+#include "cdiagram/error.hpp"
+#include "cdiagram/render.hpp"
 
 using namespace cplot;
 
@@ -46,6 +51,23 @@ void check_refused(const std::function<void(Figure&)>& build, const std::string&
     });
     CHECK(why.find(needle) != std::string::npos);
     CHECK(took < kFastSeconds);
+}
+
+/// Why a diagram is not drawn; "drawn" when it is.
+std::string refusal(const std::string& source) {
+    try {
+        (void)cdiagram::render(source);
+    } catch (const cdiagram::Error& error) {
+        return error.what();
+    }
+    return "drawn";
+}
+
+/// A tree with one node on each of `levels` levels.
+std::string deep_treemap(int levels) {
+    std::string source = "treemap-beta\n";
+    for (int i = 1; i < levels; ++i) source += std::string(static_cast<std::size_t>(i), ' ') + "\"branch\"\n";
+    return source + std::string(static_cast<std::size_t>(levels), ' ') + "\"leaf\": 1\n";
 }
 
 } // namespace
@@ -190,6 +212,56 @@ TEST_CASE("bounds: wide treemaps and busy sankey nodes take time in proportion")
     Figure sankey;
     sankey.sankey(flows);
     CHECK(seconds([&] { (void)sankey.build_scene(); }) < kDrawSeconds);
+}
+
+TEST_CASE("bounds: a treemap has at most 64 levels") {
+    // The walks over a tree are recursive: a deeper one takes the stack of a
+    // thread, and no picture shows it.
+    CHECK(refusal(deep_treemap(kMaxTreemapLevels)) == "drawn");
+    const std::string why = refusal(deep_treemap(kMaxTreemapLevels + 1));
+    CHECK(why.find("line 66") != std::string::npos);
+    CHECK(why.find("more than 64 levels") != std::string::npos);
+    CHECK(refusal(deep_treemap(350)) == why);
+
+    TreemapNode tree{"n0", "leaf", 1.0, {}, {}, 0};
+    for (int i = 1; i <= kMaxTreemapLevels; ++i) {
+        TreemapNode branch{"n" + std::to_string(i), "branch", {}, {}, {}, 0};
+        branch.children.push_back(std::move(tree));
+        tree = std::move(branch);
+    }
+    TreemapChart chart;
+    chart.roots.push_back(std::move(tree));
+    check_refused([&](Figure& f) { f.treemap(chart); }, "more than 64 levels");
+}
+
+TEST_CASE("bounds: numbers and ranges that no axis can show are refused with a reason") {
+    const auto refused = [](const std::string& source, const std::string& reason) {
+        const std::string why = refusal(source);
+        if (why.find(reason) == std::string::npos)
+            std::fprintf(stderr, "%s\n  gives: %s\n", source.c_str(), why.c_str());
+        CHECK(why.find(reason) != std::string::npos);
+    };
+    // The distance of two finite numbers need not be one.
+    refused("xychart-beta\nline [1e308, -1e308]\n", "too large to draw");
+    refused("xychart-beta\ny-axis -1e308 --> 1e308\nline [1, 2]\n", "too large to draw");
+    refused("xychart-beta\nx-axis \"x\" 0 --> 1e-320\nline [1, 2, 3]\n", "too narrow to draw");
+    refused("radar-beta\naxis a, b, c\ncurve x{1e308, 1e308, -1e308}\nmin -1e308\nmax 1e308\n",
+            "too large to draw");
+    refused("radar-beta\naxis a, b, c\ncurve x{1, 2, 3}\nmin -1e308\nmax 1e308\n", "too large to draw");
+    refused("radar-beta\naxis a, b, c\ncurve x{0, 0, 0}\nmax 1e-320\n", "too narrow to draw");
+    refused("pie\n\"a\" : 1e308\n\"b\" : 1e308\n", "too large to draw");
+    refused("sankey-beta\na,b,1e-320\nb,c,1e-320\n", "too small to draw");
+    refused("sankey-beta\na,b,1e308\n", "too large to draw");
+
+    const double huge[] = {1e308, -1e308};
+    const double at[] = {0.0, 1.0};
+    check_refused([&](Figure& f) { f.axes().heatmap({"a", "b"}, {"r"}, huge, 1, 2).colorbar(true); },
+                  "too large to draw");
+    check_refused([&](Figure& f) { f.axes().scatter(at, at).color_by(huge); }, "too large to draw");
+    check_refused([&](Figure& f) {
+        f.axes().scatter(at, at).color_by(at).color_range(-1e308, 1e308).colorbar(true);
+    }, "too large to draw");
+    CHECK(detail::linear_ticks(-1e308, 1e308, 6, {}, false).ticks.empty());
 }
 
 TEST_CASE("bounds: long texts are measured, not suffered") {
