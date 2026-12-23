@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Visitors</title>
+  <desc>Example chart: area</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="34.79" y="42.75" width="393.21" height="160.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="45.92" y1="42.75" x2="45.92" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="98.91" y1="42.75" x2="98.91" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="151.9" y1="42.75" x2="151.9" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="204.9" y1="42.75" x2="204.9" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="257.89" y1="42.75" x2="257.89" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="310.88" y1="42.75" x2="310.88" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="363.88" y1="42.75" x2="363.88" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="416.87" y1="42.75" x2="416.87" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="203.5" x2="428" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="163.31" x2="428" y2="163.31" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="123.12" x2="428" y2="123.12" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="82.94" x2="428" y2="82.94" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="42.75" x2="428" y2="42.75" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <polygon points="45.92,179.39 98.91,171.35 151.9,155.28 204.9,163.31 257.89,147.24 310.88,131.16 363.88,139.2 416.87,123.12 416.87,203.5 363.88,203.5 310.88,203.5 257.89,203.5 204.9,203.5 151.9,203.5 98.91,203.5 45.92,203.5" fill="#6E9BD8" fill-opacity="0.55"/>
+  <polyline points="45.92,179.39 98.91,171.35 151.9,155.28 204.9,163.31 257.89,147.24 310.88,131.16 363.88,139.2 416.87,123.12" fill="none" stroke="#6E9BD8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="45.92,163.31 98.91,155.28 151.9,131.16 204.9,123.12 257.89,99.01 310.88,82.94 363.88,82.94 416.87,50.79 416.87,123.12 363.88,139.2 310.88,131.16 257.89,147.24 204.9,163.31 151.9,155.28 98.91,171.35 45.92,179.39" fill="#E8985E" fill-opacity="0.55"/>
+  <polyline points="45.92,163.31 98.91,155.28 151.9,131.16 204.9,123.12 257.89,99.01 310.88,82.94 363.88,82.94 416.87,50.79" fill="none" stroke="#E8985E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <line x1="34.79" y1="42.75" x2="34.79" y2="203.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="34.79" y1="203.5" x2="428" y2="203.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="45.92" y1="203.5" x2="45.92" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="45.92" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">1</text>
+  <line x1="98.91" y1="203.5" x2="98.91" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="98.91" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2</text>
+  <line x1="151.9" y1="203.5" x2="151.9" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="151.9" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">3</text>
+  <line x1="204.9" y1="203.5" x2="204.9" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="204.9" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">4</text>
+  <line x1="257.89" y1="203.5" x2="257.89" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="257.89" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">5</text>
+  <line x1="310.88" y1="203.5" x2="310.88" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="310.88" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">6</text>
+  <line x1="363.88" y1="203.5" x2="363.88" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="363.88" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">7</text>
+  <line x1="416.87" y1="203.5" x2="416.87" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="416.87" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">8</text>
+  <line x1="30.79" y1="203.5" x2="34.79" y2="203.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="206.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="30.79" y1="163.31" x2="34.79" y2="163.31" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="166.07" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">5</text>
+  <line x1="30.79" y1="123.12" x2="34.79" y2="123.12" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="125.89" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">10</text>
+  <line x1="30.79" y1="82.94" x2="34.79" y2="82.94" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="85.7" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">15</text>
+  <line x1="30.79" y1="42.75" x2="34.79" y2="42.75" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="45.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">20</text>
+  <text x="231.39" y="239.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">week</text>
+  <text x="231.39" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Visitors</text>
+  <rect x="34.79" y="253" width="393.21" height="35" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="155.22" y="262.5" width="12" height="12" fill="#6E9BD8"/>
+  <text x="180.22" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">museum</text>
+  <rect x="245.39" y="262.5" width="12" height="12" fill="#E8985E"/>
+  <text x="270.39" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">garden</text>
+</svg>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Books read</title>
+  <desc>Example chart: lollipop</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="34.79" y="42.75" width="393.21" height="225.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="34.79" y1="268.5" x2="428" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="240.28" x2="428" y2="240.28" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="212.06" x2="428" y2="212.06" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="183.84" x2="428" y2="183.84" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="155.62" x2="428" y2="155.62" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="127.41" x2="428" y2="127.41" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="99.19" x2="428" y2="99.19" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="70.97" x2="428" y2="70.97" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="42.75" x2="428" y2="42.75" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <line x1="74.11" y1="268.5" x2="74.11" y2="99.19" fill="none" stroke="#6E9BD8" stroke-width="1.6"/>
+  <circle cx="74.11" cy="99.19" r="4.5" fill="#6E9BD8"/>
+  <line x1="152.75" y1="268.5" x2="152.75" y2="169.73" fill="none" stroke="#6E9BD8" stroke-width="1.6"/>
+  <circle cx="152.75" cy="169.73" r="4.5" fill="#6E9BD8"/>
+  <line x1="231.39" y1="268.5" x2="231.39" y2="56.86" fill="none" stroke="#6E9BD8" stroke-width="1.6"/>
+  <circle cx="231.39" cy="56.86" r="4.5" fill="#6E9BD8"/>
+  <line x1="310.04" y1="268.5" x2="310.04" y2="212.06" fill="none" stroke="#6E9BD8" stroke-width="1.6"/>
+  <circle cx="310.04" cy="212.06" r="4.5" fill="#6E9BD8"/>
+  <line x1="388.68" y1="268.5" x2="388.68" y2="141.52" fill="none" stroke="#6E9BD8" stroke-width="1.6"/>
+  <circle cx="388.68" cy="141.52" r="4.5" fill="#6E9BD8"/>
+  </g>
+  <line x1="34.79" y1="42.75" x2="34.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="34.79" y1="268.5" x2="428" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="74.11" y1="268.5" x2="74.11" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="74.11" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Ada</text>
+  <line x1="152.75" y1="268.5" x2="152.75" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="152.75" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Ben</text>
+  <line x1="231.39" y1="268.5" x2="231.39" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="231.39" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Cleo</text>
+  <line x1="310.04" y1="268.5" x2="310.04" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="310.04" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Dan</text>
+  <line x1="388.68" y1="268.5" x2="388.68" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="388.68" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Eve</text>
+  <line x1="30.79" y1="268.5" x2="34.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="271.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="30.79" y1="240.28" x2="34.79" y2="240.28" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="243.04" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">2</text>
+  <line x1="30.79" y1="212.06" x2="34.79" y2="212.06" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="214.82" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">4</text>
+  <line x1="30.79" y1="183.84" x2="34.79" y2="183.84" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="186.6" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">6</text>
+  <line x1="30.79" y1="155.62" x2="34.79" y2="155.62" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="158.38" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">8</text>
+  <line x1="30.79" y1="127.41" x2="34.79" y2="127.41" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="130.17" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">10</text>
+  <line x1="30.79" y1="99.19" x2="34.79" y2="99.19" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="101.95" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">12</text>
+  <line x1="30.79" y1="70.97" x2="34.79" y2="70.97" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="73.73" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">14</text>
+  <line x1="30.79" y1="42.75" x2="34.79" y2="42.75" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="45.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">16</text>
+  <text x="231.39" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Books read</text>
+</svg>

@@ -1,0 +1,66 @@
+# Labels
+
+## Titles and axis labels
+
+`title`, `subtitle`, `x_label` and `y_label` belong to a panel. A title that is
+wider than the figure is broken into up to three lines, a label into up to two;
+what does not fit then ends with "…". Text is never drawn beyond the edge of the
+figure.
+
+`figure.title()` is something else: it names the document, for a browser's
+tooltip and for screen readers, together with `figure.description()` and
+`figure.alt_text()`.
+
+## Legends
+
+A series with a `label` appears in the legend. `ax.legend(...)` chooses the
+place: a corner inside the plot (`TopLeft`, ...), outside it (`Top`, `Bottom`,
+`Left`, `Right`), or `None`. `Auto`, the default, takes a corner inside the
+plot that the data leaves free, or the right side when the legend is too large
+for that and for a pie. Long names are broken into two lines; when there are more entries
+than fit, the last line says how many are missing.
+
+For a pie, `LegendPosition::Labeled` writes the names beside the slices.
+
+## Labels on points
+
+```cpp
+ax.scatter({1, 2, 2.1}, {5, 7, 7.1}).point_labels({"first", "second", "third"});
+cplot::PointLabelLayout layout;
+layout.max_distance = 60.0;   // px from the point, at most
+layout.leader_lines = true;   // a thin line where the label is farther off
+ax.point_label_options(layout);
+```
+
+The labels of all series of a panel are placed together. A label stands beside
+its point if it can, moves around it if something is in the way, and moves away
+and gets a thin line to its point if there is no room. A label never covers a
+mark, a line or another label. One without any free place is left out, unless
+`required_point_labels` asks for it.
+
+`point_labels(true)` writes the values instead of names.
+
+## Labels on bars and slices
+
+`value_labels()` writes each value just beyond the end of its bar and of its
+error bar, or on the bar where the plot ends there. The parts of a stack carry
+their values in the middle, where the text fits. `slice_labels` labels a pie. A
+bubble has its name on it, or beside it when it is too small. The colour of text on a
+filled area is chosen by contrast; see [Themes](themes.md#text-on-coloured-areas).
+
+## Notes in the plot
+
+```cpp
+ax.line({0, 1, 2, 3}, {1, 4, 3, 6});
+ax.hline(5, "limit");
+ax.span_x(1, 2, "test phase");
+ax.callout(3, 6, "new record");
+ax.text(0, 1, "start", 24, -6); // centred 24 px to the right, 6 px up
+```
+
+`vline` and `span_y` are the same in the other direction, `arrow` points from
+one place to another, and `sig_bracket` marks a comparison between two bars.
+
+An annotation belongs to its place on the axes. When a `range()` leaves that
+place out, the annotation is not drawn; shaded bands and arrows are cut to the
+plot.

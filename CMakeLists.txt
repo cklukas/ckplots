@@ -6,9 +6,19 @@ project(ckplots VERSION 0.1.2 LANGUAGES CXX)
 
 # Use as a subproject (add_subdirectory) or install and find_package(ckplots).
 # The libraries need a C++20 compiler and the standard library only.
-option(CKPLOTS_BUILD_TESTS "Build the ckplots test suite" ${PROJECT_IS_TOP_LEVEL})
-option(CKPLOTS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ${PROJECT_IS_TOP_LEVEL})
-option(CKPLOTS_INSTALL "Generate the install and export rules" ${PROJECT_IS_TOP_LEVEL})
+# PROJECT_IS_TOP_LEVEL says the same from CMake 3.21 on; under 3.20 it is empty
+# and would leave the tests and the install rules out of a build of ckplots
+# itself.
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    set(_ckplots_top_level ON)
+else()
+    set(_ckplots_top_level OFF)
+endif()
+option(CKPLOTS_BUILD_TESTS "Build the ckplots test suite" ${_ckplots_top_level})
+option(CKPLOTS_BUILD_EXAMPLES "Build the example programs" ${_ckplots_top_level})
+option(CKPLOTS_BUILD_FUZZERS "Build the libFuzzer targets (needs Clang)" OFF)
+option(CKPLOTS_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ${_ckplots_top_level})
+option(CKPLOTS_INSTALL "Generate the install and export rules" ${_ckplots_top_level})
 
 include(GNUInstallDirs)
 include(cmake/CkplotsSettings.cmake)
@@ -24,6 +34,12 @@ target_link_libraries(ckplots INTERFACE ckplots::cdiagram ckplots::cplot ckplots
 if(CKPLOTS_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+if(CKPLOTS_BUILD_EXAMPLES)
+    add_subdirectory(examples)
+endif()
+if(CKPLOTS_BUILD_TESTS OR CKPLOTS_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
 endif()
 
 if(CKPLOTS_INSTALL)

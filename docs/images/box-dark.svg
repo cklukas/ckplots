@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Yield by field</title>
+  <desc>Example chart: box</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="34.79" y="42.75" width="393.21" height="225.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="34.79" y1="268.5" x2="428" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="219.66" x2="428" y2="219.66" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="170.81" x2="428" y2="170.81" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="121.97" x2="428" y2="121.97" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="34.79" y1="73.12" x2="428" y2="73.12" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <line x1="100.32" y1="201.15" x2="100.32" y2="228.66" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="100.32" y1="148.65" x2="100.32" y2="88.76" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="83.94" y1="228.66" x2="116.71" y2="228.66" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="83.94" y1="88.76" x2="116.71" y2="88.76" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <rect x="67.56" y="148.65" width="65.54" height="52.5" fill="#6E9BD8" fill-opacity="0.35" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="67.56" y1="165.32" x2="133.09" y2="165.32" fill="none" stroke="#6E9BD8" stroke-width="2"/>
+  <line x1="231.39" y1="157.83" x2="231.39" y2="245.76" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="231.39" y1="83.87" x2="231.39" y2="49.34" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="215.01" y1="245.76" x2="247.78" y2="245.76" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="215.01" y1="49.34" x2="247.78" y2="49.34" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <rect x="198.63" y="83.87" width="65.54" height="73.96" fill="#6E9BD8" fill-opacity="0.35" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="198.63" y1="124.78" x2="264.16" y2="124.78" fill="none" stroke="#6E9BD8" stroke-width="2"/>
+  <line x1="362.46" y1="199.79" x2="362.46" y2="228.28" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="362.46" y1="174.59" x2="362.46" y2="148.39" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="346.08" y1="228.28" x2="378.85" y2="228.28" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="346.08" y1="148.39" x2="378.85" y2="148.39" fill="none" stroke="#6E9BD8" stroke-width="1.2"/>
+  <rect x="329.7" y="174.59" width="65.54" height="25.2" fill="#6E9BD8" fill-opacity="0.35" stroke="#6E9BD8" stroke-width="1.2"/>
+  <line x1="329.7" y1="189.73" x2="395.23" y2="189.73" fill="none" stroke="#6E9BD8" stroke-width="2"/>
+  </g>
+  <line x1="34.79" y1="42.75" x2="34.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="34.79" y1="268.5" x2="428" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="100.32" y1="268.5" x2="100.32" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="100.32" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">north</text>
+  <line x1="231.39" y1="268.5" x2="231.39" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="231.39" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">east</text>
+  <line x1="362.46" y1="268.5" x2="362.46" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="362.46" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">south</text>
+  <line x1="30.79" y1="268.5" x2="34.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="271.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">30</text>
+  <line x1="30.79" y1="219.66" x2="34.79" y2="219.66" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="222.42" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">40</text>
+  <line x1="30.79" y1="170.81" x2="34.79" y2="170.81" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="173.57" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">50</text>
+  <line x1="30.79" y1="121.97" x2="34.79" y2="121.97" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="124.73" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">60</text>
+  <line x1="30.79" y1="73.12" x2="34.79" y2="73.12" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="26.79" y="75.88" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">70</text>
+  <text x="231.39" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Yield by field</text>
+</svg>

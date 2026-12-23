@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Two bicycles</title>
+  <desc>Example chart: radar</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="12" y="37" width="416" height="206"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <polygon points="220,124.5 234.74,135.21 229.11,152.54 210.89,152.54 205.26,135.21" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <polygon points="220,109 249.48,130.42 238.22,165.08 201.78,165.08 190.52,130.42" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <polygon points="220,93.5 264.22,125.63 247.33,177.62 192.67,177.62 175.78,125.63" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <polygon points="220,78 278.97,120.84 256.44,190.16 183.56,190.16 161.03,120.84" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <polygon points="220,62.5 293.71,116.05 265.55,202.7 174.45,202.7 146.29,116.05" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="220" y1="140" x2="220" y2="62.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="220" y1="140" x2="293.71" y2="116.05" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="220" y1="140" x2="265.55" y2="202.7" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="220" y1="140" x2="174.45" y2="202.7" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="220" y1="140" x2="146.29" y2="116.05" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <polygon points="220,78 249.48,130.42 251.89,183.89 197.22,171.35 175.78,125.63" fill="#6E9BD8" fill-opacity="0.2"/>
+  <polygon points="220,78 249.48,130.42 251.89,183.89 197.22,171.35 175.78,125.63" fill="none" stroke="#6E9BD8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="220,101.25 278.97,120.84 238.22,165.08 192.67,177.62 153.66,118.45" fill="#E8985E" fill-opacity="0.2"/>
+  <polygon points="220,101.25 278.97,120.84 238.22,165.08 192.67,177.62 153.66,118.45" fill="none" stroke="#E8985E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="225" y="142.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">0</text>
+  <text x="225" y="127.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">2</text>
+  <text x="225" y="111.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">4</text>
+  <text x="225" y="96.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">6</text>
+  <text x="225" y="80.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">8</text>
+  <text x="225" y="65.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">10</text>
+  <text x="220" y="49.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">speed</text>
+  <text x="303.22" y="109.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">comfort</text>
+  <text x="271.43" y="219.3" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">weight</text>
+  <text x="168.57" y="219.3" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">price</text>
+  <text x="136.78" y="109.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">range</text>
+  <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Two bicycles</text>
+  <rect x="12" y="253" width="416" height="35" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <line x1="147.37" y1="268.5" x2="169.37" y2="268.5" fill="none" stroke="#6E9BD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="177.37" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">road</text>
+  <line x1="229" y1="268.5" x2="251" y2="268.5" fill="none" stroke="#E8985E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="259" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">touring</text>
+</svg>

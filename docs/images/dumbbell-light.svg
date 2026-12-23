@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Before and after</title>
+  <desc>Example chart: dumbbell</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="55.88" y="42.75" width="372.12" height="205.75"/></clipPath>
+  </defs>
+  <rect x="55.88" y="42.75" width="372.12" height="205.75" fill="#FFFFFF"/>
+  <line x1="55.88" y1="42.75" x2="55.88" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="130.3" y1="42.75" x2="130.3" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="204.73" y1="42.75" x2="204.73" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="279.15" y1="42.75" x2="279.15" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="353.58" y1="42.75" x2="353.58" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="428" y1="42.75" x2="428" y2="248.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <line x1="264.27" y1="214.21" x2="145.19" y2="214.21" fill="none" stroke="#595959" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="264.27" cy="214.21" r="4.5" fill="#595959"/>
+  <circle cx="145.19" cy="214.21" r="4.5" fill="#4C72B0"/>
+  <line x1="383.35" y1="145.62" x2="279.15" y2="145.62" fill="none" stroke="#595959" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="383.35" cy="145.62" r="4.5" fill="#595959"/>
+  <circle cx="279.15" cy="145.62" r="4.5" fill="#4C72B0"/>
+  <line x1="189.84" y1="77.04" x2="115.42" y2="77.04" fill="none" stroke="#595959" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="189.84" cy="77.04" r="4.5" fill="#595959"/>
+  <circle cx="115.42" cy="77.04" r="4.5" fill="#4C72B0"/>
+  </g>
+  <line x1="55.88" y1="42.75" x2="55.88" y2="248.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <line x1="55.88" y1="248.5" x2="428" y2="248.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <line x1="55.88" y1="248.5" x2="55.88" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="55.88" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">0</text>
+  <line x1="130.3" y1="248.5" x2="130.3" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="130.3" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">5</text>
+  <line x1="204.73" y1="248.5" x2="204.73" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="204.73" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">10</text>
+  <line x1="279.15" y1="248.5" x2="279.15" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="279.15" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">15</text>
+  <line x1="353.58" y1="248.5" x2="353.58" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="353.58" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">20</text>
+  <line x1="428" y1="248.5" x2="428" y2="252.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="428" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">25</text>
+  <line x1="51.88" y1="214.21" x2="55.88" y2="214.21" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="47.88" y="216.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">build</text>
+  <line x1="51.88" y1="145.62" x2="55.88" y2="145.62" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="47.88" y="148.38" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">test</text>
+  <line x1="51.88" y1="77.04" x2="55.88" y2="77.04" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="47.88" y="79.8" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">deploy</text>
+  <text x="241.94" y="284.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">minutes</text>
+  <text x="241.94" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Before and after</text>
+</svg>

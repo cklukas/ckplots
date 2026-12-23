@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Temperature over a day</title>
+  <desc>Example chart: line</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="54.79" y="42.75" width="373.21" height="160.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="54.79" y1="42.75" x2="54.79" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="129.43" y1="42.75" x2="129.43" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="204.07" y1="42.75" x2="204.07" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="278.72" y1="42.75" x2="278.72" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="353.36" y1="42.75" x2="353.36" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="428" y1="42.75" x2="428" y2="203.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="198.82" x2="428" y2="198.82" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="159.8" x2="428" y2="159.8" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="120.78" x2="428" y2="120.78" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="81.77" x2="428" y2="81.77" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="42.75" x2="428" y2="42.75" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <polyline points="54.79,152 99.57,167.6 144.36,159.8 189.14,120.78 233.93,81.77 278.72,58.36 323.5,73.96 368.29,112.98 413.07,144.19" fill="none" stroke="#6E9BD8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="99.57" cy="167.6" r="3" fill="#6E9BD8"/>
+  <circle cx="144.36" cy="159.8" r="3" fill="#6E9BD8"/>
+  <circle cx="189.14" cy="120.78" r="3" fill="#6E9BD8"/>
+  <circle cx="233.93" cy="81.77" r="3" fill="#6E9BD8"/>
+  <circle cx="278.72" cy="58.36" r="3" fill="#6E9BD8"/>
+  <circle cx="323.5" cy="73.96" r="3" fill="#6E9BD8"/>
+  <circle cx="368.29" cy="112.98" r="3" fill="#6E9BD8"/>
+  <circle cx="413.07" cy="144.19" r="3" fill="#6E9BD8"/>
+  <polyline points="54.79,191.01 99.57,198.82 144.36,198.82 189.14,175.41 233.93,144.19 278.72,128.59 323.5,144.19 368.29,167.6 413.07,183.21" fill="none" stroke="#E8985E" stroke-width="1.6" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <circle cx="54.79" cy="152" r="3" fill="#6E9BD8"/>
+  <line x1="54.79" y1="42.75" x2="54.79" y2="203.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="54.79" y1="203.5" x2="428" y2="203.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="54.79" y1="203.5" x2="54.79" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="54.79" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">0</text>
+  <line x1="129.43" y1="203.5" x2="129.43" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="129.43" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">5</text>
+  <line x1="204.07" y1="203.5" x2="204.07" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="204.07" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">10</text>
+  <line x1="278.72" y1="203.5" x2="278.72" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="278.72" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">15</text>
+  <line x1="353.36" y1="203.5" x2="353.36" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="353.36" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">20</text>
+  <line x1="428" y1="203.5" x2="428" y2="207.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="428" y="220.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">25</text>
+  <line x1="50.79" y1="198.82" x2="54.79" y2="198.82" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="201.58" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">5</text>
+  <line x1="50.79" y1="159.8" x2="54.79" y2="159.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="162.56" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">10</text>
+  <line x1="50.79" y1="120.78" x2="54.79" y2="120.78" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="123.54" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">15</text>
+  <line x1="50.79" y1="81.77" x2="54.79" y2="81.77" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="84.53" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">20</text>
+  <line x1="50.79" y1="42.75" x2="54.79" y2="42.75" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="45.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">25</text>
+  <text x="241.39" y="239.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">hour</text>
+  <text x="12" y="132" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle" transform="rotate(-90 12 123.12)">temperature [°C]</text>
+  <text x="241.39" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Temperature over a day</text>
+  <rect x="54.79" y="253" width="373.21" height="35" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <line x1="174.28" y1="268.5" x2="196.28" y2="268.5" fill="none" stroke="#6E9BD8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="185.28" cy="268.5" r="3" fill="#6E9BD8"/>
+  <text x="204.28" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">valley</text>
+  <line x1="250.39" y1="268.5" x2="272.39" y2="268.5" fill="none" stroke="#E8985E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="280.39" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">ridge</text>
+</svg>

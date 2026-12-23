@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Counts</title>
+  <desc>Example chart: subplots</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="28.39" y="42.75" width="179.61" height="225.75"/></clipPath>
+    <clipPath id="clip-1"><rect x="232" y="37" width="131.88" height="251"/></clipPath>
+  </defs>
+  <rect x="28.39" y="42.75" width="179.61" height="225.75" fill="#FFFFFF"/>
+  <line x1="28.39" y1="268.5" x2="208" y2="268.5" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="237.19" x2="208" y2="237.19" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="205.88" x2="208" y2="205.88" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="174.57" x2="208" y2="174.57" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="143.26" x2="208" y2="143.26" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="111.95" x2="208" y2="111.95" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="80.64" x2="208" y2="80.64" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <line x1="28.39" y1="49.33" x2="208" y2="49.33" fill="none" stroke="#000000" stroke-opacity="0.12" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <rect x="36.78" y="143.26" width="43.11" height="125.24" fill="#4C72B0"/>
+  <rect x="96.64" y="49.33" width="43.11" height="219.17" fill="#4C72B0"/>
+  <rect x="156.51" y="111.95" width="43.11" height="156.55" fill="#4C72B0"/>
+  </g>
+  <line x1="28.39" y1="42.75" x2="28.39" y2="268.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <line x1="28.39" y1="268.5" x2="208" y2="268.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <line x1="58.33" y1="268.5" x2="58.33" y2="272.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="58.33" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">a</text>
+  <line x1="118.2" y1="268.5" x2="118.2" y2="272.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="118.2" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">b</text>
+  <line x1="178.07" y1="268.5" x2="178.07" y2="272.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="178.07" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="middle">c</text>
+  <line x1="24.39" y1="268.5" x2="28.39" y2="268.5" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="271.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">0</text>
+  <line x1="24.39" y1="237.19" x2="28.39" y2="237.19" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="239.95" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">1</text>
+  <line x1="24.39" y1="205.88" x2="28.39" y2="205.88" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="208.64" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">2</text>
+  <line x1="24.39" y1="174.57" x2="28.39" y2="174.57" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="177.33" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">3</text>
+  <line x1="24.39" y1="143.26" x2="28.39" y2="143.26" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="146.02" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">4</text>
+  <line x1="24.39" y1="111.95" x2="28.39" y2="111.95" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="114.71" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">5</text>
+  <line x1="24.39" y1="80.64" x2="28.39" y2="80.64" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="83.4" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">6</text>
+  <line x1="24.39" y1="49.33" x2="28.39" y2="49.33" fill="none" stroke="#404040" stroke-width="1"/>
+  <text x="20.39" y="52.09" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#262626" text-anchor="end">7</text>
+  <text x="118.2" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Counts</text>
+  <rect x="232" y="37" width="131.88" height="251" fill="#FFFFFF"/>
+  <g clip-path="url(#clip-1)">
+  <path d="M 297.94 162.5 L 297.94 102.56 A 59.94 59.94 0 0 1 357.88 162.5 Z" fill="#4C72B0" stroke="#FFFFFF" stroke-width="1.5"/>
+  <path d="M 297.94 162.5 L 357.88 162.5 A 59.94 59.94 0 0 1 242.56 185.44 Z" fill="#DD8452" stroke="#FFFFFF" stroke-width="1.5"/>
+  <path d="M 297.94 162.5 L 242.56 185.44 A 59.94 59.94 0 0 1 297.94 102.56 Z" fill="#55A868" stroke="#FFFFFF" stroke-width="1.5"/>
+  </g>
+  <text x="297.94" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Shares</text>
+  <rect x="373.88" y="128" width="54.12" height="69" fill="#FFFFFF" fill-opacity="0.85" stroke="#000000" stroke-opacity="0.15" stroke-width="1"/>
+  <rect x="387.88" y="137.5" width="12" height="12" fill="#4C72B0"/>
+  <text x="412.88" y="146.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626">a</text>
+  <rect x="387.88" y="154.5" width="12" height="12" fill="#DD8452"/>
+  <text x="412.88" y="163.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626">b</text>
+  <rect x="387.88" y="171.5" width="12" height="12" fill="#55A868"/>
+  <text x="412.88" y="180.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626">c</text>
+</svg>

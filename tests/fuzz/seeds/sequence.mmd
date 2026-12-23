@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    participant A as Alice
+    actor B
+    A->>+B: Hello
+    loop every minute
+        B-->>-A: Hi
+    end
+    alt good
+        A-)B: go on
+    else bad
+        A-xB: stop
+    end
+    Note over A,B: done

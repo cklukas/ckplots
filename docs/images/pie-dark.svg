@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Land use</title>
+  <desc>Example chart: pie</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="12" y="37" width="329.27" height="251"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <g clip-path="url(#clip-0)">
+  <path d="M 176.63 162.5 L 176.63 43 A 119.5 119.5 0 0 1 234.2 267.22 Z" fill="#6E9BD8" stroke="#16181D" stroke-width="1.5"/>
+  <text x="248.4" y="146.83" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">42%</text>
+  <path d="M 176.63 162.5 L 234.2 267.22 A 119.5 119.5 0 0 1 58.08 177.48 Z" fill="#E8985E" stroke="#16181D" stroke-width="1.5"/>
+  <text x="143" y="231.27" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">31%</text>
+  <path d="M 176.63 162.5 L 58.08 177.48 A 119.5 119.5 0 0 1 112.6 61.6 Z" fill="#6FBF82" stroke="#16181D" stroke-width="1.5"/>
+  <text x="109.6" y="133.71" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">18%</text>
+  <path d="M 176.63 162.5 L 112.6 61.6 A 119.5 119.5 0 0 1 176.63 43 Z" fill="#D96A6E" stroke="#16181D" stroke-width="1.5"/>
+  <text x="155.96" y="94.11" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">9%</text>
+  </g>
+  <text x="176.63" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Land use</text>
+  <rect x="351.27" y="119.5" width="76.73" height="86" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="365.27" y="129" width="12" height="12" fill="#6E9BD8"/>
+  <text x="390.27" y="137.64" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">forest</text>
+  <rect x="365.27" y="146" width="12" height="12" fill="#E8985E"/>
+  <text x="390.27" y="154.64" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">fields</text>
+  <rect x="365.27" y="163" width="12" height="12" fill="#6FBF82"/>
+  <text x="390.27" y="171.64" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">towns</text>
+  <rect x="365.27" y="180" width="12" height="12" fill="#D96A6E"/>
+  <text x="390.27" y="188.64" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">water</text>
+</svg>

@@ -1,0 +1,73 @@
+# Errors and limits
+
+## Errors
+
+What cannot be drawn is refused with a `cplot::Error`, which is a
+`std::runtime_error`. Its text names the series or the setting and says what was
+expected.
+
+```cpp
+try {
+    cplot::Figure figure;
+    figure.axes().line({1, 2}, {0, 5});
+    figure.axes().y_axis().log10();
+    figure.to_svg();
+} catch (const cplot::Error& error) {
+    std::cout << error.what() << "\n";  // zero has no place on this axis
+    if (const cworks::AppError* details = error.structured())
+        std::cout << cworks::code_name(details->code) << "\n";
+}
+```
+
+`code` is for programs: `ValidationFailed` for data or settings that make no
+sense, `IoFailed` for a file that cannot be written, `Unsupported` for a feature
+the program did not supply.
+
+Some mistakes are found when a series is added, such as an x and a y of
+different length. Others can only be found when the whole figure is known; they
+are reported by `build_scene`, `to_svg` or `save_svg`. In both cases nothing is
+drawn in part.
+
+## Data that is not a number
+
+`NaN` means that a value is missing. A line has a gap there, a bar is left out,
+and `missing(...)` chooses another behaviour. Infinite values count as missing
+too. A line, scatter, bar chart or histogram without any value is allowed and
+draws nothing. Charts that share a whole need something to share: a pie, funnel,
+heat map, radar chart, sankey or treemap without data is refused.
+
+Values may be as large as 1e150 in size. Larger ones are refused, since their
+squares are no longer numbers. Below 1e-300 a value counts as zero.
+
+## Limits
+
+A chart with a million points is hard to read and makes a very large file. Two
+limits watch over the amount of data: past the first there is a warning, past
+the second a refusal.
+
+| Limit | Warning | Refusal |
+|---|---|---|
+| points of one series | 1,000,000 | 50,000,000 |
+| points of one figure | 5,000,000 | 100,000,000 |
+
+```cpp
+cplot::RenderLimits limits;
+limits.series_points = {10'000, 100'000};  // a warning, and a refusal
+cplot::Figure figure;
+figure.limits(limits);
+```
+
+A warning is written to standard error once for each figure, and is in
+`Scene::diagnostics`. `downsample` on a line brings the number of points down.
+
+Some settings ask for work without any data, and have fixed limits:
+
+| Setting | Limit |
+|---|---|
+| bins of a histogram | 100,000 |
+| levels of a contour plot | 1,000 |
+| levels of a treemap | 500 |
+| width and precision in a number format | 64 and 32 |
+
+Diagrams from text have limits of their own on the size of a source and the
+number of its parts; a source beyond them is refused in the same way.

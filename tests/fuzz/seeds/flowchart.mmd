@@ -1,0 +1,11 @@
+flowchart LR
+    A[Start] --> B{Ready?}
+    B -->|yes| C([Go])
+    B -. no .-> D[(Store)]
+    subgraph one [Group]
+        C ==> E((End))
+    end
+    classDef hot fill:#f96,stroke:#333
+    class C hot
+    click A "https://example.org" "tip"
+    linkStyle 0 stroke:red

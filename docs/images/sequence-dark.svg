@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="232.02" height="367" viewBox="0 0 232.02 367">
+  <metadata>cdiagram</metadata>
+  <line x1="53.67" y1="54" x2="53.67" y2="347" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="3,3"/>
+  <line x1="179.68" y1="54" x2="179.68" y2="347" fill="none" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="3,3"/>
+  <path d="M 24 20 L 83.35 20 C 85.56 20 87.35 21.79 87.35 24 L 87.35 50 C 87.35 52.21 85.56 54 83.35 54 L 24 54 C 21.79 54 20 52.21 20 50 L 20 24 C 20 21.79 21.79 20 24 20 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="53.67" y="39.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Reader</text>
+  <path d="M 151.35 20 L 208.02 20 C 210.23 20 212.02 21.79 212.02 24 L 212.02 50 C 212.02 52.21 210.23 54 208.02 54 L 151.35 54 C 149.14 54 147.35 52.21 147.35 50 L 147.35 24 C 147.35 21.79 149.14 20 151.35 20 Z" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="179.68" y="39.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Library</text>
+  <rect x="29.67" y="128" width="174.01" height="186.8" fill="none" stroke="#B39DDB" stroke-width="1"/>
+  <rect x="29.67" y="128" width="26.67" height="26.2" fill="#4A4626" stroke="#B39DDB" stroke-width="1"/>
+  <text x="36.67" y="143.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2">alt</text>
+  <rect x="92.66" y="132.1" width="74.71" height="18" fill="#1E1E28" fill-opacity="0.75"/>
+  <text x="130.02" y="143.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">[on the shelf]</text>
+  <line x1="29.67" y1="216.4" x2="203.68" y2="216.4" fill="none" stroke="#B39DDB" stroke-width="1" stroke-dasharray="4,4"/>
+  <rect x="100.67" y="220.5" width="32.02" height="18" fill="#1E1E28" fill-opacity="0.75"/>
+  <text x="116.68" y="232.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#AFAFC0" text-anchor="middle">[lent]</text>
+  <line x1="53.67" y1="82" x2="170.68" y2="82" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="179.68,82 169.68,86 169.68,78" fill="#C8C8D6"/>
+  <rect x="65.65" y="61" width="102.06" height="18" fill="#1E1E28" fill-opacity="0.75"/>
+  <text x="116.68" y="72.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Is the book there?</text>
+  <line x1="179.68" y1="170.4" x2="62.67" y2="170.4" fill="none" stroke="#C8C8D6" stroke-width="1.4" stroke-dasharray="5,3"/>
+  <polygon points="53.67,170.4 63.67,166.4 63.67,174.4" fill="#C8C8D6"/>
+  <rect x="84" y="149.4" width="65.36" height="18" fill="#1E1E28" fill-opacity="0.75"/>
+  <text x="116.68" y="161.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Yes, take it</text>
+  <line x1="179.68" y1="258.8" x2="62.67" y2="258.8" fill="none" stroke="#C8C8D6" stroke-width="1.4" stroke-dasharray="5,3"/>
+  <polygon points="53.67,258.8 63.67,254.8 63.67,262.8" fill="#C8C8D6"/>
+  <rect x="68.99" y="237.8" width="95.38" height="18" fill="#1E1E28" fill-opacity="0.75"/>
+  <text x="116.68" y="249.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">Back on Monday</text>
+</svg>

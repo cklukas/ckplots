@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Speed and memory</title>
+  <desc>Example chart: point-labels</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="67.58" y="42.75" width="355.64" height="205.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="103.26" y1="42.75" x2="103.26" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="124.14" y1="42.75" x2="124.14" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="138.95" y1="42.75" x2="138.95" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="150.44" y1="42.75" x2="150.44" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="159.82" y1="42.75" x2="159.82" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="167.76" y1="42.75" x2="167.76" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="174.63" y1="42.75" x2="174.63" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="180.7" y1="42.75" x2="180.7" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="221.81" y1="42.75" x2="221.81" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="242.68" y1="42.75" x2="242.68" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="257.49" y1="42.75" x2="257.49" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="268.98" y1="42.75" x2="268.98" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="278.37" y1="42.75" x2="278.37" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="286.3" y1="42.75" x2="286.3" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="293.18" y1="42.75" x2="293.18" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="299.24" y1="42.75" x2="299.24" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="340.35" y1="42.75" x2="340.35" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="361.23" y1="42.75" x2="361.23" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="376.04" y1="42.75" x2="376.04" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="387.53" y1="42.75" x2="387.53" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="396.91" y1="42.75" x2="396.91" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="404.85" y1="42.75" x2="404.85" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="411.72" y1="42.75" x2="411.72" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="417.79" y1="42.75" x2="417.79" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <line x1="67.58" y1="42.75" x2="67.58" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="186.12" y1="42.75" x2="186.12" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="304.67" y1="42.75" x2="304.67" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="423.21" y1="42.75" x2="423.21" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="67.58" y1="248.5" x2="423.21" y2="248.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="67.58" y1="191.35" x2="423.21" y2="191.35" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="67.58" y1="134.19" x2="423.21" y2="134.19" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="67.58" y1="77.04" x2="423.21" y2="77.04" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <circle cx="103.26" cy="238.21" r="3.2" fill="#6E9BD8"/>
+  <circle cx="150.44" cy="211.92" r="3.2" fill="#6E9BD8"/>
+  <circle cx="159.82" cy="214.21" r="3.2" fill="#6E9BD8"/>
+  <circle cx="242.68" cy="145.62" r="3.2" fill="#6E9BD8"/>
+  <circle cx="249.13" cy="149.05" r="3.2" fill="#6E9BD8"/>
+  <circle cx="321.99" cy="77.04" r="3.2" fill="#6E9BD8"/>
+  <circle cx="404.85" cy="59.9" r="3.2" fill="#6E9BD8"/>
+  <text x="112.46" y="240.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">tiny</text>
+  <text x="114.41" y="214.68" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">small</text>
+  <text x="169.02" y="216.97" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">small, old</text>
+  <text x="192.59" y="148.38" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">medium</text>
+  <text x="258.33" y="151.81" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">medium, old</text>
+  <text x="331.19" y="79.8" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">large</text>
+  <text x="370.07" y="62.66" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8">huge</text>
+  </g>
+  <line x1="67.58" y1="42.75" x2="67.58" y2="248.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="67.58" y1="248.5" x2="423.21" y2="248.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="67.58" y1="248.5" x2="67.58" y2="252.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="67.58" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">1</text>
+  <line x1="186.12" y1="248.5" x2="186.12" y2="252.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="186.12" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">10</text>
+  <line x1="304.67" y1="248.5" x2="304.67" y2="252.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="304.67" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">100</text>
+  <line x1="423.21" y1="248.5" x2="423.21" y2="252.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="423.21" y="265.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">1000</text>
+  <line x1="103.26" y1="248.5" x2="103.26" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="124.14" y1="248.5" x2="124.14" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="138.95" y1="248.5" x2="138.95" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="150.44" y1="248.5" x2="150.44" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="159.82" y1="248.5" x2="159.82" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="167.76" y1="248.5" x2="167.76" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="174.63" y1="248.5" x2="174.63" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="180.7" y1="248.5" x2="180.7" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="221.81" y1="248.5" x2="221.81" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="242.68" y1="248.5" x2="242.68" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="257.49" y1="248.5" x2="257.49" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="268.98" y1="248.5" x2="268.98" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="278.37" y1="248.5" x2="278.37" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="286.3" y1="248.5" x2="286.3" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="293.18" y1="248.5" x2="293.18" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="299.24" y1="248.5" x2="299.24" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="340.35" y1="248.5" x2="340.35" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="361.23" y1="248.5" x2="361.23" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="376.04" y1="248.5" x2="376.04" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="387.53" y1="248.5" x2="387.53" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="396.91" y1="248.5" x2="396.91" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="404.85" y1="248.5" x2="404.85" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="411.72" y1="248.5" x2="411.72" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="417.79" y1="248.5" x2="417.79" y2="250.9" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="63.58" y1="248.5" x2="67.58" y2="248.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="59.58" y="251.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="63.58" y1="191.35" x2="67.58" y2="191.35" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="59.58" y="194.11" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">500</text>
+  <line x1="63.58" y1="134.19" x2="67.58" y2="134.19" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="59.58" y="136.95" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">1000</text>
+  <line x1="63.58" y1="77.04" x2="67.58" y2="77.04" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="59.58" y="79.8" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">1500</text>
+  <text x="245.39" y="284.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">memory in MB</text>
+  <text x="12" y="154.5" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle" transform="rotate(-90 12 145.62)">requests per second</text>
+  <text x="245.39" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Speed and memory</text>
+</svg>

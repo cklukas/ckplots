@@ -1,0 +1,7 @@
+C4Context
+    title Shop
+    Person(p, "Buyer", "buys")
+    System_Boundary(b, "Shop") {
+        System(s, "Web shop", "sells")
+    }
+    Rel(p, s, "uses", "HTTPS")

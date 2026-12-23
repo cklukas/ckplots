@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Land use</title>
+  <desc>Example chart: doughnut</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="77.04" y="37" width="285.92" height="251"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <g clip-path="url(#clip-0)">
+  <path d="M 220 43 A 119.5 119.5 0 0 1 277.57 267.22 L 251.66 220.1 A 65.73 65.73 0 0 0 220 96.77 Z" fill="#6E9BD8" stroke="#16181D" stroke-width="1.5"/>
+  <path d="M 277.57 267.22 A 119.5 119.5 0 0 1 101.44 177.48 L 154.79 170.74 A 65.73 65.73 0 0 0 251.66 220.1 Z" fill="#E8985E" stroke="#16181D" stroke-width="1.5"/>
+  <path d="M 101.44 177.48 A 119.5 119.5 0 0 1 155.97 61.6 L 184.78 107.01 A 65.73 65.73 0 0 0 154.79 170.74 Z" fill="#6FBF82" stroke="#16181D" stroke-width="1.5"/>
+  <path d="M 155.97 61.6 A 119.5 119.5 0 0 1 220 43 L 220 96.77 A 65.73 65.73 0 0 0 184.78 107.01 Z" fill="#D96A6E" stroke="#16181D" stroke-width="1.5"/>
+  </g>
+  <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Land use</text>
+  <polyline points="335.75,132.78 345.43,130.29 369.5,132.78" fill="none" stroke="#6E9BD8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="374.5" y="135.54" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">forest</text>
+  <polyline points="186.66,47.74 183.87,38.14 70.5,47.74" fill="none" stroke="#D96A6E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="65.5" y="50.5" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">water</text>
+  <polyline points="111.87,111.62 102.82,107.36 70.5,111.62" fill="none" stroke="#6FBF82" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="65.5" y="114.38" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">towns</text>
+  <polyline points="165.75,268.98 161.21,277.89 70.5,268.98" fill="none" stroke="#E8985E" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="65.5" y="271.74" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">fields</text>
+</svg>

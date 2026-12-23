@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200" viewBox="0 0 480 200">
+  <title>Tests passed</title>
+  <desc>Example chart: table-heatmap</desc>
+  <rect width="480" height="200" fill="#16181D"/>
+  <rect x="105.76" y="77.3" width="39" height="16" fill="#081D58"/>
+  <text x="125.26" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">100%</text>
+  <rect x="145.76" y="77.3" width="39" height="16" fill="#12256D"/>
+  <text x="165.26" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">97%</text>
+  <rect x="185.76" y="77.3" width="39" height="16" fill="#243391"/>
+  <text x="205.26" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">92%</text>
+  <rect x="225.76" y="77.3" width="39" height="16" fill="#24469D"/>
+  <text x="245.26" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">88%</text>
+  <rect x="105.76" y="94.3" width="39" height="16" fill="#0B205F"/>
+  <text x="125.26" y="105.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">99%</text>
+  <rect x="145.76" y="94.3" width="39" height="16" fill="#2EA2C2"/>
+  <text x="165.26" y="105.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">71%</text>
+  <rect x="185.76" y="94.3" width="39" height="16" fill="#16181D"/>
+  <line x1="185.76" y1="96.8" x2="188.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="185.76" y1="101.8" x2="193.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="185.76" y1="106.8" x2="198.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="187.26" y1="110.3" x2="203.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="192.26" y1="110.3" x2="208.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="197.26" y1="110.3" x2="213.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="202.26" y1="110.3" x2="218.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="207.26" y1="110.3" x2="223.26" y2="94.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="212.26" y1="110.3" x2="224.76" y2="97.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="217.26" y1="110.3" x2="224.76" y2="102.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="222.26" y1="110.3" x2="224.76" y2="107.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <rect x="225.76" y="94.3" width="39" height="16" fill="#54BDC1"/>
+  <text x="245.26" y="105.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">64%</text>
+  <rect x="105.76" y="111.3" width="39" height="16" fill="#80CDBB"/>
+  <text x="125.26" y="122.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">58%</text>
+  <rect x="145.76" y="111.3" width="39" height="16" fill="#FFFFD9"/>
+  <text x="165.26" y="122.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">33%</text>
+  <rect x="185.76" y="111.3" width="39" height="16" fill="#EEF8B3"/>
+  <text x="205.26" y="122.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#16181D" text-anchor="middle">41%</text>
+  <rect x="226.26" y="111.8" width="38" height="15" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <rect x="253.7" y="141.8" width="28" height="11" fill="#16181D"/>
+  <line x1="253.7" y1="144.3" x2="256.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="253.7" y1="149.3" x2="261.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="255.2" y1="152.8" x2="266.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="260.2" y1="152.8" x2="271.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="265.2" y1="152.8" x2="276.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="270.2" y1="152.8" x2="281.2" y2="141.8" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="275.2" y1="152.8" x2="281.7" y2="146.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <line x1="280.2" y1="152.8" x2="281.7" y2="151.3" fill="none" stroke="#B8B8B8" stroke-width="1"/>
+  <rect x="339.69" y="142.3" width="27" height="10" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <text x="240" y="39.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Tests passed</text>
+  <text x="125.26" y="68.81" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">parser</text>
+  <text x="165.26" y="68.81" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">layout</text>
+  <text x="205.26" y="68.81" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">text</text>
+  <text x="245.26" y="68.81" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">export</text>
+  <text x="41.39" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="end">1</text>
+  <text x="47.39" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">release</text>
+  <text x="41.39" y="105.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="end">2</text>
+  <text x="47.39" y="105.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">candidate</text>
+  <text x="41.39" y="122.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="end">3</text>
+  <text x="47.39" y="122.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">draft</text>
+  <rect x="35" y="141.8" width="4.25" height="11" fill="#FEFED6"/>
+  <rect x="38.75" y="141.8" width="4.25" height="11" fill="#FBFDCF"/>
+  <rect x="42.5" y="141.8" width="4.25" height="11" fill="#F8FCC8"/>
+  <rect x="46.25" y="141.8" width="4.25" height="11" fill="#F5FBC2"/>
+  <rect x="50" y="141.8" width="4.25" height="11" fill="#F2FABB"/>
+  <rect x="53.75" y="141.8" width="4.25" height="11" fill="#EFF9B4"/>
+  <rect x="57.5" y="141.8" width="4.25" height="11" fill="#EAF7B1"/>
+  <rect x="61.25" y="141.8" width="4.25" height="11" fill="#E4F4B2"/>
+  <rect x="65" y="141.8" width="4.25" height="11" fill="#DDF2B2"/>
+  <rect x="68.75" y="141.8" width="4.25" height="11" fill="#D7EFB3"/>
+  <rect x="72.5" y="141.8" width="4.25" height="11" fill="#D1EDB3"/>
+  <rect x="76.25" y="141.8" width="4.25" height="11" fill="#CAEAB4"/>
+  <rect x="80" y="141.8" width="4.25" height="11" fill="#C1E7B5"/>
+  <rect x="83.75" y="141.8" width="4.25" height="11" fill="#B5E2B6"/>
+  <rect x="87.5" y="141.8" width="4.25" height="11" fill="#A9DDB7"/>
+  <rect x="91.25" y="141.8" width="4.25" height="11" fill="#9DD9B8"/>
+  <rect x="95" y="141.8" width="4.25" height="11" fill="#91D4B9"/>
+  <rect x="98.75" y="141.8" width="4.25" height="11" fill="#85CFBA"/>
+  <rect x="102.5" y="141.8" width="4.25" height="11" fill="#7ACBBC"/>
+  <rect x="106.25" y="141.8" width="4.25" height="11" fill="#70C7BD"/>
+  <rect x="110" y="141.8" width="4.25" height="11" fill="#65C3BF"/>
+  <rect x="113.75" y="141.8" width="4.25" height="11" fill="#5BC0C0"/>
+  <rect x="117.5" y="141.8" width="4.25" height="11" fill="#51BCC2"/>
+  <rect x="121.25" y="141.8" width="4.25" height="11" fill="#46B8C3"/>
+  <rect x="125" y="141.8" width="4.25" height="11" fill="#3EB3C4"/>
+  <rect x="128.75" y="141.8" width="4.25" height="11" fill="#38ADC3"/>
+  <rect x="132.5" y="141.8" width="4.25" height="11" fill="#32A7C2"/>
+  <rect x="136.25" y="141.8" width="4.25" height="11" fill="#2CA0C2"/>
+  <rect x="140" y="141.8" width="4.25" height="11" fill="#269AC1"/>
+  <rect x="143.75" y="141.8" width="4.25" height="11" fill="#2094C0"/>
+  <rect x="147.5" y="141.8" width="4.25" height="11" fill="#1D8DBE"/>
+  <rect x="151.25" y="141.8" width="4.25" height="11" fill="#1E84BA"/>
+  <rect x="155" y="141.8" width="4.25" height="11" fill="#1F7CB6"/>
+  <rect x="158.75" y="141.8" width="4.25" height="11" fill="#2073B2"/>
+  <rect x="162.5" y="141.8" width="4.25" height="11" fill="#216BAE"/>
+  <rect x="166.25" y="141.8" width="4.25" height="11" fill="#2262AA"/>
+  <rect x="170" y="141.8" width="4.25" height="11" fill="#225AA6"/>
+  <rect x="173.75" y="141.8" width="4.25" height="11" fill="#2353A3"/>
+  <rect x="177.5" y="141.8" width="4.25" height="11" fill="#234DA0"/>
+  <rect x="181.25" y="141.8" width="4.25" height="11" fill="#24469C"/>
+  <rect x="185" y="141.8" width="4.25" height="11" fill="#243F99"/>
+  <rect x="188.75" y="141.8" width="4.25" height="11" fill="#253896"/>
+  <rect x="192.5" y="141.8" width="4.25" height="11" fill="#23328F"/>
+  <rect x="196.25" y="141.8" width="4.25" height="11" fill="#1E2E85"/>
+  <rect x="200" y="141.8" width="4.25" height="11" fill="#192A7B"/>
+  <rect x="203.75" y="141.8" width="4.25" height="11" fill="#142771"/>
+  <rect x="207.5" y="141.8" width="4.25" height="11" fill="#0F2367"/>
+  <rect x="211.25" y="141.8" width="3.75" height="11" fill="#0A1F5D"/>
+  <rect x="35" y="141.8" width="180" height="11" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="53.81" y1="152.8" x2="53.81" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="53.81" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">40%</text>
+  <line x1="80.67" y1="152.8" x2="80.67" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="80.67" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">50%</text>
+  <line x1="107.54" y1="152.8" x2="107.54" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="107.54" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">60%</text>
+  <line x1="134.4" y1="152.8" x2="134.4" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="134.4" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">70%</text>
+  <line x1="161.27" y1="152.8" x2="161.27" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="161.27" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">80%</text>
+  <line x1="188.13" y1="152.8" x2="188.13" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="188.13" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">90%</text>
+  <line x1="215" y1="152.8" x2="215" y2="155.8" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="215" y="165.31" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#B8B8B8" text-anchor="middle">100%</text>
+  <text x="287.7" y="150.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">failed</text>
+  <text x="373.19" y="150.06" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">not measured</text>
+</svg>

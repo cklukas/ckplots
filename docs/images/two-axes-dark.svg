@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Rain and temperature</title>
+  <desc>Example chart: two-axes</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="54.79" y="42.75" width="330.42" height="180.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="54.79" y1="223.5" x2="385.21" y2="223.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="200.91" x2="385.21" y2="200.91" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="178.31" x2="385.21" y2="178.31" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="155.72" x2="385.21" y2="155.72" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="133.12" x2="385.21" y2="133.12" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="110.53" x2="385.21" y2="110.53" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="87.94" x2="385.21" y2="87.94" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="65.34" x2="385.21" y2="65.34" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="42.75" x2="385.21" y2="42.75" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <rect x="62.5" y="92.46" width="39.65" height="131.04" fill="#6E9BD8"/>
+  <rect x="117.57" y="117.31" width="39.65" height="106.19" fill="#6E9BD8"/>
+  <rect x="172.64" y="83.42" width="39.65" height="140.08" fill="#6E9BD8"/>
+  <rect x="227.71" y="63.08" width="39.65" height="160.42" fill="#6E9BD8"/>
+  <rect x="282.78" y="99.23" width="39.65" height="124.27" fill="#6E9BD8"/>
+  <rect x="337.85" y="74.38" width="39.65" height="149.12" fill="#6E9BD8"/>
+  <polyline points="82.32,214.46 137.39,169.28 192.46,96.98 247.54,51.79 302.61,96.98 357.68,178.31" fill="none" stroke="#E8985E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <line x1="54.79" y1="42.75" x2="54.79" y2="223.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="54.79" y1="223.5" x2="385.21" y2="223.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="385.21" y1="42.75" x2="385.21" y2="223.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="82.32" y1="223.5" x2="82.32" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="82.32" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Jan</text>
+  <line x1="137.39" y1="223.5" x2="137.39" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="137.39" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Mar</text>
+  <line x1="192.46" y1="223.5" x2="192.46" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="192.46" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">May</text>
+  <line x1="247.54" y1="223.5" x2="247.54" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="247.54" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Jul</text>
+  <line x1="302.61" y1="223.5" x2="302.61" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="302.61" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Sep</text>
+  <line x1="357.68" y1="223.5" x2="357.68" y2="227.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="357.68" y="240.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">Nov</text>
+  <line x1="50.79" y1="223.5" x2="54.79" y2="223.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="226.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="50.79" y1="200.91" x2="54.79" y2="200.91" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="203.67" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">10</text>
+  <line x1="50.79" y1="178.31" x2="54.79" y2="178.31" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="181.07" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">20</text>
+  <line x1="50.79" y1="155.72" x2="54.79" y2="155.72" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="158.48" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">30</text>
+  <line x1="50.79" y1="133.12" x2="54.79" y2="133.12" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="135.88" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">40</text>
+  <line x1="50.79" y1="110.53" x2="54.79" y2="110.53" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="113.29" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">50</text>
+  <line x1="50.79" y1="87.94" x2="54.79" y2="87.94" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="90.7" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">60</text>
+  <line x1="50.79" y1="65.34" x2="54.79" y2="65.34" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="68.1" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">70</text>
+  <line x1="50.79" y1="42.75" x2="54.79" y2="42.75" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="45.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">80</text>
+  <line x1="385.21" y1="223.5" x2="389.21" y2="223.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="393.21" y="226.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">0</text>
+  <line x1="385.21" y1="178.31" x2="389.21" y2="178.31" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="393.21" y="181.07" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">5</text>
+  <line x1="385.21" y1="133.12" x2="389.21" y2="133.12" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="393.21" y="135.88" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">10</text>
+  <line x1="385.21" y1="87.94" x2="389.21" y2="87.94" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="393.21" y="90.7" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">15</text>
+  <line x1="385.21" y1="42.75" x2="389.21" y2="42.75" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="393.21" y="45.51" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF">20</text>
+  <text x="12" y="142" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle" transform="rotate(-90 12 133.12)">mm</text>
+  <text x="428" y="142" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle" transform="rotate(90 428 133.12)">°C</text>
+  <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Rain and temperature</text>
+  <rect x="54.79" y="253" width="330.42" height="35" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="126.7" y="262.5" width="12" height="12" fill="#6E9BD8"/>
+  <text x="151.7" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">rain</text>
+  <line x1="229" y1="268.5" x2="251" y2="268.5" fill="none" stroke="#E8985E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="259" y="271.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">temperature</text>
+</svg>

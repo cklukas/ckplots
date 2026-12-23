@@ -26,6 +26,55 @@ ckplots_target(ckplots_bounds_tests)
 add_test(NAME ckplots_bounds COMMAND ckplots_bounds_tests)
 set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 120 ENVIRONMENT "MICROTEST_TRACE=1")
 
+# Every public header compiles on its own and without a warning under the
+# stricter settings a caller may use: one source file per header, with nothing
+# but the include in it. Building the target is the test.
+set(_ckplots_header_checks "")
+foreach(_part base cplot cdiagram)
+    file(GLOB_RECURSE _headers CONFIGURE_DEPENDS RELATIVE ${PROJECT_SOURCE_DIR}/${_part}/include
+         ${PROJECT_SOURCE_DIR}/${_part}/include/*.hpp)
+    foreach(_header ${_headers})
+        string(MAKE_C_IDENTIFIER "${_header}" _name)
+        set(_check ${CMAKE_CURRENT_BINARY_DIR}/headers/${_name}.cpp)
+        file(CONFIGURE OUTPUT ${_check} CONTENT "#include <${_header}>\n#include <${_header}>\n")
+        list(APPEND _ckplots_header_checks ${_check})
+    endforeach()
+endforeach()
+add_library(ckplots_header_checks OBJECT ${_ckplots_header_checks})
+target_link_libraries(ckplots_header_checks PRIVATE ckplots::ckplots)
+ckplots_target(ckplots_header_checks)
+if(NOT MSVC)
+    target_compile_options(ckplots_header_checks PRIVATE -Wconversion -Wshadow)
+endif()
+
+# Another project uses the library, once installed and found with
+# find_package, once as a subdirectory (configured only: it would build the
+# libraries a second time). See tests/consumer.
+if(CKPLOTS_INSTALL)
+    add_test(NAME ckplots_consumer_installed
+             COMMAND ${CMAKE_COMMAND}
+                 -DMODE=find_package
+                 -DCKPLOTS_SOURCE=${PROJECT_SOURCE_DIR}
+                 -DCKPLOTS_BINARY=${PROJECT_BINARY_DIR}
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/consumer-installed
+                 -DCONFIG=$<CONFIG>
+                 -DGENERATOR=${CMAKE_GENERATOR}
+                 -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+                 -DCXX_FLAGS=${CMAKE_CXX_FLAGS}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/consumer/run.cmake)
+endif()
+add_test(NAME ckplots_consumer_subdirectory
+         COMMAND ${CMAKE_COMMAND}
+             -DMODE=add_subdirectory
+             -DBUILD=OFF
+             -DCKPLOTS_SOURCE=${PROJECT_SOURCE_DIR}
+             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/consumer-subdirectory
+             -DCONFIG=$<CONFIG>
+             -DGENERATOR=${CMAKE_GENERATOR}
+             -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+             -DCXX_FLAGS=${CMAKE_CXX_FLAGS}
+             -P ${CMAKE_CURRENT_SOURCE_DIR}/consumer/run.cmake)
+
 # The tests read their settings with std::getenv, which the Microsoft C
 # runtime marks deprecated (C4996) in favour of _dupenv_s; under /WX that
 # warning would fail the build. The libraries themselves read no environment.

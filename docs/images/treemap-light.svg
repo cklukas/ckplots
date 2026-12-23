@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Disk use</title>
+  <desc>Example chart: treemap</desc>
+  <rect x="14" y="44" width="204" height="242" fill="#4C72B0" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="1"/>
+  <rect x="222" y="44" width="204" height="104.81" fill="#DD8452" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="1"/>
+  <rect x="224" y="173.41" width="93.98" height="110.59" fill="#55A868" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="1"/>
+  <rect x="321.98" y="173.41" width="58.99" height="110.59" fill="#55A868" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="1"/>
+  <rect x="386.97" y="152.81" width="39.03" height="133.19" fill="#C44E52" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="1"/>
+  <text x="116" y="167.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">photos</text>
+  <text x="324" y="99.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">music</text>
+  <rect x="222" y="152.81" width="160.97" height="133.19" fill="none" stroke="#55A868" stroke-opacity="0.8" stroke-width="1"/>
+  <text x="227" y="164.69" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">work</text>
+  <text x="270.99" y="231.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">code</text>
+  <text x="406.48" y="222.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">other</text>
+  <text x="220" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Disk use</text>
+</svg>

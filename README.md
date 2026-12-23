@@ -3,6 +3,16 @@
 Deterministic charts and Mermaid-compatible diagrams, rendered to SVG, in a
 C++20 library that needs nothing but the standard library.
 
+| | |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/flowchart-dark.svg"><img alt="A flowchart with a decision, a store and labelled arrows" src="docs/images/flowchart-light.svg"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sequence-dark.svg"><img alt="A sequence diagram with two cases" src="docs/images/sequence-light.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/line-dark.svg"><img alt="Two lines with marks and a legend below" src="docs/images/line-light.svg"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stacked-bar-dark.svg"><img alt="Stacked bars for four years" src="docs/images/stacked-bar-light.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/point-labels-dark.svg"><img alt="Named points on a logarithmic axis" src="docs/images/point-labels-light.svg"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/violin-dark.svg"><img alt="Three violin plots" src="docs/images/violin-light.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sankey-dark.svg"><img alt="Flows from two sources through a tank to three places" src="docs/images/sankey-light.svg"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/heatmap-dark.svg"><img alt="A table of coloured cells with values and a colour bar" src="docs/images/heatmap-light.svg"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/error-bars-dark.svg"><img alt="A line with error bars and a line with a band" src="docs/images/error-bars-light.svg"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/radar-dark.svg"><img alt="Two shapes on a radar chart" src="docs/images/radar-light.svg"></picture> |
+
+[All charts with their code](docs/charts.md) · [Documentation](docs/index.md)
+
 - **Diagrams**: parsers and layout for 24 diagram types written in Mermaid
   syntax: flowchart, sequence, class, state, entity-relationship, requirement,
   C4, mindmap, ZenUML, pie, XY chart, radar, quadrant, Gantt, timeline, user
@@ -32,9 +42,6 @@ ctest --test-dir build --output-on-failure
 cmake --install build --prefix /usr/local
 ```
 
-Options: `CKPLOTS_BUILD_TESTS` (the test suite, on for a top-level build),
-`CKPLOTS_WARNINGS_AS_ERRORS`, `CKPLOTS_INSTALL` (install and export rules).
-
 Use it from another CMake project either way:
 
 ```cmake
@@ -45,14 +52,17 @@ target_link_libraries(app PRIVATE ckplots::ckplots)
 The targets are `ckplots::base` (errors, diagnostics, limits, text, YAML,
 formatting, base64, cancellation and the deterministic maths),
 `ckplots::cplot` (scene, text metrics, SVG, charts) and `ckplots::cdiagram`
-(diagrams); `ckplots::ckplots` links all three.
+(diagrams); `ckplots::ckplots` links all three. The options are described in
+[Use from CMake](docs/cmake.md).
 
 ## Use
 
 ```cpp
 #include <cdiagram/render.hpp>
-#include <cplot/svg.hpp>
+#include <cplot/cplot.hpp>
+```
 
+```cpp
 cdiagram::RenderOptions options;
 options.mode = cdiagram::ThemeMode::Dark;      // Light, Dark or Grayscale
 const cplot::Scene scene = cdiagram::render(R"(pie title Pets
@@ -70,15 +80,16 @@ recognised but not drawn.
 Charts are built directly:
 
 ```cpp
-#include <cplot/figure.hpp>
-
 cplot::Figure figure;
-auto& ax = figure.axes();
-ax.scatter({1.0, 2.0, 3.0}, {2.0, 4.0, 3.0})
-    .point_labels(std::vector<std::string>{"a", "b", "c"});
+cplot::Axes& ax = figure.axes();
+ax.scatter({1.0, 2.0, 30.0}, {2.0, 4.0, 3.0}).point_labels({"a", "b", "c"});
 ax.x_axis().log10();
 const std::string svg = figure.to_svg();
 ```
+
+Every refusal is a `cplot::Error` that says what was wrong and never leaves a
+picture half drawn; see [Errors and limits](docs/errors.md). Figures can be
+drawn from any number of threads; see [Threads](docs/threads.md).
 
 A table of your own becomes chart data by specializing `cplot::table_traits`
 for its type; the `Axes` overloads that take a table and column names then

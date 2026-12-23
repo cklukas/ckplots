@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>Energy by source</title>
+  <desc>Example chart: stacked-bar</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="54.79" y="42.75" width="291.38" height="225.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="54.79" y1="268.5" x2="346.16" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="218.33" x2="346.16" y2="218.33" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="168.17" x2="346.16" y2="168.17" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="118" x2="346.16" y2="118" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="54.79" y1="67.83" x2="346.16" y2="67.83" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <rect x="64.99" y="168.17" width="52.45" height="100.33" fill="#6E9BD8"/>
+  <rect x="137.83" y="173.18" width="52.45" height="95.32" fill="#6E9BD8"/>
+  <rect x="210.67" y="185.73" width="52.45" height="82.77" fill="#6E9BD8"/>
+  <rect x="283.52" y="195.76" width="52.45" height="72.74" fill="#6E9BD8"/>
+  <rect x="64.99" y="112.98" width="52.45" height="55.18" fill="#E8985E"/>
+  <rect x="137.83" y="105.46" width="52.45" height="67.72" fill="#E8985E"/>
+  <rect x="210.67" y="107.97" width="52.45" height="77.76" fill="#E8985E"/>
+  <rect x="283.52" y="105.46" width="52.45" height="90.3" fill="#E8985E"/>
+  <rect x="283.52" y="52.78" width="52.45" height="52.68" fill="#6FBF82"/>
+  <rect x="210.67" y="67.83" width="52.45" height="40.13" fill="#6FBF82"/>
+  <rect x="137.83" y="77.87" width="52.45" height="27.59" fill="#6FBF82"/>
+  <rect x="64.99" y="92.92" width="52.45" height="20.07" fill="#6FBF82"/>
+  </g>
+  <line x1="54.79" y1="42.75" x2="54.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="54.79" y1="268.5" x2="346.16" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="91.21" y1="268.5" x2="91.21" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="91.21" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2021</text>
+  <line x1="164.05" y1="268.5" x2="164.05" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="164.05" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2022</text>
+  <line x1="236.9" y1="268.5" x2="236.9" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="236.9" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2023</text>
+  <line x1="309.74" y1="268.5" x2="309.74" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="309.74" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2024</text>
+  <line x1="50.79" y1="268.5" x2="54.79" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="271.26" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="50.79" y1="218.33" x2="54.79" y2="218.33" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="221.09" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">20</text>
+  <line x1="50.79" y1="168.17" x2="54.79" y2="168.17" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="170.93" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">40</text>
+  <line x1="50.79" y1="118" x2="54.79" y2="118" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="120.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">60</text>
+  <line x1="50.79" y1="67.83" x2="54.79" y2="67.83" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="46.79" y="70.59" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">80</text>
+  <text x="12" y="164.5" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle" transform="rotate(-90 12 155.62)">GWh</text>
+  <text x="200.48" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Energy by source</text>
+  <rect x="356.16" y="121.12" width="71.84" height="69" fill="#16181D" fill-opacity="0.85" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1"/>
+  <rect x="370.16" y="130.62" width="12" height="12" fill="#6E9BD8"/>
+  <text x="395.16" y="139.26" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">gas</text>
+  <rect x="370.16" y="147.62" width="12" height="12" fill="#E8985E"/>
+  <text x="395.16" y="156.26" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">wind</text>
+  <rect x="370.16" y="164.62" width="12" height="12" fill="#6FBF82"/>
+  <text x="395.16" y="173.26" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF">solar</text>
+</svg>

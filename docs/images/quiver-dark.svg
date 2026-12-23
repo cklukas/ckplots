@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="300" viewBox="0 0 440 300">
+  <title>A turning flow</title>
+  <desc>Example chart: quiver</desc>
+  <defs>
+    <clipPath id="clip-0"><rect x="32.22" y="42.75" width="395.78" height="225.75"/></clipPath>
+  </defs>
+  <rect width="440" height="300" fill="#16181D"/>
+  <line x1="45.53" y1="42.75" x2="45.53" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="91.68" y1="42.75" x2="91.68" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="137.82" y1="42.75" x2="137.82" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="183.97" y1="42.75" x2="183.97" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="230.11" y1="42.75" x2="230.11" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="276.26" y1="42.75" x2="276.26" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="322.4" y1="42.75" x2="322.4" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="368.54" y1="42.75" x2="368.54" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="414.69" y1="42.75" x2="414.69" y2="268.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="255.19" x2="428" y2="255.19" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="222" x2="428" y2="222" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="188.81" x2="428" y2="188.81" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="155.62" x2="428" y2="155.62" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="122.44" x2="428" y2="122.44" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="89.25" x2="428" y2="89.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <line x1="32.22" y1="56.06" x2="428" y2="56.06" fill="none" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <g clip-path="url(#clip-0)">
+  <path d="M 36.55 246.58 L 50.91 260.34 M 83.11 249.02 L 96.19 258.44 M 129.73 251.31 L 141.41 256.91 M 176.31 253.35 L 186.76 255.86 M 222.64 255.19 L 232.58 255.19 M 268.6 257.02 L 279.05 254.52 M 314.31 259.07 L 325.98 253.47 M 359.97 261.36 L 373.06 251.94 M 405.71 263.8 L 420.06 250.04 M 39.18 212.86 L 49.03 227.04 M 85.58 215.42 L 94.38 224.92 M 132.11 217.89 L 139.54 223.23 M 178.73 220.12 L 185.54 222.57 M 225.13 222 L 231.61 222 M 271.02 223.88 L 277.83 221.44 M 316.68 226.11 L 324.12 220.77 M 362.44 228.58 L 371.25 219.09 M 408.34 231.14 L 418.19 216.97 M 42.16 179.12 L 47.26 193.78 M 88.37 181.67 L 92.89 191.42 M 134.65 184.24 L 138.78 190.18 M 181.11 186.76 L 184.82 189.43 M 227.62 188.81 L 230.86 188.81 M 273.4 190.87 L 277.11 188.2 M 319.22 193.38 L 323.35 187.44 M 365.24 195.95 L 369.75 186.21 M 411.32 198.51 L 416.42 183.84 M 45.53 145.67 L 45.53 160.58 M 91.68 148.16 L 91.68 158.09 M 137.82 150.65 L 137.82 157.12 M 183.97 153.14 L 183.97 156.37 M 276.26 158.11 L 276.26 154.88 M 322.4 160.6 L 322.4 154.13 M 368.54 163.09 L 368.54 153.16 M 414.69 165.58 L 414.69 150.67 M 48.9 112.74 L 43.81 127.41 M 94.99 115.3 L 90.47 125.04 M 141 117.87 L 136.87 123.81 M 186.83 120.38 L 183.11 123.05 M 232.6 122.44 L 229.37 122.44 M 279.11 124.49 L 275.4 121.82 M 325.58 127.01 L 321.45 121.07 M 371.85 129.58 L 367.34 119.83 M 418.06 132.13 L 412.96 117.47 M 51.89 80.11 L 42.03 94.28 M 97.78 82.67 L 88.98 92.16 M 143.54 85.14 L 136.11 90.48 M 189.2 87.37 L 182.4 89.81 M 235.09 89.25 L 228.62 89.25 M 281.49 91.13 L 274.68 88.68 M 328.12 93.36 L 320.69 88.02 M 374.65 95.83 L 365.84 86.33 M 421.04 98.39 L 411.19 84.21 M 54.52 47.45 L 40.16 61.21 M 100.25 49.89 L 87.16 59.31 M 145.92 52.18 L 134.24 57.78 M 191.62 54.23 L 181.18 56.73 M 237.58 56.06 L 227.64 56.06 M 283.91 57.9 L 273.46 55.39 M 330.49 59.94 L 318.82 54.34 M 377.12 62.23 L 364.03 52.81 M 423.67 64.67 L 409.32 50.91" fill="none" stroke="#6E9BD8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 54.52 263.8 L 49 262.33 L 52.81 258.36 Z M 100.25 261.36 L 94.59 260.67 L 97.8 256.2 Z M 145.92 259.07 L 140.22 259.39 L 142.6 254.43 Z M 191.62 257.02 L 186.12 258.53 L 187.4 253.18 Z M 237.58 255.19 L 232.58 257.94 L 232.58 252.44 Z M 283.91 253.35 L 279.69 257.19 L 278.41 251.85 Z M 330.49 251.31 L 327.17 255.95 L 324.8 250.99 Z M 377.12 249.02 L 374.66 254.18 L 371.45 249.71 Z M 423.67 246.58 L 421.97 252.02 L 418.16 248.05 Z M 51.89 231.14 L 46.78 228.61 L 51.29 225.47 Z M 97.78 228.58 L 92.36 226.79 L 96.4 223.05 Z M 143.54 226.11 L 137.96 225.43 L 141.12 221.03 Z M 189.2 223.88 L 184.81 224.58 L 186.26 220.55 Z M 235.09 222 L 231.61 223.92 L 231.61 220.08 Z M 281.49 220.12 L 278.55 223.45 L 277.1 219.42 Z M 328.12 217.89 L 325.7 222.97 L 322.53 218.57 Z M 374.65 215.42 L 373.26 220.96 L 369.23 217.22 Z M 421.04 212.86 L 420.45 218.54 L 415.93 215.4 Z M 48.9 198.51 L 44.66 194.69 L 49.86 192.88 Z M 94.99 195.95 L 90.39 192.57 L 95.38 190.26 Z M 141 193.38 L 137.02 191.41 L 140.54 188.96 Z M 186.83 190.87 L 184.03 190.53 L 185.62 188.33 Z M 232.6 188.81 L 230.86 189.77 L 230.86 187.85 Z M 279.11 186.76 L 277.9 189.3 L 276.32 187.1 Z M 325.58 184.24 L 325.11 188.67 L 321.59 186.22 Z M 371.85 181.67 L 372.25 187.36 L 367.26 185.05 Z M 418.06 179.12 L 419.01 184.74 L 413.82 182.94 Z M 45.53 165.58 L 42.78 160.58 L 48.28 160.58 Z M 91.68 163.09 L 88.93 158.09 L 94.43 158.09 Z M 137.82 160.6 L 135.91 157.12 L 139.74 157.12 Z M 183.97 158.11 L 183.01 156.37 L 184.93 156.37 Z M 276.26 153.14 L 277.21 154.88 L 275.3 154.88 Z M 322.4 150.65 L 324.32 154.13 L 320.48 154.13 Z M 368.54 148.16 L 371.29 153.16 L 365.79 153.16 Z M 414.69 145.67 L 417.44 150.67 L 411.94 150.67 Z M 42.16 132.13 L 41.21 126.51 L 46.4 128.31 Z M 88.37 129.58 L 87.98 123.89 L 92.97 126.2 Z M 134.65 127.01 L 135.11 122.58 L 138.63 125.03 Z M 181.11 124.49 L 182.32 121.95 L 183.9 124.15 Z M 227.62 122.44 L 229.37 121.48 L 229.37 123.4 Z M 273.4 120.38 L 276.19 120.72 L 274.61 122.92 Z M 319.22 117.87 L 323.21 119.84 L 319.69 122.29 Z M 365.24 115.3 L 369.83 118.68 L 364.84 120.99 Z M 411.32 112.74 L 415.56 116.56 L 410.36 118.37 Z M 39.18 98.39 L 39.78 92.71 L 44.29 95.85 Z M 85.58 95.83 L 86.96 90.29 L 90.99 94.03 Z M 132.11 93.36 L 134.53 88.28 L 137.69 92.68 Z M 178.73 91.13 L 181.67 87.8 L 183.12 91.83 Z M 225.13 89.25 L 228.62 87.33 L 228.62 91.17 Z M 271.02 87.37 L 275.41 86.67 L 273.96 90.7 Z M 316.68 85.14 L 322.27 85.82 L 319.1 90.22 Z M 362.44 82.67 L 367.86 84.46 L 363.83 88.2 Z M 408.34 80.11 L 413.45 82.64 L 408.93 85.78 Z M 36.55 64.67 L 38.26 59.23 L 42.06 63.2 Z M 83.11 62.23 L 85.56 57.07 L 88.77 61.54 Z M 129.73 59.94 L 133.05 55.3 L 135.43 60.26 Z M 176.31 57.9 L 180.53 54.06 L 181.82 59.4 Z M 222.64 56.06 L 227.64 53.31 L 227.64 58.81 Z M 268.6 54.23 L 274.11 52.72 L 272.82 58.07 Z M 314.31 52.18 L 320.01 51.86 L 317.63 56.82 Z M 359.97 49.89 L 365.64 50.58 L 362.43 55.05 Z M 405.71 47.45 L 411.22 48.92 L 407.41 52.89 Z" fill="#6E9BD8"/>
+  </g>
+  <line x1="32.22" y1="42.75" x2="32.22" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="32.22" y1="268.5" x2="428" y2="268.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <line x1="45.53" y1="268.5" x2="45.53" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="45.53" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">-4</text>
+  <line x1="91.68" y1="268.5" x2="91.68" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="91.68" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">-3</text>
+  <line x1="137.82" y1="268.5" x2="137.82" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="137.82" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">-2</text>
+  <line x1="183.97" y1="268.5" x2="183.97" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="183.97" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">-1</text>
+  <line x1="230.11" y1="268.5" x2="230.11" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="230.11" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">0</text>
+  <line x1="276.26" y1="268.5" x2="276.26" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="276.26" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">1</text>
+  <line x1="322.4" y1="268.5" x2="322.4" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="322.4" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">2</text>
+  <line x1="368.54" y1="268.5" x2="368.54" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="368.54" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">3</text>
+  <line x1="414.69" y1="268.5" x2="414.69" y2="272.5" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="414.69" y="285.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="middle">4</text>
+  <line x1="28.22" y1="255.19" x2="32.22" y2="255.19" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="257.95" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">-3</text>
+  <line x1="28.22" y1="222" x2="32.22" y2="222" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="224.76" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">-2</text>
+  <line x1="28.22" y1="188.81" x2="32.22" y2="188.81" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="191.57" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">-1</text>
+  <line x1="28.22" y1="155.62" x2="32.22" y2="155.62" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="158.38" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">0</text>
+  <line x1="28.22" y1="122.44" x2="32.22" y2="122.44" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="125.2" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">1</text>
+  <line x1="28.22" y1="89.25" x2="32.22" y2="89.25" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="92.01" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">2</text>
+  <line x1="28.22" y1="56.06" x2="32.22" y2="56.06" fill="none" stroke="#C4C4C4" stroke-width="1"/>
+  <text x="24.22" y="58.82" font-family="Helvetica, Arial, sans-serif" font-size="11.5" fill="#FFFFFF" text-anchor="end">3</text>
+  <text x="230.11" y="23.1" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#FFFFFF" text-anchor="middle">A turning flow</text>
+</svg>
