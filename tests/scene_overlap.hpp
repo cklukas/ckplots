@@ -114,6 +114,11 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
     std::size_t order = 0;
     for (const cplot::PlacedItem& placed : cplot::collect_items(scene.root)) {
         ++order;
+        const cplot::Transform& ctm = placed.ctm; // a title moves the whole diagram down
+        const auto moved = [&](std::vector<cplot::Point> points) {
+            for (cplot::Point& p : points) p = ctm.apply(p);
+            return points;
+        };
         if (const auto* text = std::get_if<cplot::TextItem>(&*placed.item)) {
             if (text->text.empty() || text->rotation != 0.0) continue;
             const cplot::TextMetrics m =
@@ -126,19 +131,19 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
             else if (text->halign == cplot::HAlign::Right) x -= m.width;
             if (text->valign == cplot::VAlign::Middle) y = text->pos.y - h / 2.0;
             else if (text->valign == cplot::VAlign::Top) y = text->pos.y;
-            texts.push_back({"text '" + text->text + "'", {x, y, m.width, h}, order});
+            texts.push_back({"text '" + text->text + "'", ctm.apply_bounds({x, y, m.width, h}), order});
         } else if (const auto* line = std::get_if<cplot::PolylineItem>(&*placed.item)) {
-            if (line->style.stroke) strokes.push_back({line->points, order});
+            if (line->style.stroke) strokes.push_back({moved(line->points), order});
         } else if (const auto* segment = std::get_if<cplot::LineItem>(&*placed.item)) {
-            if (segment->style.stroke) strokes.push_back({{segment->a, segment->b}, order});
+            if (segment->style.stroke) strokes.push_back({moved({segment->a, segment->b}), order});
         } else if (const auto* rect = std::get_if<cplot::RectItem>(&*placed.item)) {
             if (rect->style.fill && rect->style.fill->a >= 0.999)
-                backdrops.push_back({"backdrop", rect->rect, order});
+                backdrops.push_back({"backdrop", ctm.apply_bounds(rect->rect), order});
         } else if (const auto* poly = std::get_if<cplot::PolygonItem>(&*placed.item)) {
             // Canvas::arrow_head: a small filled triangle.
             if (poly->points.size() != 3 || !poly->style.fill) continue;
             double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-            for (const cplot::Point p : poly->points) {
+            for (const cplot::Point p : moved(poly->points)) {
                 x0 = std::min(x0, p.x); y0 = std::min(y0, p.y);
                 x1 = std::max(x1, p.x); y1 = std::max(y1, p.y);
             }
