@@ -7,9 +7,11 @@
 #include <cstdlib>
 #include <set>
 #include <sstream>
+#include <string_view>
 
 #include "cworks/app_error.hpp"
 #include "cworks/error.hpp"
+#include "cworks/format.hpp"
 
 namespace cworks {
 
@@ -441,9 +443,12 @@ private:
 double YamlNode::as_double(bool* ok) const {
     if (ok) *ok = false;
     if (type != Type::Scalar) return 0.0;
-    char* end = nullptr;
-    const double v = std::strtod(scalar.c_str(), &end);
-    if (end == scalar.c_str() || *end != '\0') return 0.0;
+    // Not strtod: it reads "1.5" as 1 in a program that has set a locale with a
+    // decimal comma, and takes "nan" and "0x10" for numbers.
+    std::string_view text = scalar;
+    if (text.size() > 1 && text[0] == '+' && text[1] != '-') text.remove_prefix(1);
+    double v = 0.0;
+    if (!parse_double(text, v)) return 0.0;
     if (ok) *ok = true;
     return v;
 }

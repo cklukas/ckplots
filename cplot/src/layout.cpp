@@ -2020,13 +2020,13 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 
         if (area_stacked) {
             const auto& ys = area->y_data();
-            const std::size_t n = ys.size();
-            if (area_pos.size() < n) {
-                area_pos.resize(n, 0.0);
-                area_neg.resize(n, 0.0);
+            const std::size_t count = ys.size();
+            if (area_pos.size() < count) {
+                area_pos.resize(count, 0.0);
+                area_neg.resize(count, 0.0);
             }
-            std::vector<double> base(n, 0.0), top(n, 0.0);
-            for (std::size_t i = 0; i < n; ++i) {
+            std::vector<double> base(count, 0.0), top(count, 0.0);
+            for (std::size_t i = 0; i < count; ++i) {
                 double v = ys[i];
                 if (percent_areas) {
                     const double total = i < area_totals.size() ? area_totals[i] : 0.0;

@@ -17,15 +17,8 @@ namespace {
 
 /// A positive finite decimal, all of `text`.
 std::optional<double> number(std::string_view text) {
-    if (text.empty()) return std::nullopt;
-    std::size_t used = 0;
     double value = 0;
-    try {
-        value = std::stod(std::string(text), &used);
-    } catch (...) {
-        return std::nullopt;
-    }
-    if (used != text.size() || !std::isfinite(value) || !(value > 0)) return std::nullopt;
+    if (!parse_double(text, value) || !(value > 0)) return std::nullopt;
     return value;
 }
 
