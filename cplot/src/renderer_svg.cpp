@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <locale>
 #include <map>
 #include <optional>
 #include <set>
@@ -654,6 +655,7 @@ std::string SvgRenderer::render(const Scene& scene) const {
 
     // The content first: the ids in the document's head are made from it.
     std::ostringstream o;
+    o.imbue(std::locale::classic()); // not the program's: it may group 1500 as 1.500
     if (!scene.meta_generator.empty() || !scene.meta_extra.empty()) {
         o << "  <metadata>";
         if (!scene.meta_generator.empty()) o << escape_xml(scene.meta_generator);

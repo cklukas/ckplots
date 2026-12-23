@@ -6,25 +6,28 @@
 //   ckplots_smoke_diagram FILE                    one input, to repeat a finding
 //
 // Every run on every machine tries the same inputs in the same order. The
-// input being tried is kept in ckplots-smoke-input.bin in the working
-// directory, so after a crash the file holds what caused it.
+// input being tried is kept in a file in the working directory, named after the
+// program, so after a crash the file holds what caused it.
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <system_error>
 #include <vector>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
 
 namespace {
 
-constexpr const char* kCurrent = "ckplots-smoke-input.bin";
+/// Holds the input being tried. Each program has its own: they run side by side.
+std::filesystem::path current_file = "smoke-input.bin";
 /// No input may take this long: a small input that does is a finding too.
 constexpr double kSlowSeconds = 20.0;
 
@@ -52,16 +55,22 @@ std::string read(const std::filesystem::path& path) {
 
 bool run(const std::string& input) {
     {
-        std::ofstream out(kCurrent, std::ios::binary);
+        std::ofstream out(current_file, std::ios::binary);
         out << input;
     }
     const auto started = std::chrono::steady_clock::now();
-    LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
+    try {
+        LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "an exception that is no refusal: %s; the input is in %s\n",
+                     error.what(), current_file.string().c_str());
+        std::exit(1); // the file is kept
+    }
     const double took =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     if (took < kSlowSeconds) return true;
     std::fprintf(stderr, "an input of %zu bytes took %.1f s; it is in %s\n", input.size(), took,
-                 kCurrent);
+                 current_file.string().c_str());
     return false;
 }
 
@@ -111,6 +120,8 @@ std::string mutate(std::string text, const std::vector<std::string>& seeds, Rand
 } // namespace
 
 int main(int argc, char** argv) {
+    current_file = std::filesystem::path(argv[0]).stem();
+    current_file += "-input.bin";
     if (argc == 2) return run(read(argv[1])) ? 0 : 1;
     if (argc != 3) {
         std::fprintf(stderr, "usage: %s ROUNDS SEED_DIRECTORY | %s FILE\n", argv[0], argv[0]);
@@ -133,6 +144,7 @@ int main(int argc, char** argv) {
     const long rounds = std::strtol(argv[1], nullptr, 10);
     for (long round = 0; round < rounds; ++round)
         good = run(mutate(seeds[random.below(seeds.size())], seeds, random)) && good;
-    std::filesystem::remove(kCurrent);
+    std::error_code left_behind; // by a virus scanner that still reads it, say
+    std::filesystem::remove(current_file, left_behind);
     return good ? 0 : 1;
 }
