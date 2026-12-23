@@ -6,8 +6,11 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 #include <cdiagram/error.hpp>
@@ -97,6 +100,32 @@ TEST_CASE("an extension type classifies, joins the catalogue and renders") {
     // Nor does an extension type take options of a type it did not declare.
     options.extension_options = std::string("five");
     CHECK_THROWS_AS(cdiagram::render("boxes 3\n", options), cdiagram::Error);
+}
+
+TEST_CASE("whatever a renderer throws, the caller gets an error of the library") {
+    cdiagram::DiagramExtension faulty;
+    constexpr auto kFaulty = static_cast<cdiagram::DiagramType>(static_cast<int>(kBoxes) + 7);
+    faulty.entry = {kFaulty, cdiagram::DiagramFamily::Layout, "faulty", "faulty", "Faulty",
+                    "Fails.", "Testing errors.", "faulty", "faulty", {}};
+    faulty.render = [](std::string_view source, const cdiagram::RenderOptions&) -> cplot::Scene {
+        if (source.find("memory") != std::string_view::npos) throw std::bad_alloc();
+        throw std::out_of_range("no such key");
+    };
+    cdiagram::register_diagram_type(std::move(faulty));
+    for (const auto& [source, reason] : {std::pair{"faulty\n", "no such key"},
+                                         std::pair{"faulty memory\n", "not enough memory"}}) {
+        std::string said;
+        try {
+            (void)cdiagram::render(source);
+        } catch (const cdiagram::Error& error) {
+            said = error.what();
+        }
+        CHECK(said.find(reason) != std::string::npos);
+        const cworks::Diagnostics checked = cdiagram::check(source);  // promises not to throw
+        REQUIRE(!checked.empty());
+        CHECK(checked.back().severity == cworks::Diagnostic::Severity::Error);
+        CHECK(checked.back().message.find(reason) != std::string::npos);
+    }
 }
 
 TEST_CASE("an extension type cannot take a built-in or a below-range type") {

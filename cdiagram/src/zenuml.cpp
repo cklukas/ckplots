@@ -213,14 +213,19 @@ private:
 
     // -- participants --------------------------------------------------------------
 
-    /// The participant called `name`, which comes into being when it is new.
-    std::size_t participant(std::string_view name, std::string_view label = {}) {
-        const std::string id = unquote(name);
+    /// The participant `id`, which comes into being when it is new, and
+    /// whether it did.
+    std::pair<std::size_t, bool> enter(const std::string& id, const std::string& label) {
         const auto [found, added] = index_.emplace(id, model_.participants.size());
         if (added)
-            model_.participants.push_back(
-                {id, {label.empty() ? id : std::string(label), std::nullopt, line_}, ActorKind::Box});
-        return found->second;
+            model_.participants.push_back({id, {label, std::nullopt, line_}, ActorKind::Box});
+        return {found->second, added};
+    }
+
+    /// The participant called `name` in the source, with or without quotes.
+    std::size_t participant(std::string_view name) {
+        const std::string id = unquote(name);
+        return enter(id, id).first;
     }
 
     /// Who acts at this point: whoever was called last and has not returned.
@@ -410,22 +415,34 @@ private:
                         comment_};
     }
 
+    /// What stands before the `=`: `x`, `Type x`, or the name in quotes.
+    struct Assigned {
+        std::string name;
+        std::string type;
+        /// `Type x` is written the other way round in a diagram.
+        std::string text() const { return type.empty() ? name : name + ": " + type; }
+    };
+    static Assigned read_assigned(const std::string& left) {
+        const std::size_t at = left.find_last_of(" \t");
+        if (left.size() > 1 && left.back() == '"')
+            if (const std::size_t open = left.rfind('"', left.size() - 2); open != std::string::npos)
+                return {unquote(std::string_view(left).substr(open)),
+                        cworks::trim(left.substr(0, open))};
+        if (at == std::string::npos) return {left, {}};
+        return {left.substr(at + 1), cworks::trim(left.substr(0, at))};
+    }
+
     /// `[Type] [x =] [A->][B.]method(…)` or `[x =] new B(…)`, with what it
     /// causes in braces.
     bool call(const std::string& text, bool block) {
         std::string_view rest = text;
-        std::string result;
+        Assigned assigned;
         if (const std::size_t equals = assignment(rest); equals != std::string_view::npos) {
-            // `Type x` is written the other way round in a diagram: `x: Type`.
-            const std::string left = cworks::trim(std::string(rest.substr(0, equals)));
-            const std::size_t space = left.find_last_of(" \t");
-            result = space == std::string::npos
-                         ? left
-                         : left.substr(space + 1) + ": " + cworks::trim(left.substr(0, space));
+            assigned = read_assigned(cworks::trim(std::string(rest.substr(0, equals))));
             rest = rest.substr(skip_spaces(rest, equals + 1));
         }
         if (rest.starts_with("await ")) rest = rest.substr(skip_spaces(rest, 6));
-        if (starts_word(rest, "new")) return create(rest, result, block);
+        if (starts_word(rest, "new")) return create(rest, assigned.name, block);
 
         std::size_t caller = current();
         std::size_t at = 0;
@@ -456,26 +473,26 @@ private:
         if (to && method.empty() && !from) return false;
         if (from) caller = participant(*from);
         const std::size_t callee = to ? participant(*to) : caller;
-        message(caller, callee, std::string(method), result, block, false);
+        message(caller, callee, std::string(method), assigned.text(), block, false);
         return true;
     }
 
-    bool create(std::string_view text, const std::string& result, bool block) {
+    /// `new B(…)`. The object goes by the `name` it is assigned to, else by
+    /// its type.
+    bool create(std::string_view text, const std::string& name, bool block) {
         const std::size_t begin = skip_spaces(text, 3);
         const std::size_t end = name_end(text, begin);
         if (end == begin) return false;
         const std::string type = unquote(text.substr(begin, end - begin));
         const std::string arguments = in_parens(std::string(text.substr(end)));
-        // The object goes by the name it is assigned to.
-        const std::string name = result.substr(0, result.find(':'));
-        const std::string id = name.empty() ? type : name;
-        if (index_.count(id) != 0) {
-            warn("'" + excerpt(id) + "' exists already and is called instead of created");
-        } else {
-            const std::size_t index = participant(id, name.empty() ? type : name + ": " + type);
+        const auto [index, added] =
+            name.empty() ? enter(type, type) : enter(name, name + ": " + type);
+        if (added)
             step(StepKind::Create).actor = index;
-        }
-        message(current(), index_.at(id),
+        else
+            warn("'" + excerpt(name.empty() ? type : name) +
+                 "' exists already and is called instead of created");
+        message(current(), index,
                 "\xC2\xAB" "create" + (arguments.empty() ? "" : "(" + arguments + ")") + "\xC2\xBB",
                 "", block, true);
         return true;

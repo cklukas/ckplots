@@ -87,7 +87,7 @@ struct GanttSection {
 
 struct GanttLink {
     std::size_t task = 0;  ///< index into GanttModel::tasks, each at most once
-    LinkDirective link;
+    LinkDirectivePtr link;
 };
 
 struct GanttModel {

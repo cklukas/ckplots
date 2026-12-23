@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -34,6 +35,8 @@ namespace {
 constexpr const char* kType = "packet";
 constexpr int kLastBit = 65535;
 constexpr double kLabelPad = 12.0;
+/// Bytes of a field's name. A longer text describes the field.
+constexpr std::size_t kLongestName = 200;
 
 struct Field {
     int start = 0;
@@ -178,40 +181,61 @@ cplot::Scene build_packet(const Document& source, const RenderOptions& options) 
     // wide picture. A name that would need more stands upright instead. Labels
     // of several words wrap, and the rows are as high as the tallest needs.
     constexpr double kWidestBit = 36.0;
-    const double bit_width = std::max(4.0, matter.number("bitWidth").value_or(17.0));
+    const double bit_width = std::max(4.0, matter.length("bitWidth").value_or(17.0));
     double cell_w = bit_width;
     std::vector<int> widest(fields.size(), 0); ///< bits of each field's longest piece
     for (const Piece& piece : pieces)
         widest[piece.field] = std::max(widest[piece.field], piece.bits());
+    std::vector<double> words(fields.size());
+    std::vector<bool> is_description(fields.size());
     for (std::size_t i = 0; i < fields.size(); ++i) {
-        const double level = (widest_word(fields[i].label, font) + kLabelPad) / widest[i];
+        words[i] = widest_word(fields[i].label, font);
+        is_description[i] = fields[i].label.plain().size() > kLongestName;
+        const double level = (words[i] + kLabelPad) / widest[i];
         const double turned = (Label(fields[i].label, LabelStyle{font}).height() + 2.0) / widest[i];
         cell_w = std::max(cell_w, level <= std::max(kWidestBit, bit_width) ? level : turned);
     }
 
     // Every piece shows its field's name, as far as it has room for it; at
-    // least the longest one has.
-    double row_h = std::max(16.0, matter.number("rowHeight").value_or(34.0));
-    std::vector<Label> labels;
-    std::vector<bool> upright(pieces.size(), false);
-    for (const Piece& piece : pieces) {
-        const double room = piece.bits() * cell_w - kLabelPad / 2.0;
+    // least the longest one has. A text that is no name but a description
+    // stands there once: repeated in each of a thousand rows it would be the
+    // most of the picture.
+    double row_h = std::max(16.0, matter.length("rowHeight").value_or(34.0));
+    struct Name {
+        Label label;
+        bool upright = false;
+    };
+    std::vector<Name> names;
+    // The pieces of one length share their field's name, laid out once: a
+    // field has three lengths at most, however many rows it covers.
+    std::map<std::pair<std::size_t, int>, std::size_t> laid_out;
+    std::vector<std::size_t> name_of(pieces.size());
+    std::vector<bool> described(fields.size(), false);
+    names.emplace_back(); // no name
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const Piece& piece = pieces[i];
+        const RichText& written = fields[piece.field].label;
         const bool longest = piece.bits() == widest[piece.field];
-        const bool narrow = widest_word(fields[piece.field].label, font) > room;
-        if (narrow && !longest) {
-            labels.emplace_back();
-            continue;
+        if (is_description[piece.field]) {
+            if (!longest || described[piece.field]) continue;
+            described[piece.field] = true;
         }
-        if (Label turned(fields[piece.field].label, LabelStyle{font});
-            narrow && turned.height() <= piece.bits() * cell_w) {
-            upright[labels.size()] = true;
-            row_h = std::max(row_h, turned.width() + 12.0);
-            labels.push_back(std::move(turned));
-            continue;
+        const auto [known, fresh] = laid_out.try_emplace({piece.field, piece.bits()}, names.size());
+        name_of[i] = known->second;
+        if (!fresh) continue;
+        Name& name = names.emplace_back();
+        const double room = piece.bits() * cell_w - kLabelPad / 2.0;
+        if (words[piece.field] > room) {
+            if (!longest) continue;
+            Label turned(written, LabelStyle{font});
+            if (turned.height() <= piece.bits() * cell_w) {
+                row_h = std::max(row_h, turned.width() + 12.0);
+                name = {std::move(turned), true};
+                continue;
+            }
         }
-        labels.emplace_back(fields[piece.field].label,
-                            LabelStyle{font, std::max(room, 1.0), LongWords::Break, 0.0});
-        row_h = std::max(row_h, labels.back().height() + 10.0);
+        name.label = Label(written, LabelStyle{font, std::max(room, 1.0), LongWords::Break, 0.0});
+        row_h = std::max(row_h, name.label.height() + 10.0);
     }
 
     Canvas canvas;
@@ -232,8 +256,9 @@ cplot::Scene build_packet(const Document& source, const RenderOptions& options) 
         cell.stroke = col;
         cell.stroke_width = 1.0;
         canvas.rect(box, cell);
-        labels[i].draw(canvas, {box.x + box.w / 2.0, box.y + row_h / 2.0}, sty.text,
-                       HAlign::Center, VAlign::Middle, upright[i] ? -90.0 : 0.0);
+        const Name& name = names[name_of[i]];
+        name.label.draw(canvas, {box.x + box.w / 2.0, box.y + row_h / 2.0}, sty.text,
+                        HAlign::Center, VAlign::Middle, name.upright ? -90.0 : 0.0);
         std::optional<RectF>& all = bounds[piece.field];
         if (all) {
             const double x = std::min(all->x, box.x);

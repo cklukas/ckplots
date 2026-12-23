@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 namespace cdiagram::detail {
@@ -98,8 +99,8 @@ public:
     /// places that can all move one step the same way and make it smaller. The
     /// best such set is a smallest cut in a network, so the loop finds it,
     /// moves it as far as that pays, and stops when there is none.
-    /// `moves` is how many it may make at most, and what is left of them.
-    void shorten(const std::vector<Pull>& pulls, int& moves);
+    /// `work` is how many steps it may take at most, and what is left of them.
+    void shorten(const std::vector<Pull>& pulls, long long& work);
 
 private:
     bool push(int u, int v, int gap) {
@@ -128,7 +129,11 @@ private:
 /// A network for one smallest cut (Dinic's algorithm).
 class Network {
 public:
-    explicit Network(int nodes) : first_(static_cast<std::size_t>(nodes), -1) {}
+    /// Begin a new one, in the memory of the last.
+    void clear(int nodes) {
+        first_.assign(static_cast<std::size_t>(nodes), -1);
+        links_.clear();
+    }
 
     void link(int u, int v, long long there, long long back) {
         links_.push_back({v, at(first_, u), there});
@@ -138,11 +143,15 @@ public:
     }
 
     /// The nodes on the side of `source` in the smallest cut that has the
-    /// fewest of them.
-    std::vector<char> cut(int source, int sink) {
-        while (levels(source, sink)) {
+    /// fewest of them. There is one such cut only, however the links are
+    /// ordered or split. Every link looked at is taken from `work`; when that
+    /// is used up, the answer is empty.
+    std::vector<char> cut(int source, int sink, long long& work) {
+        work -= count_of(links_);
+        while (levels(source, sink, work)) {
             next_ = first_;
-            while (send(source, sink)) {}
+            while (send(source, sink, work))
+                if (work <= 0) return {};
         }
         std::vector<char> side(first_.size(), 0);
         for (std::size_t i = 0; i < side.size(); ++i) side[i] = level_[i] >= 0;
@@ -156,59 +165,73 @@ private:
         long long room;
     };
 
-    bool levels(int source, int sink) {
+    bool levels(int source, int sink, long long& work) {
         level_.assign(first_.size(), -1);
         at(level_, source) = 0;
-        std::vector<int> queue{source};
-        for (std::size_t head = 0; head < queue.size(); ++head)
-            for (int l = at(first_, queue[head]); l >= 0; l = at(links_, l).next)
+        reached_.assign(1, source);
+        for (std::size_t head = 0; head < reached_.size(); ++head)
+            for (int l = at(first_, reached_[head]); l >= 0; l = at(links_, l).next, --work)
                 if (at(links_, l).room > 0 && at(level_, at(links_, l).to) < 0) {
-                    at(level_, at(links_, l).to) = at(level_, queue[head]) + 1;
-                    queue.push_back(at(links_, l).to);
+                    at(level_, at(links_, l).to) = at(level_, reached_[head]) + 1;
+                    reached_.push_back(at(links_, l).to);
                 }
         return at(level_, sink) >= 0;
     }
 
     /// Send as much as one path takes; the path is kept in a list, not on the
     /// stack, because it can be as long as the diagram is large.
-    bool send(int source, int sink) {
-        std::vector<int> path;
+    bool send(int source, int sink, long long& work) {
+        path_.clear();
         int node = source;
         while (node != sink) {
             int& l = at(next_, node);
-            while (l >= 0 && !(at(links_, l).room > 0 &&
-                               at(level_, at(links_, l).to) == at(level_, node) + 1))
+            for (; l >= 0 && !(at(links_, l).room > 0 &&
+                               at(level_, at(links_, l).to) == at(level_, node) + 1); --work)
                 l = at(links_, l).next;
             if (l >= 0) {
-                path.push_back(l);
+                path_.push_back(l);
                 node = at(links_, l).to;
                 continue;
             }
-            if (path.empty()) return false;
-            node = at(links_, path.back() ^ 1).to;
+            if (path_.empty()) return false;
+            node = at(links_, path_.back() ^ 1).to;
             at(next_, node) = at(links_, at(next_, node)).next;
-            path.pop_back();
+            path_.pop_back();
         }
+        work -= count_of(path_);
         long long amount = kNoWay;
-        for (const int l : path) amount = std::min(amount, at(links_, l).room);
-        for (const int l : path) {
+        for (const int l : path_) amount = std::min(amount, at(links_, l).room);
+        for (const int l : path_) {
             at(links_, l).room -= amount;
             at(links_, l ^ 1).room += amount;
         }
         return true;
     }
 
-    std::vector<int> first_, next_, level_;
+    std::vector<int> first_, next_, level_, reached_, path_;
     std::vector<Link> links_;
 };
 
-void Line::shorten(const std::vector<Pull>& pulls, int& moves) {
+void Line::shorten(const std::vector<Pull>& pulls, long long& work) {
     const int n = count_of(at_);
-    for (; moves > 0; --moves) {
+    // Of the rules about the same two places the widest one holds the others.
+    std::vector<Rule> rules;
+    for (const Rule& rule : rules_)
+        if (rule.active) rules.push_back(rule);
+    std::sort(rules.begin(), rules.end(), [](const Rule& p, const Rule& q) {
+        return std::tie(p.u, p.v, q.gap) < std::tie(q.u, q.v, p.gap);
+    });
+    rules.erase(std::unique(rules.begin(), rules.end(),
+                            [](const Rule& p, const Rule& q) { return p.u == q.u && p.v == q.v; }),
+                rules.end());
+    Network network;
+    std::vector<long long> change;
+    while (work > 0) {
         // What moving a place alone by one step would change, and what two
         // places that are level would lose by parting.
-        std::vector<long long> change(at_.size(), 0);
-        Network network(n + 2);
+        change.assign(at_.size(), 0);
+        network.clear(n + 2);
+        work -= n + count_of(pulls) + count_of(rules);
         const int source = n, sink = n + 1;
         for (const Pull& pull : pulls) {
             const int distance = at(at_, pull.u) - at(at_, pull.v);
@@ -219,14 +242,14 @@ void Line::shorten(const std::vector<Pull>& pulls, int& moves) {
             at(change, pull.u) += distance > 0 ? pull.weight : -pull.weight;
             at(change, pull.v) += distance > 0 ? -pull.weight : pull.weight;
         }
-        for (const Rule& rule : rules_)
-            if (rule.active && at(at_, rule.v) == at(at_, rule.u) + rule.gap)
-                network.link(rule.u, rule.v, kNoWay, 0);
+        for (const Rule& rule : rules)
+            if (at(at_, rule.v) == at(at_, rule.u) + rule.gap) network.link(rule.u, rule.v, kNoWay, 0);
         for (int i = 0; i < n; ++i) {
             if (at(change, i) < 0) network.link(source, i, -at(change, i), 0);
             if (at(change, i) > 0) network.link(i, sink, at(change, i), 0);
         }
-        const std::vector<char> carried = network.cut(source, sink);
+        const std::vector<char> carried = network.cut(source, sink, work);
+        if (carried.empty()) break;
         // As far as every pull goes on getting shorter and every rule holds.
         int step = std::numeric_limits<int>::max();
         bool any = false;
@@ -237,8 +260,8 @@ void Line::shorten(const std::vector<Pull>& pulls, int& moves) {
             const int distance = at(at_, pull.u) - at(at_, pull.v);
             if (at(carried, pull.u) ? distance < 0 : distance > 0) step = std::min(step, std::abs(distance));
         }
-        for (const Rule& rule : rules_)
-            if (rule.active && at(carried, rule.u) && !at(carried, rule.v))
+        for (const Rule& rule : rules)
+            if (at(carried, rule.u) && !at(carried, rule.v))
                 step = std::min(step, at(at_, rule.v) - at(at_, rule.u) - rule.gap);
         if (step == std::numeric_limits<int>::max() || step <= 0) break;
         for (int i = 0; i < n; ++i)
@@ -249,6 +272,45 @@ void Line::shorten(const std::vector<Pull>& pulls, int& moves) {
 }
 
 constexpr bool level(Side side) { return side == Side::Left || side == Side::Right; }
+
+/// The services row by row, or column by column: what stands between two
+/// places of the same one.
+class Shelf {
+public:
+    /// `lines` is where each service stands across the shelves, `places` where
+    /// it stands along them.
+    void fill(const Line& lines, const Line& places, int services) {
+        // Sorted by counting: by place, and those then by line.
+        count(places, services);
+        order_.resize(static_cast<std::size_t>(services));
+        for (int s = services - 1; s >= 0; --s) at(order_, --at(ends_, places[s])) = s;
+        count(lines, services);
+        begins_ = ends_;
+        cells_.resize(static_cast<std::size_t>(services));
+        for (int i = services - 1; i >= 0; --i) {
+            const int s = at(order_, i);
+            at(cells_, --at(begins_, lines[s])) = places[s];
+        }
+    }
+
+    bool between(int line, int from, int to) const {
+        const auto end = cells_.begin() + at(ends_, line);
+        const auto it = std::upper_bound(cells_.begin() + at(begins_, line), end, std::min(from, to));
+        return it != end && *it < std::max(from, to);
+    }
+
+private:
+    /// Per value, how many services have that one or a smaller one.
+    void count(const Line& values, int services) {
+        int most = 0;
+        for (int s = 0; s < services; ++s) most = std::max(most, values[s]);
+        ends_.assign(static_cast<std::size_t>(most) + 1, 0);
+        for (int s = 0; s < services; ++s) ++at(ends_, values[s]);
+        for (int v = 1; v <= most; ++v) at(ends_, v) += at(ends_, v - 1);
+    }
+
+    std::vector<int> order_, begins_, ends_, cells_;
+};
 
 /// A rectangle of the grid that keeps to itself: a group, or services that
 /// have to do with each other and with nothing else beside them.
@@ -305,7 +367,9 @@ private:
     std::vector<std::vector<int>> loose_;  ///< services without any line, by area
     std::vector<Line> line_;           ///< columns and rows
     std::vector<Pull> pulls_[2];
-    int moves_ = 0;                    ///< how often shorten() may still move something
+    long long work_ = 40000000;        ///< how many steps shorten() may still take
+    mutable Shelf rows_, cols_;        ///< for cost()
+    mutable std::vector<int> taken_;   ///< for overlapping()
 };
 
 /// The areas: groups, and within each what belongs together.
@@ -516,6 +580,22 @@ void Placer::state_rules() {
         const Unit self{true, a};
         for (std::vector<Pull>& pulls : pulls_) pulls.push_back({low(self), high(self), 1});
     }
+    // A thousand lines between the same two pull like one that is as strong.
+    for (std::vector<Pull>& pulls : pulls_) {
+        for (Pull& pull : pulls)
+            if (pull.u > pull.v) std::swap(pull.u, pull.v);
+        std::sort(pulls.begin(), pulls.end(), [](const Pull& p, const Pull& q) {
+            return std::tie(p.u, p.v) < std::tie(q.u, q.v);
+        });
+        std::size_t kept = 0;
+        for (const Pull& pull : pulls) {
+            if (kept > 0 && pulls[kept - 1].u == pull.u && pulls[kept - 1].v == pull.v)
+                pulls[kept - 1].weight += pull.weight;
+            else
+                pulls[kept++] = pull;
+        }
+        pulls.resize(kept);
+    }
 }
 
 GridArea Placer::hull(const Unit& u) const {
@@ -534,7 +614,6 @@ GridArea Placer::hull(const Unit& u) const {
 /// The first two children of the same area that share a cell, looking into the
 /// innermost areas first.
 bool Placer::overlapping(Unit& a, Unit& b) const {
-    std::map<std::pair<int, int>, int> taken;
     std::vector<GridArea> hulls;
     for (int i = 0; i < count_of(areas_); ++i) hulls.push_back(hull({true, i}));
     const auto meet = [](const GridArea& p, const GridArea& q) {
@@ -542,13 +621,20 @@ bool Placer::overlapping(Unit& a, Unit& b) const {
     };
     for (const int i : deepest_first_) {
         const Area& area = at(areas_, i);
-        taken.clear();
+        // Who stands in which cell, in a table with room for twice as many.
+        std::size_t slots = 16;
+        while (slots < 2 * area.services.size()) slots *= 2;
+        taken_.assign(slots, -1);
         for (const int s : area.services) {
-            const auto [it, fresh] = taken.insert({{line_[0][s], line_[1][s]}, s});
-            if (fresh) continue;
-            a = {false, it->second};
-            b = {false, s};
-            return true;
+            const int x = line_[0][s], y = line_[1][s];
+            std::size_t slot = static_cast<std::size_t>(x) * 40503U + static_cast<std::size_t>(y);
+            for (slot %= slots; taken_[slot] >= 0; slot = (slot + 1) % slots)
+                if (line_[0][taken_[slot]] == x && line_[1][taken_[slot]] == y) {
+                    a = {false, taken_[slot]};
+                    b = {false, s};
+                    return true;
+                }
+            taken_[slot] = s;
         }
         for (std::size_t k = 0; k < area.areas.size(); ++k) {
             const GridArea& own = at(hulls, area.areas[k]);
@@ -573,18 +659,8 @@ bool Placer::overlapping(Unit& a, Unit& b) const {
 long long Placer::cost() const {
     const Line& x = line_[0];
     const Line& y = line_[1];
-    std::vector<std::pair<int, int>> by_row, by_col;  // for "is anything between?"
-    for (int s = 0; s < services_; ++s) {
-        by_row.push_back({y[s], x[s]});
-        by_col.push_back({x[s], y[s]});
-    }
-    std::sort(by_row.begin(), by_row.end());
-    std::sort(by_col.begin(), by_col.end());
-    const auto between = [](const std::vector<std::pair<int, int>>& cells, int line, int from, int to) {
-        const int lo = std::min(from, to), hi = std::max(from, to);
-        const auto it = std::upper_bound(cells.begin(), cells.end(), std::pair{line, lo});
-        return it != cells.end() && it->first == line && it->second < hi;
-    };
+    rows_.fill(y, x, services_);
+    cols_.fill(x, y, services_);
     long long total = 0;
     for (const PlaceEdge& edge : in_.edges) {
         const int a = edge.from.service, b = edge.to.service;
@@ -597,13 +673,13 @@ long long Placer::cost() const {
             const int off = leaves_level ? dy : dx, length = leaves_level ? dx : dy;
             total += 2 * length;
             if (off > 0) total += 12 + 4 * off;
-            else if (leaves_level ? between(by_row, y[a], x[a], x[b]) : between(by_col, x[a], y[a], y[b]))
+            else if (leaves_level ? rows_.between(y[a], x[a], x[b]) : cols_.between(x[a], y[a], y[b]))
                 total += 28;
         } else {
             total += 2 * (dx + dy);
             const int corner_x = leaves_level ? x[b] : x[a], corner_y = leaves_level ? y[a] : y[b];
-            if (between(by_row, corner_y, corner_x, leaves_level ? x[a] : x[b])) total += 16;
-            if (between(by_col, corner_x, corner_y, leaves_level ? y[b] : y[a])) total += 16;
+            if (rows_.between(corner_y, corner_x, leaves_level ? x[a] : x[b])) total += 16;
+            if (cols_.between(corner_x, corner_y, leaves_level ? y[b] : y[a])) total += 16;
         }
     }
     const GridArea whole = hull({true, 0});
@@ -696,7 +772,7 @@ void Placer::separate(const Unit& a, const Unit& b) {
 }
 
 void Placer::shorten() {
-    for (int axis = 0; axis < 2; ++axis) line_[static_cast<std::size_t>(axis)].shorten(pulls_[axis], moves_);
+    for (int axis = 0; axis < 2; ++axis) line_[static_cast<std::size_t>(axis)].shorten(pulls_[axis], work_);
 }
 
 /// Whether the side at which edge `e` leaves (or arrives) agrees with the places.
@@ -766,8 +842,6 @@ void Placer::place_in_rows() {
 PlaceResult Placer::run() {
     build_areas();
     state_rules();
-    // One move costs about as much as the diagram is large.
-    moves_ = std::clamp(3000000 / (services_ + edges() + 1), 100, 4000);
     shorten();
     // Separating two things moves others, which may then need separating; each
     // time one more rule holds for good. The bound is for sources that keep

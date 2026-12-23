@@ -56,6 +56,21 @@ the element. A call of a script (`click id call f()`) is reported: a picture
 runs none. An address that would run a script, such as `javascript:…`, is left
 out with a warning.
 
+### Limits
+
+A diagram of up to 64 KiB takes about a second and 200 MB at most, or it is
+refused with an error that names its type, the line where there is one, and the
+limit. These hold in every type, and what is beyond them is reported and left
+out:
+
+| What | At most |
+| --- | --- |
+| A size or a distance in `config`, such as `actorMargin` or `bitWidth` | 10000 px |
+| `width` and `height` of a chart, and a width at which text wraps | 100000 px |
+| `stroke-width` | 100 px |
+| `stroke-dasharray` | 16 numbers |
+| The addresses and tooltips of all links in the picture, each counted for every element that has it | 1 MB; the elements after that have no link |
+
 ### The SVG
 
 The root element has `role="img"`, or `role="graphics-document document"` when
@@ -231,7 +246,7 @@ composite states, regions and states with notes beside them.
 | `@Actor A`, `@Boundary`, `@Control`, `@Entity`, `@Database`, `@Queue` | Drawn with that symbol. Any other annotation, such as `@Lambda`, is reported and drawn as a box. |
 | `A.method(…)`, `A->B.method(…)`, `method(…)` | A call; with `{ … }`, everything inside is done by the callee. |
 | `A->B: text` | An asynchronous message. |
-| `new A(…)`, `a = new A(…)` | Creates the participant at that point. |
+| `new A(…)`, `a = new A(…)`, `"an a" = new A(…)` | Creates the participant at that point. |
 | `x = A.m()`, `Type x = A.m()`, `return x`, `@return`, `@reply` | A dashed message back. |
 | `if`/`else if`/`else`, `while`, `for`, `forEach`, `loop`, `opt`, `par`, `try`/`catch`/`finally`, `critical` | Frames, nested as well. |
 | `// comment` | Drawn in italics over the message or frame after it. |
@@ -261,7 +276,7 @@ composite states, regions and states with notes beside them.
 | --- | --- |
 | `x-axis a --> b`, `y-axis a --> b`, `quadrant-1` to `quadrant-4` | Yes, quoted or not. Without points the texts stand in the middle of their quadrants. |
 | `Name: [x, y]` | A coordinate outside 0 to 1 is an error. A name that cannot stand clearly at its own circle is joined to it by a line. One without any room is left out, with a warning. |
-| `radius`, `color`, `stroke-color`, `stroke-width`, `classDef`, `:::class` | Yes. An unknown property or class is reported. |
+| `radius` (up to 250 px), `color`, `stroke-color`, `stroke-width`, `classDef`, `:::class` | Yes. An unknown property or class is reported. |
 
 ## XY chart
 
@@ -307,7 +322,9 @@ where they cross.
 | `config.packet` | `bitOrder` (`ascending descending`), `bitWidth bitsPerRow rowHeight showBits` |
 
 Fields grow until each name fits: the bits become wider first, then the rows
-higher. A name too long for a field of a few bits stands upright.
+higher. A name too long for a field of a few bits stands upright. A field that
+goes on in further rows has its name in each of them; a text of more than 200
+bytes stands in the longest one only.
 
 ## Gantt
 
@@ -456,6 +473,13 @@ A commit without an `id` has no label; Mermaid makes one up at random.
 
 Connections run at right angles and around the blocks between their ends. Where
 that needs room, the gap between the blocks grows.
+
+This also holds for architecture and C4 diagrams, and so does the limit: for
+each connection the way with the fewest bends and crossings is looked for. In a
+diagram with a thousand connections or more, the later ones take the first way
+there is, whatever they cross; when not even that is found in time, the diagram
+is refused. Lines that cross more than 10000 times are drawn without the gaps
+that show which one passes over another, with a warning.
 
 ## Architecture diagram
 

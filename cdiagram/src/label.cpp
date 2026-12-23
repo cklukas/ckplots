@@ -365,9 +365,11 @@ private:
 
     /// Read the tag at `i`; `i` itself when it is a character after all.
     std::size_t tag(std::size_t i) {
-        if (text_.compare(i, 4, "<!--") == 0) {
+        if (!open_comment_ && text_.compare(i, 4, "<!--") == 0) {
             const std::size_t end = text_.find("-->", i + 4);
             if (end != std::string_view::npos) return end + 3;
+            // Nor does a later one end.
+            open_comment_ = true;
         }
         Tag tag;
         if (!read_tag(text_, i, tag) || tag.capitalized) return i;
@@ -447,6 +449,7 @@ private:
     std::set<std::string, std::less<>> end_tags_;
     std::string icon_;
     bool shown_ = false;
+    bool open_comment_ = false; ///< a comment was met that never ends
 };
 
 // -- Markdown emphasis --------------------------------------------------------

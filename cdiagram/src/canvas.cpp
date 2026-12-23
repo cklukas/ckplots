@@ -203,42 +203,94 @@ bool stretch_inside(Point p, Point q, const RectF& box, double& t0, double& t1) 
 
 } // namespace
 
+namespace {
+
+/// One straight stretch of a route, and what the gaps have left of it.
+class Leg {
+public:
+    struct Part {
+        Point from, to;
+    };
+
+    Leg(Point p, Point q)
+        : upright_(std::abs(q.y - p.y) > std::abs(q.x - p.x)),
+          sign_(upright_ ? (q.y < p.y ? -1.0 : 1.0) : (q.x < p.x ? -1.0 : 1.0)), parts_{{p, q}} {}
+
+    /// Take away what lies in `box`. Tells whether that reaches the point
+    /// where the stretch begins, and the one where it ends.
+    void cut(const RectF& box, bool& at_begin, bool& at_end) {
+        const double lo = upright_ ? box.y : box.x, hi = lo + (upright_ ? box.h : box.w);
+        const double before = sign_ > 0.0 ? lo : -hi, behind = sign_ > 0.0 ? hi : -lo;
+        // The parts lie one behind the other, so only those beside the box
+        // have to be looked at: a line may cross a thousand others.
+        auto part = std::partition_point(parts_.begin(), parts_.end(),
+                                         [&](const Part& one) { return along(one.to) < before; });
+        while (part != parts_.end() && along(part->from) <= behind) {
+            const Point p = part->from, q = part->to;
+            double t0 = 0.0, t1 = 1.0;
+            if (!stretch_inside(p, q, box, t0, t1)) {
+                ++part;
+                continue;
+            }
+            const auto at = [&](double t) { return Point{p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t}; };
+            const bool front = t0 > 0.0, back = t1 < 1.0;
+            if (!front && part == parts_.begin() && begins_) at_begin = true, begins_ = false;
+            if (!back && part + 1 == parts_.end() && ends_) at_end = true, ends_ = false;
+            if (front && back) {
+                part->to = at(t0);
+                part = parts_.insert(part + 1, {at(t1), q}) + 1;
+            } else if (front) {
+                (part++)->to = at(t0);
+            } else if (back) {
+                (part++)->from = at(t1);
+            } else {
+                part = parts_.erase(part);
+            }
+        }
+    }
+
+    const std::vector<Part>& parts() const { return parts_; }
+
+private:
+    double along(Point at) const { return sign_ * (upright_ ? at.y : at.x); }
+
+    bool upright_;
+    double sign_;
+    std::vector<Part> parts_;
+    bool begins_ = true, ends_ = true;  ///< the first part begins, the last one ends, where the stretch does
+};
+
+} // namespace
+
 std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
                                             const std::vector<RectF>& gaps, double pad) {
-    std::vector<std::vector<Point>> pieces{route};
+    std::vector<Leg> legs;
+    // Whether the line still goes on from each stretch to the next one.
+    std::vector<bool> goes_on(route.size(), true);
+    bool whole = true;
     for (const RectF& gap : gaps) {
         if (gap.w <= 0.0 || gap.h <= 0.0) continue;
         const RectF box{gap.x - pad, gap.y - pad, gap.w + 2.0 * pad, gap.h + 2.0 * pad};
-        std::vector<std::vector<Point>> left;
-        for (const std::vector<Point>& way : pieces) {
-            if (way.empty()) continue;
-            std::vector<Point> piece{way.front()};
-            const auto finish = [&] {
-                if (piece.size() > 1) left.push_back(piece);
-                piece.clear();
-            };
-            for (std::size_t i = 0; i + 1 < way.size(); ++i) {
-                const Point p = way[i], q = way[i + 1];
-                double t0 = 0.0, t1 = 1.0;
-                if (!stretch_inside(p, q, box, t0, t1)) {
-                    if (piece.empty()) piece.push_back(p);
-                    piece.push_back(q);
-                    continue;
-                }
-                const auto at = [&](double t) {
-                    return Point{p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t};
-                };
-                if (t0 > 0.0) {
-                    if (piece.empty()) piece.push_back(p);
-                    piece.push_back(at(t0));
-                }
-                finish();
-                if (t1 < 1.0) piece = {at(t1), q};
-            }
-            finish();
+        if (std::exchange(whole, false))
+            for (std::size_t i = 0; i + 1 < route.size(); ++i) legs.emplace_back(route[i], route[i + 1]);
+        for (std::size_t i = 0; i < legs.size(); ++i) {
+            const auto [left, right] = std::minmax(route[i].x, route[i + 1].x);
+            const auto [top, bottom] = std::minmax(route[i].y, route[i + 1].y);
+            if (right < box.x || left > box.x + box.w || bottom < box.y || top > box.y + box.h) continue;
+            bool at_begin = false, at_end = false;
+            legs[i].cut(box, at_begin, at_end);
+            if (at_begin) goes_on[i] = false;
+            if (at_end) goes_on[i + 1] = false;
         }
-        pieces = std::move(left);
     }
+    if (whole) return {route};
+    std::vector<std::vector<Point>> pieces;
+    for (std::size_t i = 0; i < legs.size(); ++i)
+        for (std::size_t k = 0; k < legs[i].parts().size(); ++k) {
+            const Leg::Part& part = legs[i].parts()[k];
+            if (k > 0 || i == 0 || !goes_on[i]) pieces.push_back({part.from});
+            pieces.back().push_back(part.to);
+        }
     return pieces;
 }
 
@@ -360,6 +412,14 @@ void Canvas::arrow_head(Point tip, Point from, double length, double spread, Col
 
 void Canvas::add_link(RectF box, std::string href, std::string link_title, std::string target) {
     if (href.empty()) return;
+    // More than a source has room for, when it writes every address once.
+    constexpr std::size_t kMostLinkText = 1000000;
+    const std::size_t size = href.size() + link_title.size() + target.size();
+    if (links_left_out_ > 0 || size > kMostLinkText - link_text_) {
+        ++links_left_out_;
+        return;
+    }
+    link_text_ += size;
     links_.push_back(
         cplot::LinkRegion{box, std::move(href), std::move(link_title), std::move(target)});
 }
@@ -377,6 +437,11 @@ cplot::Scene Canvas::bake() const {
     // the items in the order they were drawn.
     scene.root.add(items_);
     scene.root.link_regions = links_;
+    if (links_left_out_ > 0)
+        scene.diagnostics.push_back(
+            {cworks::Diagnostic::Severity::Warning,
+             "the addresses and tooltips of all links together take more than 1 MB; the last " +
+                 std::to_string(links_left_out_) + " of the elements have no link"});
     return scene;
 }
 

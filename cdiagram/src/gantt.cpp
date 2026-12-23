@@ -741,7 +741,7 @@ cplot::Scene build_gantt(const Document& document, const RenderOptions& options)
         for (std::size_t i = 0; i < boxes.size(); ++i)
             options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, boxes[i]});
     for (const GanttLink& link : model.links)
-        canvas.add_link(link_boxes[link.task], link.link.href, link.link.title, link.link.target);
+        canvas.add_link(link_boxes[link.task], link.link->href, link.link->title, link.link->target);
     return canvas.bake();
 }
 

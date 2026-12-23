@@ -24,6 +24,12 @@
 
 namespace cdiagram::detail {
 
+/// The largest size and distance a diagram may be told, and the largest
+/// canvas and width of a text, in pixels. More is a typing error: it would make
+/// a picture that nobody can open, and beyond the range of the coordinates none.
+inline constexpr double kLargestLength = 10000.0;
+inline constexpr double kLargestCanvas = 100000.0;
+
 class FrontMatter {
 public:
     /// `config_section` names the diagram's block under `config:` (e.g.
@@ -58,6 +64,11 @@ public:
     /// config.<section>.<key> as a width text wraps at, in pixels: `fallback`
     /// when the key is absent or not a positive number.
     double wrap_width(std::string_view key, double fallback) const;
+
+    /// config.<section>.<key> as the size of something in the picture or the
+    /// distance between two things, in pixels: nothing when the key is absent,
+    /// or, with a message, when no picture can have it.
+    std::optional<double> length(std::string_view key) const;
 
     /// config.<section>.<key> as a canvas dimension in pixels: `fallback`
     /// when the key is absent, non-numeric, or too small to lay out.

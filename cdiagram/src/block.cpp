@@ -358,8 +358,9 @@ private:
                 return end;
             };
             graph_.edges.push_back({end_of(edge.from), end_of(edge.to),
-                                    {edge_labels_.back().width(), edge_labels_.back().height()}});
+                                    {edge_labels_.back().width(), edge_labels_.back().height()}, edge.line});
         }
+        graph_.type = source_.type_name();
         layout_ = layout_ortho(graph_);
     }
 
@@ -519,7 +520,7 @@ private:
     }
 
     void draw_edges() {
-        const std::vector<std::vector<RectF>> jumps = line_jumps(routes_);
+        const std::vector<std::vector<RectF>> jumps = line_jumps(routes_, options_, source_.type_name());
         for (std::size_t k = 0; k < drawn_.size(); ++k) {
             const Edge& edge = *drawn_[k];
             const std::vector<Point>& route = routes_[k];

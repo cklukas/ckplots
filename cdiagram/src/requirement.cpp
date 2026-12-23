@@ -189,8 +189,7 @@ private:
         const std::size_t mark = find_unquoted(text, ":::");
         const std::size_t index = node(text.substr(0, mark), line);
         if (mark != std::string::npos)
-            (void)take_class_annotations(model_.nodes[index].name + text.substr(mark),
-                                         model_.styles, line);
+            assign_annotations(model_.nodes[index].name + text.substr(mark), model_.styles, line);
         return index;
     }
 

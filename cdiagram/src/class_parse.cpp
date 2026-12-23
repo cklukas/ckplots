@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <utility>
 
 #include <cworks/app_error.hpp>
@@ -146,7 +147,7 @@ private:
         std::size_t line = 0;
         const char* what = "";
         std::optional<StyleProps> props{};
-        std::string style_class{};
+        StyleClassesPtr style_classes{};
         std::optional<LinkDirective> link{};
         std::optional<std::size_t> note{};
     };
@@ -188,14 +189,20 @@ private:
         if (found.generic.empty()) found.generic = end.generic;
         else if (!end.generic.empty() && end.generic != found.generic)
             warn(line_, "class '" + found.name + "' has the type '" + excerpt(found.generic) + "' already (kept)");
-        for (const std::string& style_class : end.style_classes)
-            refer(found.name, "").style_class = style_class;
+        give(found.name, end.style_classes);
         return found;
     }
 
     Reference& refer(const std::string& name, const char* what) {
         references_.push_back({name, line_, what});
         return references_.back();
+    }
+
+    /// `:::a:::b` behind a name.
+    void give(const std::string& name, const std::vector<std::string>& style_classes) {
+        if (style_classes.empty()) return;
+        refer(name, "").style_classes =
+            std::make_shared<const StyleClasses>(StyleClasses{style_classes, line_});
     }
 
     std::optional<Endpoint> take_endpoint(StatementCursor& cursor) const {
@@ -413,7 +420,7 @@ private:
                 std::vector<std::string> names;
                 take_style_classes(cursor, names);
                 if (names.empty()) return true;
-                for (const std::string& name : names) refer(one.name, "").style_class = name;
+                give(one.name, names);
             } else if (cursor.sees("<<")) {
                 const std::size_t close = cursor.rest().find(">>");
                 if (close == std::string_view::npos) return true;
@@ -563,9 +570,8 @@ private:
                 parse_style_props(rest, options_, document_.type_name(), line_, StyleVocabulary::WithFont);
             for (const std::string& name : names) refer(name, "style").props = props;
         } else {
-            for (const std::string& name : names)
-                for (const std::string& style_class : split_commas(rest))
-                    refer(name, "cssClass").style_class = style_class;
+            const auto given = std::make_shared<const StyleClasses>(StyleClasses{split_commas(rest), line_});
+            for (const std::string& name : names) refer(name, "cssClass").style_classes = given;
         }
         return true;
     }
@@ -662,7 +668,7 @@ private:
         const auto found = by_name_.find(reference.name);
         const bool is_class = found != by_name_.end();
         const bool is_space = !is_class && space_by_path_.count(reference.name) != 0;
-        if (!is_class && !(is_space && (reference.props || !reference.style_class.empty()))) {
+        if (!is_class && !(is_space && (reference.props || reference.style_classes))) {
             warn(reference.line, std::string("'") + reference.what + " " + excerpt(reference.name) +
                                      "' names no class of the diagram" +
                                      (reference.note ? " (drawn on its own)" : " (ignored)"));
@@ -670,7 +676,7 @@ private:
         }
         StyleSheet& sheet = is_class ? model_.styles : model_.space_styles;
         if (reference.props) sheet.style(reference.name, *reference.props);
-        if (!reference.style_class.empty()) sheet.assign(reference.name, reference.style_class, reference.line);
+        if (reference.style_classes) sheet.assign(reference.name, reference.style_classes);
         if (reference.note) model_.notes[*reference.note].target = static_cast<int>(found->second);
         if (reference.link && !model_.links.insert_or_assign(reference.name, *reference.link).second)
             warn(reference.line, "class '" + reference.name + "' has another link already; this one counts");
