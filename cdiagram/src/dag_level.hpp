@@ -77,6 +77,10 @@ struct Edge {
     Extent label{};
     Extent from_label{};
     Extent to_label{};
+    /// How far the marks at its two ends reach along it, 0 = nothing to keep
+    /// the line straight for.
+    double from_mark = 0.0;
+    double to_mark = 0.0;
     int min_length = 1;
     /// StepBefore goes across the flow first and along it then, StepAfter the
     /// other way round.
@@ -110,5 +114,9 @@ struct Layout {
 /// Lay out `graph`. Edges with an end in an empty cluster, or that join a
 /// cluster with its own contents, get no route.
 Layout lay_out(const Graph& graph, const Spacing& spacing);
+
+/// How long the side of a node has to be along the flow for these self-loops,
+/// from the innermost out, to pass around each other's labels.
+double loop_side(const std::vector<Edge>& loops);
 
 } // namespace cdiagram::detail::level

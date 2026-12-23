@@ -89,6 +89,49 @@ without a word.
 A placeholder, a link nobody can follow or a word nobody can read never
 disappears silently: `check` reports each with its line.
 
+## Class diagram
+
+| Syntax | Support |
+| --- | --- |
+| `class Name`, `Name`, `` `Any name!` ``, `my-class`, `App.Core`, `std::string`, Unicode | Yes. |
+| `class Name["Label"]`, `Name~T~`, `Name~Map~K, List~V~~~` | Yes; `~…~` is drawn as `<…>`, nested as well. The type parameters are no part of the name. |
+| `class Name { members }`, `Name : member` | Yes; the body may stand on one line. A member with parentheses is a method. |
+| `+` `-` `#` `~` in front of a member, `$` and `*` behind it | Drawn; a static member is underlined, an abstract one is italic. |
+| `method(args) Type`, `method(args) : Type`, `method()$ Type`, `method() Type$` | Drawn as `method(args) : Type`. |
+| `<<annotation>>` in the body, on a line of its own, behind the class | Yes, several of them as well. |
+| `namespace A { … }`, `namespace A["Label"]`, `namespace A.B.C`, nested blocks | Frames, nested up to 24 deep. `class.hierarchicalNamespaces: false` draws each by itself under its full name. |
+| `<\|--` `*--` `o--` `<--` `--` and the same with `..`, in both directions, with a mark at both ends | Yes, any combination of marks. |
+| `A ()-- B`, `A --() B` | A ring on the class, one for each relation. |
+| `A "1" --> "0..*" B : label` | Each text at its own end. |
+| `A --> A` | A loop at the side of the box. |
+| `note "text"`, `note for Name "text"` | Yes; a note about a class hangs on it by a dotted line. |
+| `direction TB\|BT\|LR\|RL` | For the whole diagram; in a namespace it is reported. |
+| `link Name "…"`, `click Name href "…"` | See [Links](#links). `callback` and `click Name call …` are reported. |
+| `style`, `classDef`, `cssClass`, `:::name`, `classDef default` | Yes, for classes; `style` and `cssClass` for namespaces as well. |
+| `config.class` | `diagramPadding hideEmptyMembersBox hierarchicalNamespaces nodeSpacing padding rankSpacing` |
+
+`A --oB` is a line to a class `oB`; write `A --o B` for an aggregation.
+
+## Entity-relationship diagram
+
+| Syntax | Support |
+| --- | --- |
+| `NAME`, `LINE-ITEM`, `"Any **name**"`, Unicode | Yes; a text in quotes is Markdown, as in an alias. |
+| `p[Person]`, `a["Customer Account"]` | The text in brackets is drawn, the name stays the one relations use. |
+| `NAME { type name PK, FK "comment" }` | A table of type, name, keys (`PK`, `FK`, `UK`) and comment. |
+| Types such as `string(99)`, `decimal(10, 2)`, `int[]`, `string?`, `List~int~` | Yes. |
+| `\|\|` `\|o` `}o` `}\|` in either spelling, on either side | Crow's feet: only one, zero or one, zero or more, one or more. |
+| `one or zero`, `zero or one`, `one or more`, `one or many`, `many(1)`, `1+`, `zero or more`, `zero or many`, `many(0)`, `0+`, `only one`, `1`, `one`, `many` | The same in words. |
+| `--`, `to` | An identifying relation, a solid line. |
+| `..`, `.-`, `-.`, `optionally to` | A non-identifying one, a dashed line. |
+| `A \|\|--\|\| B`, `A \|\|--\|\| B : label`, `: "label"` | The label is optional here; Mermaid asks for one. |
+| `A \|\|--o{ A : label` | A loop at the side of the entity. |
+| `subgraph id [title] … end`, nested, with its own `direction`; relations to and from it | Yes. |
+| `direction TB\|BT\|LR\|RL` | Yes. |
+| `style`, `classDef`, `class`, `:::name`, `classDef default` | Yes; `fill` colours the title's band of an entity with attributes, and the whole box of one without. |
+| `click NAME "https://…"` | See [Links](#links). |
+| `config.er` | `diagramPadding entityPadding fontSize layoutDirection minEntityHeight minEntityWidth nodeSpacing rankSpacing` |
+
 ## Sequence diagram
 
 | Syntax | Support |
