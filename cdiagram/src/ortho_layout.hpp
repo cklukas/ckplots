@@ -111,14 +111,11 @@ void meet_outline(std::vector<Point>& route, bool at_front, Point center,
 /// Whether a route comes into `rect`, or closer to it than `clearance`.
 bool runs_through(const std::vector<Point>& route, const RectF& rect, double clearance = 0.0);
 
-/// The `texts` a route runs through: the title of a frame has its place beside
-/// the lines, and where widening the frame gave it none, the line is
-/// interrupted at the height of the text and goes on below it.
-std::vector<RectF> texts_under(const std::vector<Point>& route, const std::vector<RectF>& texts);
-
 /// Where one route crosses another: for each route the places at which it has
 /// to be interrupted so that the other visibly passes over it. It is the
-/// horizontal line that gives way.
+/// horizontal line that gives way, or the vertical one where the horizontal one
+/// is about to end: a piece of line has to be left there for its arrowhead to
+/// stand on. Where both are, they simply cross.
 std::vector<std::vector<RectF>> line_jumps(const std::vector<std::vector<Point>>& routes);
 
 } // namespace cdiagram::detail

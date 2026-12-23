@@ -530,7 +530,6 @@ private:
             line.stroke_width = edge.stroke == Stroke::Thick ? 3.0 : 1.4;
             if (edge.stroke == Stroke::Dotted) line.dash = cplot::DashPattern{{3.0, 3.0}};
             std::vector<RectF> gaps = jumps[k];
-            for (const RectF& text : texts_under(route, titles_)) gaps.push_back(text);
             const RectF label = moved(layout_.label_rects[k]);
             const bool labelled = !edge_labels_[k].empty();
             if (labelled) gaps.push_back(label);

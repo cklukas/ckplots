@@ -557,7 +557,6 @@ private:
             line.stroke = stroke;
             line.stroke_width = 1.3;
             std::vector<RectF> gaps = jumps[k];
-            for (const RectF& text : texts_under(route, title_places_)) gaps.push_back(text);
             if (label_places_[k].w > 0.0) gaps.push_back(label_places_[k]);
             std::vector<Point> drawn = route;
             if (relation.head_at_end) drawn = retract_end(std::move(drawn), 8.0);

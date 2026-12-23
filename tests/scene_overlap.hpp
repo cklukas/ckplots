@@ -14,7 +14,13 @@
 //   * no line runs through a text, not even through its own label: it has to
 //     stop beside it, or the text has to have an opaque backdrop;
 //   * a connection runs through no node but the two it joins;
-//   * no arrowhead is hidden under a node.
+//   * no arrowhead is hidden under a node;
+//   * a connection can be followed from end to end: at both ends, and so at
+//     every mark drawn there, begins a piece of line long enough to see, and
+//     where the line is interrupted for a text it goes on beyond the text in
+//     the direction it had before;
+//   * an arrowhead stands at the end of a line that leads into it, whether or
+//     not the diagram reports its connections.
 //
 // Usage:
 //
@@ -89,6 +95,130 @@ inline bool runs_through(cplot::Point p, cplot::Point q, const cplot::RectF& r) 
     return clip(p.x, q.x - p.x, r.x, r.x + r.w) && clip(p.y, q.y - p.y, r.y, r.y + r.h);
 }
 
+/// A line by the distance from its start.
+class Track {
+public:
+    explicit Track(const std::vector<cplot::Point>& points) : points_(points), at_{0.0} {
+        for (std::size_t i = 0; i + 1 < points_.size(); ++i)
+            at_.push_back(at_.back() + distance(points_[i], points_[i + 1]));
+    }
+    static double distance(cplot::Point p, cplot::Point q) {
+        return std::sqrt((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y));
+    }
+    double length() const { return at_.back(); }
+    cplot::Point at(double s) const {
+        std::size_t i = 0;
+        while (i + 2 < points_.size() && at_[i + 1] < s) ++i;
+        const double step = at_[i + 1] - at_[i];
+        const double t = step > 0.0 ? std::clamp((s - at_[i]) / step, 0.0, 1.0) : 0.0;
+        return {points_[i].x + (points_[i + 1].x - points_[i].x) * t,
+                points_[i].y + (points_[i + 1].y - points_[i].y) * t};
+    }
+    /// How far `p` is from the line.
+    struct Foot {
+        double away = 1e300;
+        double s = 0.0;  ///< the nearest place on the line
+    };
+    Foot foot(cplot::Point p) const {
+        Foot best;
+        for (std::size_t i = 0; i + 1 < points_.size(); ++i) {
+            const double dx = points_[i + 1].x - points_[i].x, dy = points_[i + 1].y - points_[i].y;
+            const double square = dx * dx + dy * dy;
+            const double t =
+                square > 0.0 ? std::clamp(((p.x - points_[i].x) * dx + (p.y - points_[i].y) * dy) / square, 0.0, 1.0)
+                             : 0.0;
+            const double away = distance(p, {points_[i].x + dx * t, points_[i].y + dy * t});
+            if (away < best.away) best = {away, at_[i] + (at_[i + 1] - at_[i]) * t};
+        }
+        return best;
+    }
+
+private:
+    std::vector<cplot::Point> points_;
+    std::vector<double> at_;
+};
+
+/// A visible piece of a line, from and to a distance from its start.
+struct Piece {
+    double from = 0.0;
+    double to = 0.0;
+};
+
+/// The parts of `track` that are drawn: the strokes that lie on it.
+inline std::vector<Piece> visible_pieces(const Track& track, const std::vector<Stroke>& strokes) {
+    constexpr double kOn = 0.75;    // a stroke lies on the line
+    constexpr double kJoin = 1.0;   // two strokes touch
+    std::vector<Piece> pieces;
+    for (const Stroke& stroke : strokes) {
+        Piece piece{1e300, -1e300};
+        bool on = true;
+        const auto look = [&](cplot::Point p) {
+            const Track::Foot foot = track.foot(p);
+            on = on && foot.away <= kOn;
+            piece = {std::min(piece.from, foot.s), std::max(piece.to, foot.s)};
+        };
+        for (std::size_t i = 0; i < stroke.points.size() && on; ++i) {
+            look(stroke.points[i]);
+            if (i > 0) look({(stroke.points[i - 1].x + stroke.points[i].x) / 2.0,
+                             (stroke.points[i - 1].y + stroke.points[i].y) / 2.0});
+        }
+        if (on) pieces.push_back(piece);
+    }
+    std::sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.from < b.from; });
+    std::vector<Piece> joined;
+    for (const Piece& piece : pieces) {
+        if (!joined.empty() && piece.from <= joined.back().to + kJoin)
+            joined.back().to = std::max(joined.back().to, piece.to);
+        else
+            joined.push_back(piece);
+    }
+    return joined;
+}
+
+/// The angle between two directions, in degrees from 0 to 180.
+inline double turn(cplot::Point u, cplot::Point v) {
+    const double cross = u.x * v.y - u.y * v.x, dot = u.x * v.x + u.y * v.y;
+    return std::abs(std::atan2(cross, dot)) * 180.0 / 3.14159265358979323846;
+}
+
+inline cplot::Point from_to(cplot::Point p, cplot::Point q) { return {q.x - p.x, q.y - p.y}; }
+
+/// How much of a line has to be seen beyond a mark: 12 px, but for the one that
+/// the mark covers.
+constexpr double kLeast = 11.0;
+
+/// What keeps a reader from following a connection from end to end.
+inline std::vector<std::string> broken_line(const Track& track, const std::vector<Stroke>& strokes) {
+    constexpr double kLongestMark = 24.0; // the line proper begins behind it
+    constexpr double kStraight = 12.0;    // degrees a line may seem to turn under a text
+    std::vector<std::string> problems;
+    const auto say = [&](const char* format, double a, double b) {
+        char text[160];
+        std::snprintf(text, sizeof text, format, a, b);
+        problems.emplace_back(text);
+    };
+    const std::vector<Piece> pieces = visible_pieces(track, strokes);
+    if (pieces.empty()) return {"is not drawn"};
+    const Piece first = pieces.front(), last = pieces.back();
+    if (first.from > kLongestMark) say("begins with %.0f px that are not drawn", first.from, 0.0);
+    if (track.length() - last.to > kLongestMark)
+        say("ends with %.0f px that are not drawn", track.length() - last.to, 0.0);
+    // A line in one piece may be as short as the gap it bridges.
+    if (pieces.size() > 1 && first.to - first.from < kLeast)
+        say("shows only %.1f px of line at its start", first.to - first.from, 0.0);
+    if (pieces.size() > 1 && last.to - last.from < kLeast)
+        say("shows only %.1f px of line at its end", last.to - last.from, 0.0);
+    for (std::size_t i = 0; i + 1 < pieces.size(); ++i) {
+        const double a = pieces[i].to, b = pieces[i + 1].from;
+        const cplot::Point across = from_to(track.at(a), track.at(b));
+        const double before = turn(from_to(track.at(std::max(a - 3.0, pieces[i].from)), track.at(a)), across);
+        const double after = turn(across, from_to(track.at(b), track.at(std::min(b + 3.0, pieces[i + 1].to))));
+        if (before > kStraight || after > kStraight)
+            say("goes on out of line behind a text, %.0f and %.0f degrees off", before, after);
+    }
+    return problems;
+}
+
 inline std::string at(const cplot::RectF& r) {
     char text[96];
     std::snprintf(text, sizeof text, " [%.0f %.0f %.0fx%.0f]", r.x, r.y, r.w, r.h);
@@ -105,6 +235,7 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
     std::vector<std::string> problems;
     std::vector<Named> texts, nodes, frames, heads, backdrops;
     std::vector<Stroke> strokes;
+    std::vector<std::vector<cplot::Point>> triangles;  // of the heads
     std::vector<cdiagram::DrawnRegion> paths;
     for (const cdiagram::DrawnRegion& region : regions) {
         if (region.role == 0) nodes.push_back({"node '" + region.key + "'", region.bounds});
@@ -147,8 +278,10 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
                 x0 = std::min(x0, p.x); y0 = std::min(y0, p.y);
                 x1 = std::max(x1, p.x); y1 = std::max(y1, p.y);
             }
-            if (x1 - x0 < 20.0 && y1 - y0 < 20.0)
+            if (x1 - x0 < 20.0 && y1 - y0 < 20.0) {
                 heads.push_back({"arrowhead", {x0, y0, x1 - x0, y1 - y0}, order});
+                triangles.push_back(moved(poly->points));
+            }
         }
     }
     const auto report = [&](const Named& a, const char* what, const Named& b) {
@@ -218,6 +351,33 @@ inline std::vector<std::string> overlap_problems(const cplot::Scene& scene,
             if (crosses(grown(node.box, -1.0)))
                 problems.push_back("connection " + path.key + " runs through " + node.name + at(node.box));
         }
+    }
+    for (const cdiagram::DrawnRegion& path : paths)
+        for (const std::string& what : broken_line(Track(path.path), strokes))
+            problems.push_back("connection " + path.key + " " + what);
+    for (std::size_t h = 0; h < heads.size(); ++h) {
+        // The tip is the corner between the two long sides.
+        const std::vector<cplot::Point>& t = triangles[h];
+        std::size_t tip = 0;
+        double shortest = 1e300;
+        for (std::size_t i = 0; i < 3; ++i)
+            if (const double side = Track::distance(t[(i + 1) % 3], t[(i + 2) % 3]); side < shortest) {
+                shortest = side;
+                tip = i;
+            }
+        const cplot::Point base{(t[(tip + 1) % 3].x + t[(tip + 2) % 3].x) / 2.0,
+                                (t[(tip + 1) % 3].y + t[(tip + 2) % 3].y) / 2.0};
+        const Track axis({base, t[tip]});
+        bool led = false;
+        for (const Stroke& stroke : strokes) {
+            const std::vector<cplot::Point>& p = stroke.points;
+            if (p.size() < 2 || Track(p).length() < kLeast) continue;
+            for (const bool front : {true, false}) {
+                const cplot::Point end = front ? p.front() : p.back(), before = front ? p[1] : p[p.size() - 2];
+                led = led || (axis.foot(end).away <= 2.0 && turn(from_to(before, end), from_to(base, t[tip])) <= 20.0);
+            }
+        }
+        if (!led) problems.push_back(heads[h].name + at(heads[h].box) + " stands at no line");
     }
     for (const Named& text : texts) {
         std::size_t hidden = 0;  // what was painted before this is under a backdrop

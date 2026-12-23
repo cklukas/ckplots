@@ -8,6 +8,7 @@
 // Both guarantees, the reason the second is unix-only, and how to regenerate
 // are documented once in golden_check.hpp, which every suite here shares.
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <cplot/svg.hpp>
@@ -15,6 +16,7 @@
 
 #include "cdiagram/render.hpp"
 #include "golden_check.hpp"
+#include "scene_overlap.hpp"
 
 namespace {
 
@@ -387,5 +389,14 @@ TEST_CASE("SVG output is valid and deterministic (byte-exact vs golden on unix)"
         CHECK_EQ(actual, cplot::SvgRenderer().render(cdiagram::render(c.source)));
 
         CHECK_GOLDEN(c.name, actual);
+    }
+}
+
+TEST_CASE("in the golden graphs nothing covers anything, and every line can be followed") {
+    // Not in a chart, whose labels stand on its slices, bars and flows.
+    for (const GoldenCase& c : cases()) {
+        const std::string_view name = c.name;
+        for (const std::string_view graph : {"flowchart", "sequence", "class", "er"})
+            if (name.substr(0, graph.size()) == graph) CHECK_NO_OVERLAPS(c.source);
     }
 }

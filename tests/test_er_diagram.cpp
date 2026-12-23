@@ -295,7 +295,10 @@ TEST_CASE("ER: subgraphs are frames, nested, with relations and directions of th
     CHECK(within(region(d, "CUSTOMER"), domain) && !within(region(d, "CUSTOMER"), inner));
     CHECK(within(region(d, "X"), inner) && within(region(d, "Y"), inner));
     CHECK(within(region(d, "ORDER"), one) && !within(region(d, "REPORT"), one));
-    CHECK(inside(d.word("Inner part"), inner) && inside(d.word("title 1"), one) && !d.shows("id1"));
+    // The title of the second one takes two lines to stand beside the relation
+    // that comes in there.
+    CHECK(inside(d.word("Inner part"), inner) && inside(d.word("title"), one) && inside(d.word("1"), one));
+    CHECK(!d.shows("id1"));
     CHECK_EQ(ends(relation(d, 0)), std::string("X [||] -- [||] Y"));
     CHECK_EQ(ends(relation(d, 1)), std::string("Customer Domain [||] -- [o{] ORDER"));
     CHECK_EQ(ends(relation(d, 2)), std::string("id1 [|o] -- [||] REPORT"));

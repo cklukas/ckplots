@@ -702,7 +702,6 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
         line.stroke = sty.edge;
         line.stroke_width = 1.4;
         std::vector<RectF> gaps = jumps[k];
-        for (const RectF& text : texts_under(route, title_texts)) gaps.push_back(text);
         const RectF label = moved(layout.label_rects[k]);
         if (label.w > 0.0) gaps.push_back(label);
         std::vector<Point> drawn = route;

@@ -36,6 +36,7 @@
 #include "cdiagram/error.hpp"
 #include "dag_layout.hpp"
 #include "diagnostics.hpp"
+#include "frame_title.hpp"
 #include "frontmatter.hpp"
 #include "label.hpp"
 #include "state_model.hpp"
@@ -477,6 +478,7 @@ private:
             Port& port = ports_.back();
             port.node = add_node({8.0, 2.0}, cluster_of_region(region));
             port.at_start = out;
+            graph_.gates.push_back(port.node);
             // Always before the state, so that it lies near the frame.
             edge.from = DagEnd(port.node);
             edge.to = end_of(inner);
@@ -528,49 +530,33 @@ private:
 
     // -- layout ----------------------------------------------------------------------------
 
-    /// The titles of the composite states, as wide as `widths` allow, and the
-    /// room their frames need.
-    void set_titles(const std::vector<double>& widths) {
+    /// The titles of the composite states, and the room their frames need.
+    void set_titles() {
         for (std::size_t c = 0; c < model_.composites.size(); ++c) {
             const int s = model_.composites[c].state;
             const state::State& state = model_.states[s];
             RichText text;
-            // Told once, not once for every pass.
-            const RenderOptions* told = titles_told_ ? nullptr : &options_;
             for (const state::Text& line : state.texts) {
-                RichText more = parse_label(line.source, {told, name_, line.line},
+                RichText more = parse_label(line.source, {&options_, name_, line.line},
                                             line.quoted ? LabelSyntax{} : kFreeText);
                 text.lines.insert(text.lines.end(), more.lines.begin(), more.lines.end());
             }
-            if (text.empty()) text = parse_label(state.id, {told, name_, state.line}, kFreeText);
-            titles_[c] = Label(text, {styled(font_, styles_[s]), widths[c]});
+            if (text.empty()) text = parse_label(state.id, {&options_, name_, state.line}, kFreeText);
+            titles_.push_back(FrameTitle(text, {styled(font_, styles_[s]), kWrap}));
             DagCluster& cluster = graph_.clusters[frames_[composite_frame_[c]].cluster];
-            cluster.margin = {kFramePad, kFramePad, title_band(c) + kFramePad, kFramePad};
-            cluster.min_width = titles_[c].width() + 2.0 * kFramePad;
+            cluster.margin = {kFramePad, kFramePad, 2.0 * kTitlePad + kFramePad, kFramePad};
+            titles_[c].ask_room(cluster, kTitlePad, kTitlePad + kFramePad, kFramePad);
         }
-        titles_told_ = true;
     }
-    double title_band(std::size_t c) const {
-        return std::max(titles_[c].height(), font_.size) + 2.0 * kTitlePad;
+    RectF title_rect(std::size_t c) const {
+        return shift(layout_.title_rects[frames_[composite_frame_[c]].cluster]);
     }
+    int title_way(std::size_t c) const { return layout_.title_ways[frames_[composite_frame_[c]].cluster]; }
+    double title_band(std::size_t c) const { return title_rect(c).h + 2.0 * kTitlePad; }
 
     void lay_out() {
         params_.dir = model_.dir;
-        titles_.resize(model_.composites.size());
-        std::vector<double> widths(model_.composites.size(), kWrap);
-        set_titles(widths);
-        layout_ = layout_dag(graph_, params_);
-        // A title is wrapped so that it does not make its frame wide. Where
-        // the contents make it wide anyway, the title may use that.
-        bool wider = false;
-        for (std::size_t c = 0; c < titles_.size(); ++c) {
-            const double inside = frame_rect(c).w - 2.0 * kFramePad;
-            if (titles_[c].line_count() < 2 || inside <= widths[c]) continue;
-            widths[c] = inside;
-            wider = true;
-        }
-        if (!wider) return;
-        set_titles(widths);
+        set_titles();
         layout_ = layout_dag(graph_, params_);
     }
 
@@ -634,6 +620,8 @@ private:
                 const RectF box = box_of(static_cast<int>(s));
                 if (static_cast<int>(s) != outer && !holds(box, p) && runs_through(ways[i], p, box)) ++crossed;
             }
+            for (std::size_t c = 0; c < titles_.size(); ++c)
+                if (runs_through(ways[i], p, title_rect(c))) ++crossed;
             for (std::size_t j = 0; j < model_.transitions.size(); ++j)
                 if (j != k && runs_through(ways[i], p, shift(layout_.label_rects[j]))) ++crossed;
             if (crossed < fewest) {
@@ -759,14 +747,12 @@ private:
             if (style.dash) line.dash = *style.dash;
             canvas_.rounded_rect(frame, kFrameRadius, line);
 
-            // A transition into the frame passes beside the title if there is
-            // room for both, and is interrupted there if not.
-            const RectF strip{frame.x + kFramePad, frame.y + (band - titles_[c].height()) / 2.0,
-                              frame.w - 2.0 * kFramePad, titles_[c].height()};
-            const RectF place = title_place(strip, titles_[c].width(), routes_);
+            if (title_way(c) < 0) continue;
+            const RectF place = title_rect(c);
             title_rects_.push_back(place);
-            titles_[c].draw(canvas_, middle(place),
-                            style.text ? *style.text : style.fill ? text_on(*style.fill, style_) : style_.text);
+            titles_[c].way(title_way(c))
+                .draw(canvas_, middle(place),
+                      style.text ? *style.text : style.fill ? text_on(*style.fill, style_) : style_.text);
         }
     }
 
@@ -996,9 +982,8 @@ private:
     std::vector<int> node_of_{};              ///< its node of the layout, -1 = composite
     std::vector<Label> transition_labels_{};
     std::vector<Port> ports_{};               ///< per transition
-    std::vector<Label> titles_{};             ///< per composite state
+    std::vector<FrameTitle> titles_{};        ///< per composite state
     std::vector<Color> bodies_{};
-    bool titles_told_ = false;
     std::vector<PlacedNote> notes_{};
 
     DagGraph graph_{};

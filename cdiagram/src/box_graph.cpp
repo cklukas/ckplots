@@ -158,8 +158,8 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
     canvas.background = colors_.page;
     canvas.width = layout_.width + 2.0 * margin_;
     canvas.height = layout_.height + 2.0 * margin_;
-    for (std::vector<RectF>* rects : {&layout_.label_rects, &layout_.from_label_rects,
-                                      &layout_.to_label_rects, &layout_.cluster_rects})
+    for (std::vector<RectF>* rects : {&layout_.label_rects, &layout_.from_label_rects, &layout_.to_label_rects,
+                                      &layout_.cluster_rects, &layout_.title_rects})
         for (RectF& rect : *rects)
             if (rect.w > 0.0) rect = {rect.x + margin_, rect.y + margin_, rect.w, rect.h};
     routes_ = layout_.routes;
@@ -199,14 +199,14 @@ void BoxGraphDrawing::size_frames(DagGraph& dag, FlowDir dir) const {
     }
     const std::vector<FlowDir> dir_of = cluster_directions(dag, dir);
     for (std::size_t f = 0; f < dag.clusters.size(); ++f) {
-        const Label& title = graph_.frames[f].title;
-        const double band = title.empty() ? 0.0 : title.height() + 2.0 * kTitlePad;
         const double along = std::max(kFramePad, marks[f]);
-        DagInsets& margin = dag.clusters[f].margin;
-        if (upright(dir_of[f])) margin = {kFramePad, kFramePad, band + along, along};
-        else margin = {along, along, band + kFramePad, kFramePad};
-        margin.top = std::max(kFramePad, margin.top - (title.empty() ? 0.0 : kFramePad / 2.0));
-        dag.clusters[f].min_width = title.width() + 2.0 * kFramePad;
+        const bool up = upright(dir_of[f]);
+        dag.clusters[f].margin = up ? DagInsets{kFramePad, kFramePad, along, along}
+                                    : DagInsets{along, along, kFramePad, kFramePad};
+        // A line passes the title at a small distance, a mark is wider: it has
+        // its room below the title.
+        graph_.frames[f].title.ask_room(dag.clusters[f], kTitlePad,
+                                        kTitlePad + (up ? along : kFramePad) - kFramePad / 2.0, kFramePad);
     }
 }
 
@@ -264,11 +264,10 @@ void BoxGraphDrawing::draw_frames() {
         if (frame.style.dash) style.dash = *frame.style.dash;
         canvas.rounded_rect(rect, 6.0, style);
         if (frame.title.empty()) continue;
-        const RectF band{rect.x + kFramePad, rect.y + kTitlePad, rect.w - 2.0 * kFramePad,
-                         frame.title.height()};
-        titles_.push_back(title_place(band, frame.title.width(), routes_));
-        frame.title.draw(canvas, {titles_.back().x, titles_.back().y},
-                         text_color(frame.style, colors_.muted, colors_), HAlign::Left, VAlign::Top);
+        const RectF& place = layout_.title_rects[f];
+        frame.title.way(layout_.title_ways[f])
+            .draw(canvas, {place.x, place.y}, text_color(frame.style, colors_.muted, colors_), HAlign::Left,
+                  VAlign::Top);
     }
 }
 
@@ -302,7 +301,7 @@ void BoxGraphDrawing::draw_relation(std::size_t k) {
     std::reverse(line.begin(), line.end());
     line = retract_end(std::move(line), reach(relation.from_mark));
     std::reverse(line.begin(), line.end());
-    std::vector<RectF> gaps = titles_;
+    std::vector<RectF> gaps = layout_.title_rects;
     for (const std::vector<RectF>* rects :
          {&layout_.label_rects, &layout_.from_label_rects, &layout_.to_label_rects})
         gaps.push_back((*rects)[k]);

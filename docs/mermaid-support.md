@@ -29,6 +29,13 @@ with an error that names the line.
 | `fa:fa-name` | Left out with a warning: a picture has no icon font. |
 | Wrapping | At the width given for each type below. A longer word stays whole and widens its box, up to three times that width; in cards and columns of fixed width it is broken. Chinese, Japanese and Korean text breaks between characters. |
 
+### Frames and lines
+
+A subgraph, a composite state, a namespace, a boundary and a group have their
+title at the top. Where lines cross that side, the title moves next to them, or
+is set in one more line to fit there. If there is no such place, it interrupts
+the lines, and the frame gets the height to show how they go on behind it.
+
 ### Links
 
 `click id "https://…" "tooltip" _blank`, and `click id href …`, put a link over

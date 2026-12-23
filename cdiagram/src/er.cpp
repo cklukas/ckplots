@@ -95,7 +95,7 @@ public:
             frame.key = group.id;
             frame.parent = group.parent;
             frame.style = model_.group_styles.resolve(group.id, false);
-            frame.title = make_label(group.title, site(group.line), {styled_font(frame.style, font_)});
+            frame.title = FrameTitle(parse_label(group.title, site(group.line)), {styled_font(frame.style, font_)});
             frame.dir = group.dir;
             frame.line = group.line;
             graph.frames.push_back(std::move(frame));

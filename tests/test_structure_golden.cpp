@@ -14,6 +14,7 @@
 #include "cdiagram/render.hpp"
 #include "golden_check.hpp"
 #include "scene_lines.hpp"
+#include "scene_overlap.hpp"
 #include "scene_probe.hpp"
 
 namespace {
@@ -155,4 +156,8 @@ TEST_CASE("golden pictures of architecture, C4 and block diagrams") {
 TEST_CASE("the golden sources are read without a complaint") {
     for (const GoldenCase& c : cases())
         CHECK_NOTHING(probe::drawn(c.source).report(), std::string(c.name));
+}
+
+TEST_CASE("in these pictures nothing covers anything, and every line can be followed") {
+    for (const GoldenCase& c : cases()) CHECK_NO_OVERLAPS(c.source);
 }

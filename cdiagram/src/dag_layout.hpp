@@ -22,6 +22,10 @@
 //     has its margin reserved, and the result carries the rectangle the layout
 //     made room for. An edge may name a cluster instead of a node; it is then
 //     ranked against the cluster's whole membership and ends on its frame.
+//   * The title of a cluster is at the top of its frame, where edges come in
+//     (DagTitle). They cross the frame straight, in line with where they go
+//     inside, and the title stands beside them or, where it cannot, leaves
+//     enough of each to be followed. Do not place titles yourself.
 //   * A cluster may have a reading direction of its own (DagCluster::dir). It
 //     is honoured, at any depth of nesting, unless something inside the
 //     cluster is joined to something outside it: then the cluster follows the
@@ -64,15 +68,38 @@ struct DagInsets {
     double bottom = 0.0;
 };
 
+/// The title at the top of a cluster's frame. A title can be broken into lines
+/// in several ways, and which of them is best depends on how wide the frame
+/// turns out to be and where lines run through its top, so the caller measures
+/// them all and the layout chooses:
+///
+///   * The title has as few lines of text as fit the frame.
+///   * An edge that crosses the top of the frame does so straight, in line with
+///     the node it goes to, and the title stands beside it: at the left if there
+///     is room, else further right, else broken into one line more.
+///   * If there is no such place, the title stands in the way of as few edges as
+///     possible, and the frame is deeper by what a reader has to see of the line
+///     between the title and the next thing on its way. The caller interrupts
+///     the line at the title (split_route in canvas.hpp).
+struct DagTitle {
+    /// Its measured sizes, those with fewer lines first. None = no title.
+    /// DagCluster::min_width has to have room for one of them.
+    std::vector<DagNodeSize> ways{};
+    double above = 4.0;  ///< between the frame's line and the title
+    double below = 4.0;  ///< between it and the contents, at least
+    double pad = 12.0;   ///< between it and the frame's left and right side
+};
+
 /// One `subgraph … end` boundary. Clusters must be listed parents
 /// before children (`parent` < own index); a forward or self reference
 /// is treated as top level rather than followed into a loop.
 struct DagCluster {
     int parent = -1;      ///< enclosing cluster, -1 at top level
-    DagInsets margin;     ///< frame space reserved around the members
+    DagInsets margin;     ///< frame space reserved around the members; with a title, that sets the top
     double min_width = 0.0;   ///< smallest frame the caller can draw…
     double min_height = 0.0;  ///< …e.g. one that fits a title band
     std::optional<FlowDir> dir{};  ///< its own direction (see above); none = that around it
+    DagTitle title{};
 };
 
 /// One end of an edge. Implicitly a node index, so plain graphs read as
@@ -134,6 +161,9 @@ struct DagGraph {
     std::vector<DagEdge> edges;
     std::vector<DagCluster> clusters;
     std::vector<int> node_cluster;
+    /// Nodes from which the caller draws a line on, against the flow, to the
+    /// frame of the titled cluster around them: the title keeps clear of it.
+    std::vector<int> gates{};
 };
 
 struct DagParams {
@@ -158,6 +188,10 @@ struct DagResult {
     /// One frame per cluster, in the same coordinates as `centers`. A
     /// cluster with no members gets a zero rectangle and is not drawn.
     std::vector<RectF> cluster_rects;
+    /// Where the title of each cluster stands, and which of its ways of being
+    /// broken into lines was chosen; a zero rectangle and -1 without a title.
+    std::vector<RectF> title_rects;
+    std::vector<int> title_ways;
     double width = 0.0;
     double height = 0.0;
 };

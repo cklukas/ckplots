@@ -697,9 +697,9 @@ struct Glyph {
     bool may_split = false; ///< a line may be forced to begin with it
 };
 
-/// Wrap one line at `limit` px and append the pieces to `out`.
-void wrap_line(const RichLine& line, const Font& font, double limit, LongWords long_words,
-               std::vector<RichLine>& out) {
+/// Wrap one line at `limit` px and append the pieces to `out`. A word may stay
+/// wider than that up to `hard`, and is cut beyond it.
+void wrap_line(const RichLine& line, const Font& font, double limit, double hard, std::vector<RichLine>& out) {
     std::vector<Glyph> glyphs;
     std::u32string characters;
     double x = 0.0;
@@ -752,9 +752,6 @@ void wrap_line(const RichLine& line, const Font& font, double limit, LongWords l
         while (end > begin && glyphs[end - 1].space) --end;
         return left_of(end) - left_of(begin);
     };
-    // A word may stay wider than the line up to this, and is cut beyond it.
-    const double hard = long_words == LongWords::Break ? limit : 3.0 * limit;
-
     std::size_t start = 0;       // where the current line begins
     std::size_t candidate = 0;   // the last opportunity that still fits
     const auto place = [&](std::size_t position) {
@@ -856,9 +853,13 @@ Label::Label(const RichText& text, LabelStyle style) : font_(std::move(style.fon
     line_height_ = style.line_height > 0.0 ? style.line_height : font_.size * 1.35;
     if (text.empty()) return;
     std::vector<RichLine> wrapped;
+    const double limit = style.wrap_width;
+    const double hard = style.long_words == LongWords::Break ? limit
+                        : style.longest_word > 0.0           ? std::max(style.longest_word, limit)
+                                                             : 3.0 * limit;
     for (const RichLine& line : text.lines) {
-        if (style.wrap_width > 0.0 && !line.empty())
-            wrap_line(line, font_, style.wrap_width, style.long_words, wrapped);
+        if (limit > 0.0 && !line.empty())
+            wrap_line(line, font_, limit, hard, wrapped);
         else
             wrapped.push_back(line);
     }

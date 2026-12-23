@@ -22,6 +22,7 @@
 
 #include "canvas.hpp"
 #include "dag_layout.hpp"
+#include "frame_title.hpp"
 #include "frontmatter.hpp"
 #include "label.hpp"
 #include "style.hpp"
@@ -65,7 +66,7 @@ struct BoxGraph {
     struct Frame {
         std::string key;
         int parent = -1;  ///< an earlier frame, or -1
-        Label title{};
+        FrameTitle title{};
         StyleProps style{};
         std::optional<FlowDir> dir{};
         std::size_t line = 0;
@@ -107,7 +108,6 @@ private:
     double margin_ = 0.0;
     DagResult layout_;
     std::vector<std::vector<Point>> routes_;
-    std::vector<RectF> titles_;
 };
 
 /// config.<section>.<key> as a distance in px, 0 included: `fallback` when the

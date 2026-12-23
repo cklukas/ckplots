@@ -299,14 +299,11 @@ TEST_CASE("ortho: lines from all sides reach a round shape without meeting") {
         }
 }
 
-TEST_CASE("ortho: a line under a title is interrupted there and nowhere else") {
+TEST_CASE("ortho: whether a route comes near a text") {
     const std::vector<Point> route = {{50.0, 0.0}, {50.0, 100.0}};
-    const std::vector<RectF> texts = {{20.0, 30.0, 60.0, 14.0}, {70.0, 30.0, 60.0, 14.0}, {}};
-    const std::vector<RectF> under = cdiagram::detail::texts_under(route, texts);
-    CHECK_EQ(under.size(), 1U);
-    CHECK_APPROX(under[0].x, 20.0);
-    CHECK(!cdiagram::detail::runs_through(route, texts[1]));
-    CHECK(cdiagram::detail::runs_through(route, texts[1], 21.0));
+    CHECK(cdiagram::detail::runs_through(route, {20.0, 30.0, 60.0, 14.0}));
+    CHECK(!cdiagram::detail::runs_through(route, {70.0, 30.0, 60.0, 14.0}));
+    CHECK(cdiagram::detail::runs_through(route, {70.0, 30.0, 60.0, 14.0}, 21.0));
 }
 
 TEST_CASE("ortho: every promise holds for any graph") {
@@ -337,6 +334,19 @@ TEST_CASE("ortho: where two lines cross, the level one is interrupted") {
     CHECK_APPROX(jumps[0][0].x + jumps[0][0].w / 2.0, 40.0);
     CHECK(jumps[1].empty());
     CHECK(jumps[2].empty());
+}
+
+TEST_CASE("ortho: a crossing leaves every line a piece for its arrowhead to stand on") {
+    // The level line ends just behind the crossing: the upright one gives way.
+    const std::vector<std::vector<RectF>> jumps =
+        line_jumps({{{0.0, 50.0}, {52.0, 50.0}}, {{40.0, 0.0}, {40.0, 100.0}}});
+    CHECK(jumps[0].empty());
+    CHECK_EQ(jumps[1].size(), 1U);
+    // Around a corner there is more of it.
+    CHECK_EQ(line_jumps({{{0.0, 50.0}, {52.0, 50.0}, {52.0, 90.0}}, {{40.0, 0.0}, {40.0, 100.0}}})[0].size(), 1U);
+    // Both end there: they simply cross.
+    for (const std::vector<RectF>& gaps : line_jumps({{{0.0, 50.0}, {52.0, 50.0}}, {{40.0, 0.0}, {40.0, 62.0}}}))
+        CHECK(gaps.empty());
 }
 
 TEST_CASE("ortho: a line goes on to the shape inside its box") {
