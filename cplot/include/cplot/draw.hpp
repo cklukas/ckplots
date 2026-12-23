@@ -35,6 +35,9 @@ struct DrawOptions {
     /// Straight lines the caller draws in the frame itself, in pixels, such as
     /// its axes. Point labels keep clear of them as of a data line.
     std::vector<std::pair<Point, Point>> lines{};
+    /// Where to name the point labels there is no room for, as
+    /// Scene::unplaced_labels does for a figure. Null: nobody asks.
+    std::vector<std::string>* unplaced_labels = nullptr;
 };
 
 /// The marks of Cartesian series, in the order given, as a group cut to `plot`.

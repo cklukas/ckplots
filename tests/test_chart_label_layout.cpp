@@ -29,6 +29,11 @@ std::map<std::string, RectF> text_boxes(const Scene& scene) {
             out[t->text] = text_bounds(*t, default_text_measurer());
     return out;
 }
+/// How far a box is from a disc; 0 when they touch.
+double off_disc(const RectF& box, Point center, double radius) {
+    return std::hypot(center.x - std::clamp(center.x, box.x, box.x + box.w),
+                      center.y - std::clamp(center.y, box.y, box.y + box.h)) - radius;
+}
 void inside(const RectF& a, const RectF& b) {
     CHECK(a.x >= b.x - 0.05);
     CHECK(a.y >= b.y - 0.05);
@@ -71,8 +76,7 @@ TEST_CASE("quadrant labels avoid clusters headings markers and plot edges") {
             if (name != p.label) CHECK(intersection(box, other) < 0.001);
         for (const auto& dot : dots) {
             const double radius = dot.radius + (dot.style.stroke ? dot.style.stroke_width / 2 : 0);
-            CHECK(intersection(box, {dot.center.x - radius, dot.center.y - radius,
-                                     radius * 2, radius * 2}) < 0.001);
+            CHECK(off_disc(box, dot.center, radius) > 0.5);
         }
     }
     // Headings are labels too: no text may cover any marker in this fixture.
@@ -80,14 +84,13 @@ TEST_CASE("quadrant labels avoid clusters headings markers and plot edges") {
         (void)name;
         for (const auto& dot : dots) {
             const double radius = dot.radius + (dot.style.stroke ? dot.style.stroke_width / 2 : 0);
-            CHECK(intersection(box, {dot.center.x - radius, dot.center.y - radius,
-                                     radius * 2, radius * 2}) < 0.001);
+            CHECK(off_disc(box, dot.center, radius) > 0.5);
         }
     }
     CHECK_EQ(SvgRenderer().render(fig.build_scene()), SvgRenderer().render(fig.build_scene()));
 }
 
-TEST_CASE("coincident and impossible quadrant labels remain intact and deterministic") {
+TEST_CASE("coincident quadrant labels are drawn apart, or listed, and deterministic") {
     for (int count : {3, 200}) {
         QuadrantChart chart;
         for (int i = 0; i < count; ++i)
@@ -96,17 +99,17 @@ TEST_CASE("coincident and impossible quadrant labels remain intact and determini
         fig.size(560, 500).quadrant(chart);
         const Scene scene = fig.build_scene();
         const auto boxes = text_boxes(scene);
-        CHECK_EQ(boxes.size(), static_cast<std::size_t>(count));
+        CHECK_EQ(boxes.size() + scene.unplaced_labels.size(), static_cast<std::size_t>(count));
         for (const auto& [name, box] : boxes) {
             (void)name;
             CHECK(std::isfinite(box.x));
             CHECK(std::isfinite(box.y));
             inside(box, {0, 0, scene.width, scene.height});
         }
-        if (count == 3)
-            for (const auto& [a, box] : boxes)
-                for (const auto& [b, other] : boxes)
-                    if (a != b) CHECK(intersection(box, other) < 0.001);
+        if (count == 3) CHECK(scene.unplaced_labels.empty());
+        for (const auto& [a, box] : boxes)
+            for (const auto& [b, other] : boxes)
+                if (a != b) CHECK(intersection(box, other) < 0.001);
         CHECK_EQ(SvgRenderer().render(fig.build_scene()), SvgRenderer().render(fig.build_scene()));
     }
 }
@@ -321,8 +324,7 @@ std::size_t check_label_rules(const Scene& scene, const std::vector<std::string>
         for (auto b = std::next(a); b != boxes.end(); ++b)
             CHECK(intersection(a->second, b->second) < 1e-6);
         for (const CircleItem& d : dots)
-            CHECK(intersection(a->second, {d.center.x - d.radius, d.center.y - d.radius,
-                                           2 * d.radius, 2 * d.radius}) < 1e-6);
+            CHECK(off_disc(a->second, d.center, d.radius) > 0.5);
         for (const auto& [p, q] : lines) CHECK(!seg_hits_rect(p, q, a->second));
         for (const LineItem& l : leaders) CHECK(!seg_hits_rect(l.a, l.b, a->second));
     }

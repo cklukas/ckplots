@@ -130,9 +130,9 @@ TEST_CASE("a bubble carries its label, or has it beside when it is too small") {
     };
     // The large one at the edge of the plot: its label is drawn after it.
     REQUIRE(texts(scene, "Ash").size() == 1u);
-    const TextItem ash = texts(scene, "Ash").front();
-    const CircleItem large = bubble_near(ash.pos.x);
-    CHECK(std::abs(ash.pos.x - large.center.x) < 0.01);
+    const RectF ash = text_box(texts(scene, "Ash").front());
+    const CircleItem large = bubble_near(ash.x + ash.w / 2.0);
+    CHECK(std::abs(ash.x + ash.w / 2.0 - large.center.x) < 0.01);
     std::size_t at_bubble = 0, at_text = 0, position = 0;
     for (const PlacedItem& placed : collect_items(scene.root)) {
         ++position;

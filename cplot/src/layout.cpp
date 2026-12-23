@@ -7,6 +7,7 @@
 // the same figure always produces the same scene. Supports subplot grids,
 // a secondary y axis, and stacked bars.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -135,6 +136,7 @@ struct PanelOptions {
     const PanelFrame* frame = nullptr; ///< externally aligned margins
     bool suppress_x_text = false; ///< shared x: tick/axis labels only on the bottom row
     bool suppress_y_text = false; ///< shared y: tick/axis labels only on the left column
+    std::vector<std::string>* unplaced = nullptr; ///< takes the labels without room
 };
 
 bool is_logarithmic(ScaleKind kind) {
@@ -1714,22 +1716,43 @@ RectF clamp_plot_rect(const RectF& cell, double left, double top, double right,
     return plot;
 }
 
-/// Give a label that stands on a filled rectangle, a bar or a cell of another
-/// series, a colour that reads on it. Elsewhere it keeps its own.
+/// Give a label that stands on the filled area of a series, or partly on one,
+/// a colour that reads on it. Elsewhere it keeps its own.
 void keep_readable(TextItem& label, const std::vector<SceneItem>& marks, const Theme& theme,
                    const TextMeasurer& tm) {
     const RectF box = text_bounds(label, tm);
-    std::optional<Color> fill;
+    const double left = box.x + std::min(1.0, box.w / 2.0), right = box.x + box.w - (left - box.x);
+    const double top = box.y + std::min(1.0, box.h / 2.0), bottom = box.y + box.h - (top - box.y);
+    const std::array<Point, 5> spots{{{(left + right) / 2.0, (top + bottom) / 2.0}, {left, top},
+                                      {right, top}, {right, bottom}, {left, bottom}}};
+    std::array<Color, 5> behind;
+    behind.fill(composite(theme.plot_background, theme.background));
+    const auto lay = [&](Color fill, const auto& covers) {
+        if (!(fill.a > 0.0)) return;
+        for (std::size_t i = 0; i < spots.size(); ++i)
+            if (covers(spots[i])) behind[i] = composite(fill, behind[i]);
+    };
     for (const SceneItem& mark : marks) {
-        const auto* area = std::get_if<RectItem>(&mark);
-        if (area == nullptr || !area->style.fill || !(area->style.fill->a > 0.0)) continue;
-        const RectF& r = area->rect;
-        if (r.x > box.x || r.y > box.y || r.x + r.w < box.x + box.w || r.y + r.h < box.y + box.h)
-            continue;
-        fill = fill ? composite(*area->style.fill, *fill) : *area->style.fill;
+        if (const auto* bar = std::get_if<RectItem>(&mark); bar != nullptr && bar->style.fill) {
+            const RectF& r = bar->rect;
+            lay(*bar->style.fill, [&](Point p) {
+                return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+            });
+        } else if (const auto* area = std::get_if<PolygonItem>(&mark);
+                   area != nullptr && area->style.fill) {
+            lay(*area->style.fill, [&](Point p) { return point_in_polygon(p, area->points); });
+        }
     }
-    if (fill && contrast_ratio(label.color, composite(*fill, theme.background)) < kReadableContrast)
-        label.color = theme.text_on(*fill);
+    const auto hardest = [&](Color ink) {
+        return *std::min_element(behind.begin(), behind.end(), [&](Color a, Color b) {
+            return contrast_ratio(ink, a) < contrast_ratio(ink, b);
+        });
+    };
+    const Color worst = hardest(label.color);
+    const double contrast = contrast_ratio(label.color, worst);
+    if (contrast >= kReadableContrast) return;
+    const Color ink = theme.text_on(worst);
+    if (contrast_ratio(ink, hardest(ink)) > contrast) label.color = ink;
 }
 
 /// Build one panel (a full mini-chart) inside the given cell rectangle.
@@ -1954,9 +1977,8 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 
     std::vector<std::pair<const Series*, detail::GeomContext>> overlays;
     std::vector<detail::PointLabelRequest> point_labels;
-    std::vector<RectF> marker_bounds;
-    std::vector<RectF> stroke_bounds;
-    std::vector<detail::StrokeSegment> stroke_segments;
+    detail::LabelSurroundings around;
+    around.plot = plot;
     const bool labels_points =
         std::any_of(axes.series_list().begin(), axes.series_list().end(), [](const auto& s) {
             return s->is_visible() && s->requests_point_labels();
@@ -1984,15 +2006,12 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
                                 std::max<std::size_t>(bar_columns, 1),
                                 nullptr};
         ctx.point_labels = &point_labels;
-        ctx.marker_bounds = &marker_bounds;
+        ctx.marker_bounds = &around.marks;
         ctx.bold = s->is_bold();
         ctx.edge_marks = &panel.edge_marks;
         if (s->wants_category_x()) ctx.x_slots = &ra.slots[n].x;
         if (s->wants_category_y()) ctx.y_slots = &ra.slots[n].y;
-        if (labels_points) {
-            ctx.stroke_bounds = &stroke_bounds;
-            ctx.stroke_segments = &stroke_segments;
-        }
+        if (labels_points) ctx.stroke_segments = &around.lines;
         if (s->is_bar_like() && !stacked) ++bar_index;
 
         if (stacked) {
@@ -2057,21 +2076,6 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     const std::size_t first_overlay = panel.marks.size();
     for (const auto& [series, ctx] : overlays) series->build_overlay_geometry(ctx, panel.marks);
     keep_within_reach(panel.marks, first_overlay);
-    // Point labels last among the data marks: placed once every series has
-    // drawn, so each keeps clear of all markers and of the other labels.
-    // Leader lines (when a label moves onto an outer ring) sit below text.
-    const Color default_leader_color{theme.muted_text_color.r, theme.muted_text_color.g,
-                                     theme.muted_text_color.b, 0.65};
-    detail::PlacedPointLabels placed_labels = detail::place_point_labels(
-        point_labels, marker_bounds, stroke_bounds, stroke_segments, plot, theme.tick_font(),
-        theme.muted_text_color, axes.point_label_options(), default_leader_color,
-        default_text_measurer());
-    for (LineItem& leader : placed_labels.leaders)
-        panel.marks.emplace_back(std::in_place_type<LineItem>, std::move(leader));
-    for (TextItem& label : placed_labels.labels) keep_readable(label, panel.marks, theme, tm);
-    for (TextItem& label : placed_labels.labels)
-        panel.marks.emplace_back(std::in_place_type<TextItem>, std::move(label));
-
     // A note is kept inside the panel's cell, where the canvas or the next
     // panel begins.
     const auto add_note = [&](TextItem label) {
@@ -2272,6 +2276,31 @@ Group build_panel(const Axes& axes, const RectF& cell, const Theme& theme,
             }
         }
     }
+
+    // Point labels once every series and every note stands, so each keeps clear
+    // of all of them. Leader lines sit below the text.
+    for (const SceneItem& item : panel.over) {
+        if (const auto* note = std::get_if<TextItem>(&item))
+            around.texts.push_back(text_bounds(*note, tm, 2.0));
+        else if (const auto* line = std::get_if<LineItem>(&item))
+            around.lines.push_back({line->a, line->b, line->style.stroke_width / 2.0, true});
+    }
+    const Color default_leader_color{theme.muted_text_color.r, theme.muted_text_color.g,
+                                     theme.muted_text_color.b, 0.65};
+    detail::PlacedPointLabels placed_labels =
+        detail::place_point_labels(point_labels, around, theme.tick_font(), theme.muted_text_color,
+                                   axes.point_label_options(), default_leader_color, tm);
+    for (LineItem& leader : placed_labels.leaders)
+        panel.marks.emplace_back(std::in_place_type<LineItem>, std::move(leader));
+    for (TextItem& label : placed_labels.labels) keep_readable(label, panel.marks, theme, tm);
+    for (TextItem& label : placed_labels.labels)
+        panel.marks.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    // On a mark at the edge of the plot, which is not cut either.
+    for (TextItem& label : placed_labels.on_marks)
+        panel.edge_marks.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    if (opts.unplaced != nullptr)
+        opts.unplaced->insert(opts.unplaced->end(), placed_labels.unplaced.begin(),
+                              placed_labels.unplaced.end());
 
     // -- axis spines and ticks -------------------------------------------------
     const ShapeStyle axis_style = stroke_style(theme.axis_color, theme.axis_stroke_width);
@@ -2493,15 +2522,19 @@ RectF simple_plot_rect(const RectF& cell, const Theme& theme, const Heading& hea
 /// the middle of the panel.
 double callout_text_room(const RectF& cell) { return std::max(20.0, cell.w * 0.22); }
 
-/// Draw the callout labels and leader lines for LegendPosition::Labeled.
+/// Draw the labels beside a pie and the lines to their slices: all of them for
+/// LegendPosition::Labeled, else those too large for their slice.
 /// Fully deterministic: slices are split into a right (dx>=0) and a left
 /// column preserving draw order, each column is stable-sorted by anchor y
 /// (ties keep draw order), then a two-pass vertical declutter spreads the
 /// labels to a uniform pitch without any iterative/force-directed placement.
+/// Where a column has more slices than lines of text fit, the smallest ones go
+/// without a name and are added to `unplaced`.
 void append_pie_callouts(std::vector<SceneItem>& over,
                          const std::vector<PieSeries::SliceCallout>& callouts,
                          Point center, double r_outer, const RectF& plot, double text_room,
-                         const Theme& theme, const TextMeasurer& tm) {
+                         const Theme& theme, const TextMeasurer& tm,
+                         std::vector<std::string>& unplaced) {
     std::vector<const PieSeries::SliceCallout*> right, left;
     for (const auto& c : callouts) (c.dx >= 0.0 ? right : left).push_back(&c);
 
@@ -2511,8 +2544,18 @@ void append_pie_callouts(std::vector<SceneItem>& over,
     const double ymax = plot.y + plot.h - H / 2.0;
 
     const auto emit_column = [&](std::vector<const PieSeries::SliceCallout*>& col, bool is_right) {
+        if (col.empty()) return;
+        const double lines = std::floor(std::max(0.0, ymax - ymin) / H) + 1.0;
+        while (static_cast<double>(col.size()) > lines) {
+            const auto least = std::min_element(
+                col.begin(), col.end(),
+                [](const PieSeries::SliceCallout* a, const PieSeries::SliceCallout* b) {
+                    return a->fraction < b->fraction;
+                });
+            unplaced.push_back((*least)->name);
+            col.erase(least);
+        }
         const std::size_t n = col.size();
-        if (n == 0) return;
         std::stable_sort(col.begin(), col.end(),
                          [](const PieSeries::SliceCallout* a, const PieSeries::SliceCallout* b) {
                              return a->anchor.y < b->anchor.y;
@@ -2555,7 +2598,7 @@ void append_pie_callouts(std::vector<SceneItem>& over,
 }
 
 Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme& theme,
-                                const TextMeasurer& tm) {
+                                const TextMeasurer& tm, std::vector<std::string>& unplaced) {
     detail::PanelLayers panel;
 
     std::size_t pie_count = 0;
@@ -2602,8 +2645,29 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     const std::vector<LegendItemInfo> legend_entries = collect_legend_entries(axes, theme);
     const LegendPlan legend = plan_legend(labeled_active ? LegendPosition::Labeled : effective_lp,
                                           legend_entries, cell, theme, tm);
-    const RectF plot = simple_plot_rect(cell, theme, heading, legend, legend_entries.size(),
-                                        labeled_active ? labeled_inset : 0.0);
+    // The names beside a pie, all of them or those that are too large for
+    // their slice, stand in a column on either side of it. The room they take
+    // makes the pie smaller, so that more may have to go outside.
+    std::vector<PieSeries::SliceCallout> outside;
+    RectF plot;
+    Point pie_center;
+    double pie_r_outer = 0.0;
+    for (;;) {
+        plot = simple_plot_rect(cell, theme, heading, legend, legend_entries.size(), labeled_inset);
+        pie_center = {plot.x + plot.w / 2.0, plot.y + plot.h / 2.0};
+        pie_r_outer = std::max(5.0, std::min(plot.w, plot.h) / 2.0 - 6.0);
+        if (pie == nullptr || labeled_active) break;
+        outside = pie->outside_labels(pie_center, pie_r_outer, theme);
+        double widest = 0.0;
+        for (const PieSeries::SliceCallout& label : outside)
+            widest = std::max(widest, tm.measure(label.text, theme.tick_font()).width);
+        const double inset = outside.empty() ? 0.0
+                                             : kLabeledStub + kLabeledConnector + kLabeledTextGap +
+                                                   std::min(widest, callout_text_room(cell));
+        // Beside a pie in a wide panel there is room already.
+        if (inset <= labeled_inset || plot.w / 2.0 + labeled_inset >= pie_r_outer + inset) break;
+        labeled_inset = inset;
+    }
     panel.clip = plot;
 
     if (theme.plot_background.a > 0.0) {
@@ -2616,9 +2680,6 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     sx.set_pixel_range(plot.x, plot.x + plot.w);
     Scale sy = Scale::linear(0.0, 1.0);
     sy.set_pixel_range(plot.y + plot.h, plot.y);
-
-    const Point pie_center{plot.x + plot.w / 2.0, plot.y + plot.h / 2.0};
-    const double pie_r_outer = std::max(5.0, std::min(plot.w, plot.h) / 2.0 - 6.0);
 
     std::size_t color_index = 0;
     for (const auto& s : axes.series_list()) {
@@ -2645,12 +2706,11 @@ Group build_part_to_whole_panel(const Axes& axes, const RectF& cell, const Theme
     }
 
     add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
-    if (labeled_active) {
-        append_pie_callouts(panel.over, pie->slice_callouts(pie_center, pie_r_outer, theme),
-                            pie_center, pie_r_outer, plot, callout_text_room(cell), theme, tm);
-    } else {
+    if (labeled_active) outside = pie->slice_callouts(pie_center, pie_r_outer, theme);
+    append_pie_callouts(panel.over, outside, pie_center, pie_r_outer, plot,
+                        callout_text_room(cell), theme, tm, unplaced);
+    if (!labeled_active)
         append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
-    }
     return std::move(panel).build();
 }
 
@@ -2673,8 +2733,9 @@ TickSet ring_ticks(const Scale& scale, double hi) {
 
 /// The numbers of a round panel's rings, right of its upward spoke. From the
 /// outermost ring inwards, a number that would touch the last one is left out.
+/// They are drawn over the series, whose areas have to be there already.
 void label_rings(PanelLayers& panel, const TickSet& rings, const Scale& scale, double lo, double hi,
-                 Point center, const Font& font, const Theme& theme) {
+                 Point center, const Font& font, const Theme& theme, const TextMeasurer& tm) {
     std::optional<double> last;
     for (std::size_t i = rings.ticks.size(); i-- > 0;) {
         const Tick& tick = rings.ticks[i];
@@ -2689,6 +2750,7 @@ void label_rings(PanelLayers& panel, const TickSet& rings, const Scale& scale, d
         label.color = theme.muted_text_color;
         label.halign = HAlign::Left;
         label.valign = VAlign::Middle;
+        keep_readable(label, panel.marks, theme, tm);
         panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
     }
 }
@@ -2831,8 +2893,6 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
     for (std::size_t i = 0; i < n; ++i) {
         panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{center, spoke_point(i, radius), spoke_style});
     }
-    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme);
-
     // Category labels around the outside.
     for (std::size_t i = 0; i < n; ++i) {
         double sin_a = 0.0;
@@ -2881,6 +2941,7 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
         ++color_index;
     }
+    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme, tm);
 
     add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
     append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
@@ -3033,9 +3094,6 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         panel.under.emplace_back(std::in_place_type<LineItem>, LineItem{center, at(deg, radius), grid_style});
     }
 
-    // Radial tick labels along the 90-degree (up) spoke.
-    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme);
-
     // Angle labels in degrees around the outside.
     for (int deg = 0; deg < 360; deg += 30) {
         double sin_a = 0.0;
@@ -3080,6 +3138,7 @@ Group build_polar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
         add_series_hits(panel, *s, panel.marks, first_mark, panel.clip);
         ++color_index;
     }
+    label_rings(panel, r_ticks, r_scale, lo, hi, center, tick_font, theme, tm);
 
     add_heading(panel.over, heading, plot.x + plot.w / 2.0, cell, theme);
     append_legend(panel.over, panel.marks, legend_entries, cell, plot, legend, theme, tm);
@@ -3274,6 +3333,7 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
     const int cols = fig.subplot_cols();
     const double cell_w = fig.width() / cols;
     const double cell_h = fig.height() / rows;
+    std::vector<std::string> unplaced;
 
     // EVERY POLICY BUT `Independent` RESOLVES A DOMAIN, whatever the grid's
     // size. A `Union` over one panel is that panel's own domain, so the path
@@ -3293,7 +3353,7 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
                 const Axes& axes = fig.axes(r, c);
                 switch (panel_coordinate_system(axes)) {
                 case CoordinateSystem::PartToWhole:
-                    scene.root.add(build_part_to_whole_panel(axes, cell, theme, tm));
+                    scene.root.add(build_part_to_whole_panel(axes, cell, theme, tm, unplaced));
                     break;
                 case CoordinateSystem::Radar:
                     scene.root.add(build_radar_panel(axes, cell, theme, tm));
@@ -3301,12 +3361,16 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
                 case CoordinateSystem::Polar:
                     scene.root.add(build_polar_panel(axes, cell, theme, tm));
                     break;
-                default:
-                    scene.root.add(build_panel(axes, cell, theme, tm));
+                default: {
+                    PanelOptions options;
+                    options.unplaced = &unplaced;
+                    scene.root.add(build_panel(axes, cell, theme, tm, options));
                     break;
+                }
                 }
             }
         }
+        report_unplaced(scene, std::move(unplaced));
         return scene;
     }
 
@@ -3373,9 +3437,11 @@ Scene build_scene(const Figure& fig, const AxisDomains& held) {
             options.frame = &frames[i];
             options.suppress_x_text = shared_x && r != rows - 1;
             options.suppress_y_text = shared_y && c != 0;
+            options.unplaced = &unplaced;
             scene.root.add(build_panel(fig.axes(r, c), cell, theme, tm, options));
         }
     }
+    report_unplaced(scene, std::move(unplaced));
     return scene;
 }
 

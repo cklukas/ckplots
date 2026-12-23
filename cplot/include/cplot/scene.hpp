@@ -723,6 +723,12 @@ struct Scene {
     std::string meta_role_description;
     std::string meta_generator;   ///< SVG `<metadata>` stamp (version/profile)
     std::vector<std::pair<std::string, std::string>> meta_extra; ///< extra metadata
+
+    /// The labels of points, slices and nodes that were left out because the
+    /// chart has no room for them, in drawing order. A larger figure, or
+    /// fewer labels, has. The builder also ends `meta_description` with them.
+    std::vector<std::string> unplaced_labels;
+
     std::string svg_width_attr;   ///< output width ("85mm"); SVG and PDF; empty = scene px
     std::string svg_height_attr;  ///< output height; SVG and PDF; empty = scene px
 

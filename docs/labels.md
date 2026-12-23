@@ -32,11 +32,20 @@ layout.leader_lines = true;   // a thin line where the label is farther off
 ax.point_label_options(layout);
 ```
 
-The labels of all series of a panel are placed together. A label stands beside
-its point if it can, moves around it if something is in the way, and moves away
-and gets a thin line to its point if there is no room. A label never covers a
-mark, a line or another label. One without any free place is left out, unless
-`required_point_labels` asks for it.
+The labels of all series of a panel are placed together, by the same rules in
+every kind of chart:
+
+- A label never covers a mark, a note or another label.
+- A label without a connector is closer to its own mark than to any other, by a
+  clear margin. Where that is not possible it stands elsewhere, and a thin line
+  leads from the mark to it.
+- A label is not dropped silently. One that finds no place is left out of the
+  picture and named in `Scene::unplaced_labels` and at the end of the
+  description in the SVG file. A larger figure has room for more.
+
+`required_point_labels` looks for a place in the whole plot, not only near the
+point. The names in a quadrant chart and names given to bubbles are always
+looked for in that way.
 
 `point_labels(true)` writes the values instead of names.
 
@@ -44,8 +53,9 @@ mark, a line or another label. One without any free place is left out, unless
 
 `value_labels()` writes each value just beyond the end of its bar and of its
 error bar, or on the bar where the plot ends there. The parts of a stack carry
-their values in the middle, where the text fits. `slice_labels` labels a pie. A
-bubble has its name on it, or beside it when it is too small. The colour of text on a
+their values in the middle, where the text fits. `slice_labels` labels a pie; a
+slice too small for its label has it outside, with a line to it. A bubble has
+its name on it, or beside it when it is too small. The colour of text on a
 filled area is chosen by contrast; see [Themes](themes.md#text-on-coloured-areas).
 
 ## Notes in the plot

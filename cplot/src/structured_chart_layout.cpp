@@ -1110,75 +1110,138 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{{x[node], y[node], node_width, height[node]}, style});
     }
 
-    // Labels: measured boxes, decluttered vertically (a label must stay
-    // beside its node horizontally), then drawn over a translucent
-    // backdrop so ribbons behind a label dim instead of clashing with it.
+    // Labels: measured boxes, decluttered vertically, then drawn over a
+    // translucent backdrop so ribbons behind a label dim instead of clashing
+    // with it. One that had to leave its node is joined to it by a line.
     const TextMeasurer& measurer = default_text_measurer();
     struct NodeLabel {
-        Point pos;
-        HAlign align = HAlign::Left;
-        double w = 0.0;
-        double h = 0.0;
+        RectF box;
+        bool sink = false;   ///< stands left of its node
+        bool joined = false; ///< by a line, because it stands closer to another node
         std::size_t node = 0;
         std::string text;
     };
-    std::vector<NodeLabel> labels(node_count);
+    constexpr double kLabelPad = 2.0;
+    constexpr double kNodeGap = 6.0;
+    std::vector<NodeLabel> labels;
     for (std::size_t node = 0; node < node_count; ++node) {
         const bool sink = static_cast<std::size_t>(model.rank[node]) + 1 == model.columns.size();
-        const double label_x = sink ? x[node] - 6.0 : x[node] + node_width + 6.0;
+        const double label_x = sink ? x[node] - kNodeGap : x[node] + node_width + kNodeGap;
         // From the node to the edge of the canvas it points at.
         const double room = sink ? label_x - 4.0 : fig.width() - label_x - 4.0;
-        std::string label = shorten_text(chart.nodes[node].label, font, room, measurer);
-        const TextMetrics metrics = measurer.measure(label, font);
-        labels[node] = {{label_x, y[node] + height[node] / 2.0},
-                        sink ? HAlign::Right : HAlign::Left,
-                        metrics.width,
-                        metrics.height,
-                        node,
-                        std::move(label)};
+        NodeLabel label;
+        label.text = shorten_text(chart.nodes[node].label, font, room, measurer);
+        if (label.text.empty()) continue;
+        const TextMetrics metrics = measurer.measure(label.text, font);
+        label.box = {sink ? label_x - metrics.width : label_x,
+                     y[node] + (height[node] - metrics.height) / 2.0, metrics.width,
+                     metrics.height};
+        label.sink = sink;
+        label.node = node;
+        labels.push_back(std::move(label));
     }
-    const auto label_left = [](const NodeLabel& label) {
-        return label.align == HAlign::Right ? label.pos.x - label.w : label.pos.x;
+    const double highest = padding + title.height;
+    const double lowest = std::max(highest, fig.height() - 2.0);
+    const auto overlap_x = [](const RectF& a, const RectF& b) {
+        return std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x);
     };
-    constexpr double kLabelPad = 2.0;
-    for (int iteration = 0; iteration < 30; ++iteration) {
+    const auto overlap_y = [&](const RectF& a, const RectF& b) {
+        return std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y) + kLabelPad;
+    };
+    for (int iteration = 0; iteration < 60; ++iteration) {
         bool moved = false;
         for (std::size_t i = 0; i < labels.size(); ++i)
             for (std::size_t j = i + 1; j < labels.size(); ++j) {
-                NodeLabel& a = labels[i];
-                NodeLabel& b = labels[j];
-                const double overlap_x = std::min(label_left(a) + a.w, label_left(b) + b.w) -
-                                         std::max(label_left(a), label_left(b));
-                const double overlap_y = (a.h + b.h) / 2.0 + kLabelPad -
-                                         std::abs(a.pos.y - b.pos.y);
-                if (overlap_x <= 0.0 || overlap_y <= 0.0) continue;
-                const double shift = overlap_y / 2.0 + 0.25;
-                if (a.pos.y <= b.pos.y) {
-                    a.pos.y -= shift;
-                    b.pos.y += shift;
-                } else {
-                    a.pos.y += shift;
-                    b.pos.y -= shift;
-                }
-                moved = true;
+                RectF& a = labels[i].box;
+                RectF& b = labels[j].box;
+                const double over = overlap_y(a, b);
+                if (overlap_x(a, b) <= 0.0 || over <= 0.0) continue;
+                const bool a_above = a.y + a.h / 2.0 <= b.y + b.h / 2.0;
+                RectF& upper = a_above ? a : b;
+                RectF& lower = a_above ? b : a;
+                // Half of the way each, and all of it for one at the edge.
+                const double up = std::clamp(over / 2.0 + 0.25, 0.0, std::max(0.0, upper.y - highest));
+                const double down =
+                    std::clamp(over + 0.5 - up, 0.0, std::max(0.0, lowest - lower.h - lower.y));
+                upper.y -= up;
+                lower.y += down;
+                moved = moved || up + down > 1e-6;
             }
         if (!moved) break;
     }
+    const auto apart = [](const RectF& a, const RectF& b) {
+        return ckplots::math::hypot(std::max({0.0, a.x - (b.x + b.w), b.x - (a.x + a.w)}),
+                                    std::max({0.0, a.y - (b.y + b.h), b.y - (a.y + a.h)}));
+    };
+    const auto node_box = [&](std::size_t node) {
+        return RectF{x[node], y[node], node_width, height[node]};
+    };
+    const auto free_of_others = [&](const RectF& box, const NodeLabel& label) {
+        return std::none_of(labels.begin(), labels.end(), [&](const NodeLabel& other) {
+            return &other != &label && overlap_x(box, other.box) > 0.0 &&
+                   overlap_y(box, other.box) > 1e-6;
+        });
+    };
+    for (NodeLabel& label : labels) {
+        const double own = apart(label.box, node_box(label.node));
+        for (std::size_t other = 0; other < node_count && !label.joined; ++other)
+            label.joined = other != label.node && apart(label.box, node_box(other)) < own + 3.0;
+        if (!label.joined) continue;
+        // Farther from the node, where there is room, to give the line some
+        // way to go.
+        for (const double reach : {12.0, 8.0, 4.0}) {
+            RectF farther = label.box;
+            farther.x += label.sink ? -reach : reach;
+            if (farther.x < 4.0 || farther.x + farther.w > fig.width() - 4.0 ||
+                !free_of_others(farther, label))
+                continue;
+            label.box = farther;
+            break;
+        }
+    }
+    // Where they still touch there are too many: the smallest nodes give way.
+    std::vector<std::string> unplaced;
+    std::vector<std::size_t> by_size(labels.size());
+    for (std::size_t i = 0; i < by_size.size(); ++i) by_size[i] = i;
+    std::stable_sort(by_size.begin(), by_size.end(), [&](std::size_t a, std::size_t b) {
+        return height[labels[a].node] > height[labels[b].node];
+    });
+    std::vector<bool> shown(labels.size(), false);
+    for (const std::size_t i : by_size) {
+        shown[i] = std::none_of(by_size.begin(), by_size.end(), [&](std::size_t k) {
+            return shown[k] && overlap_x(labels[i].box, labels[k].box) > 0.0 &&
+                   overlap_y(labels[i].box, labels[k].box) > kLabelPad + 1e-6;
+        });
+        if (!shown[i]) unplaced.push_back(labels[i].text);
+    }
     ShapeStyle halo;
     halo.fill = theme.background.with_alpha(0.7);
-    for (const NodeLabel& label : labels) {
-        const double clamped =
-            std::clamp(label.pos.y, label.h / 2.0, fig.height() - label.h / 2.0);
-        TextItem item{{label.pos.x, clamped},
+    ShapeStyle connector;
+    connector.stroke = theme.text_color.with_alpha(0.65);
+    connector.stroke_width = 0.8;
+    connector.cap = LineCap::Round;
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        if (!shown[i]) continue;
+        const NodeLabel& label = labels[i];
+        const double middle_y = label.box.y + label.box.h / 2.0;
+        TextItem item{{label.sink ? label.box.x + label.box.w : label.box.x, middle_y},
                       label.text,
                       font,
                       theme.text_color,
-                      label.align,
+                      label.sink ? HAlign::Right : HAlign::Left,
                       VAlign::Middle,
                       0.0};
+        if (label.joined) {
+            const Point from{label.sink ? x[label.node] - 1.0 : x[label.node] + node_width + 1.0,
+                             y[label.node] + height[label.node] / 2.0};
+            panel.over.emplace_back(
+                std::in_place_type<LineItem>,
+                LineItem{from, {item.pos.x - (label.sink ? -2.0 : 2.0), middle_y}, connector});
+        }
         panel.over.push_back(text_halo(item, measurer, kLabelPad, halo));
         panel.over.emplace_back(std::in_place_type<TextItem>, std::move(item));
     }
+    report_unplaced(scene, std::move(unplaced));
     add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;
@@ -1260,7 +1323,7 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
     const std::string labels[4] = {chart.quadrants.top_right, chart.quadrants.top_left,
                                    chart.quadrants.bottom_left,
                                    chart.quadrants.bottom_right};
-    std::vector<LabelPlacement> text_labels;
+    std::vector<LabelPlacement> headings;
     for (std::size_t quadrant = 0; quadrant < 4; ++quadrant) {
         ShapeStyle fill;
         fill.fill = chart_color(theme, quadrant).with_alpha(0.10);
@@ -1277,15 +1340,18 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
             if (chart.points.empty())
                 placement.positions.push_back(
                     {cell.x + cell.w / 2.0, cell.y + (cell.h - box.h) / 2.0});
-            // Keep headings in their own quadrant. Prefer the usual top centre,
-            // then other inset edges; they participate in the same collision
-            // search as point labels so they cannot silently mask a data point.
-            for (double y : {cell.y + 6.0, cell.y + cell.h - box.h - 6.0})
-                for (double x : {cell.x + cell.w / 2.0,
-                                 cell.x + box.w / 2.0 + 6.0,
-                                 cell.x + cell.w - box.w / 2.0 - 6.0})
-                    placement.positions.push_back({x, y});
-            text_labels.push_back(std::move(placement));
+            // Headings stay in their own quadrant, at the usual top centre or
+            // else where no point is: along the top, along the bottom, then
+            // in the rows between.
+            const double left_most = cell.x + box.w / 2.0 + 6.0;
+            const double right_most = cell.x + cell.w - box.w / 2.0 - 6.0;
+            const double lowest = cell.y + cell.h - box.h - 6.0;
+            std::vector<double> rows{cell.y + 6.0, lowest};
+            for (double y = cell.y + 6.0 + box.h; y < lowest; y += box.h) rows.push_back(y);
+            for (const double y : rows)
+                for (const double along : {0.5, 0.0, 1.0, 0.25, 0.75})
+                    placement.positions.push_back({left_most + (right_most - left_most) * along, y});
+            headings.push_back(std::move(placement));
         }
     }
     ShapeStyle frame;
@@ -1311,14 +1377,12 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
     beside(chart.y_axis.lower, y0 + size * 0.75);
     beside(chart.y_axis.upper, y0 + size * 0.25);
 
+    LabelSurroundings around;
+    around.plot = {x0, y0, size, size};
+    around.lines = {{{middle_x, y0}, {middle_x, y1}, 0.5, true},
+                    {{x0, middle_y}, {x1, middle_y}, 0.5, true}};
     std::vector<LabelObstacle> obstacles;
-    for (const SceneItem& item : panel.over)
-        if (const auto* label = std::get_if<TextItem>(&item))
-            obstacles.push_back({text_bounds(*label, measurer, 2.0), 1.0});
-    // Dividers are soft obstacles: prefer clear text but do not let a thin
-    // line outweigh a collision with another label or a marker.
-    obstacles.push_back({{middle_x - 0.5, y0, 1.0, size}, 0.25});
-    obstacles.push_back({{x0, middle_y - 0.5, size, 1.0}, 0.25});
+    std::vector<PointLabelRequest> names;
     for (std::size_t i = 0; i < chart.points.size(); ++i) {
         const QuadrantPoint& point = chart.points[i];
         const Point position{x0 + point.x * size, y1 - point.y * size};
@@ -1331,16 +1395,67 @@ Scene build_scene(const Figure& fig, const QuadrantChart& chart) {
         const double radius = point.radius.value_or(5.0);
         panel.marks.emplace_back(std::in_place_type<CircleItem>, CircleItem{position, radius, dot});
         const double outer = radius + (dot.stroke ? dot.stroke_width / 2.0 : 0.0);
-        obstacles.push_back({{position.x - outer, position.y - outer,
-                              outer * 2.0, outer * 2.0}, 1.0, true});
-        text_labels.push_back(point_label(
-            TextItem{position, shorten_text(point.label, font, size - 8.0, measurer), font,
-                     theme.text_color, HAlign::Left, VAlign::Middle},
-            position, outer, {x0, y0, size, size}, measurer));
+        const RectF bounds{position.x - outer, position.y - outer, outer * 2.0, outer * 2.0};
+        obstacles.push_back({bounds, 1.0, true});
+        around.marks.push_back({bounds, true});
+        PointLabelRequest name;
+        name.text = shorten_text(point.label, font, size - 8.0, measurer);
+        name.anchor = position;
+        name.clearance = outer;
+        name.required = true;
+        name.on_mark = OnMark::Last;
+        name.on_mark_color = theme.text_on(composite(*dot.fill, theme.background));
+        if (!name.text.empty()) names.push_back(std::move(name));
     }
-    place_labels(text_labels, obstacles, measurer);
-    for (LabelPlacement& label : text_labels)
-        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label.text));
+    const auto place_names = [&] {
+        return place_point_labels(names, around, font, theme.text_color, {},
+                                  theme.muted_text_color.with_alpha(0.8), measurer);
+    };
+    // Headings first, clear of the points, and the names around them. Where
+    // names find no room, they go first and the headings take what is left.
+    const std::vector<LabelPlacement> unplaced_headings = headings;
+    place_labels(headings, obstacles, measurer);
+    for (const LabelPlacement& heading : headings)
+        around.texts.push_back(text_bounds(heading.text, measurer, 2.0));
+    PlacedPointLabels placed = place_names();
+    if (!placed.unplaced.empty() && !headings.empty()) {
+        around.texts.clear();
+        PlacedPointLabels names_first = place_names();
+        std::vector<RectF> taken;
+        for (const std::vector<TextItem>* labels_of : {&names_first.labels, &names_first.on_marks})
+            for (const TextItem& label : *labels_of)
+                taken.push_back(text_bounds(label, measurer, 2.0));
+        for (const LineItem& leader : names_first.leaders) {
+            constexpr int kPieces = 40; // boxes along the line
+            for (int i = 0; i <= kPieces; ++i) {
+                const double t = static_cast<double>(i) / kPieces;
+                taken.push_back({leader.a.x + (leader.b.x - leader.a.x) * t - 2.0,
+                                 leader.a.y + (leader.b.y - leader.a.y) * t - 2.0, 4.0, 4.0});
+            }
+        }
+        for (const RectF& box : taken) obstacles.push_back({box, 1.0, false});
+        std::vector<LabelPlacement> rest = unplaced_headings;
+        place_labels(rest, obstacles, measurer);
+        const bool all_clear = std::none_of(rest.begin(), rest.end(), [&](const auto& heading) {
+            const RectF box = text_bounds(heading.text, measurer, 2.0);
+            return std::any_of(taken.begin(), taken.end(), [&](const RectF& other) {
+                return std::min(box.x + box.w, other.x + other.w) > std::max(box.x, other.x) &&
+                       std::min(box.y + box.h, other.y + other.h) > std::max(box.y, other.y);
+            });
+        });
+        if (all_clear && names_first.unplaced.size() < placed.unplaced.size()) {
+            headings = std::move(rest);
+            placed = std::move(names_first);
+        }
+    }
+    for (LabelPlacement& heading : headings)
+        panel.over.emplace_back(std::in_place_type<TextItem>, std::move(heading.text));
+    for (LineItem& leader : placed.leaders)
+        panel.over.emplace_back(std::in_place_type<LineItem>, std::move(leader));
+    for (std::vector<TextItem>* labels_of : {&placed.labels, &placed.on_marks})
+        for (TextItem& label : *labels_of)
+            panel.over.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    report_unplaced(scene, std::move(placed.unplaced));
     add_chart_title(panel.over, title, fig, padding);
     scene.root.add(std::move(panel).build());
     return scene;

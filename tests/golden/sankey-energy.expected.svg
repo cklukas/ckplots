@@ -119,8 +119,9 @@
   <rect x="16" y="311.65" width="14" height="18.34" fill="#FF9DA6"/>
   <rect x="34" y="77.18" width="143.31" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="88.06" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Agricultural &apos;waste&apos; 124.73</text>
-  <rect x="141.71" y="101.08" width="123.39" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="143.71" y="111.96" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Bio-conversion 388.93</text>
+  <line x1="138.71" y1="113.49" x2="153.71" y2="109.08" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="153.71" y="101.08" width="123.39" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="155.71" y="111.96" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Bio-conversion 388.93</text>
   <rect x="249.43" y="377.64" width="76.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="251.43" y="388.52" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Liquid 647.59</text>
   <rect x="683.95" y="57.32" width="82.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
@@ -131,12 +132,15 @@
   <text x="251.43" y="196.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Gas 204.1</text>
   <rect x="34" y="414.89" width="100.04" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="425.77" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Biofuel imports 35</text>
-  <rect x="34" y="150.05" width="109.36" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="160.93" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Biomass imports 35</text>
-  <rect x="34" y="164.24" width="104.7" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="175.12" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Coal imports 11.61</text>
+  <line x1="31" y1="158.56" x2="46" y2="158.05" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="150.05" width="109.36" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="160.93" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Biomass imports 35</text>
+  <line x1="31" y1="172.04" x2="38" y2="172.24" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="38" y="164.24" width="104.7" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="40" y="175.12" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Coal imports 11.61</text>
   <rect x="141.71" y="175.51" width="62.03" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="143.71" y="186.39" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Coal 75.57</text>
+  <line x1="31" y1="186.43" x2="34" y2="186.74" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
   <rect x="34" y="178.74" width="111.38" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="189.62" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Coal reserves 63.97</text>
   <rect x="464.86" y="78.33" width="116.72" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
@@ -151,66 +155,84 @@
   <text x="466.86" y="248.31" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Electricity grid 918.61</text>
   <rect x="586.57" y="206.96" width="179.43" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="764" y="217.84" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Over generation / exports 104.45</text>
-  <rect x="572.57" y="251.49" width="114.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="574.57" y="262.37" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">H2 conversion 27.14</text>
+  <line x1="569.57" y1="266.39" x2="584.57" y2="259.49" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="584.57" y="251.49" width="114.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="586.57" y="262.37" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">H2 conversion 27.14</text>
   <rect x="642.6" y="337.59" width="123.4" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="764" y="348.47" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Road transport 194.53</text>
-  <rect x="671.29" y="308.22" width="94.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="764" y="319.1" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Agriculture 11.03</text>
-  <rect x="657.29" y="322.31" width="108.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="764" y="333.19" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Rail transport 12.28</text>
-  <rect x="542.58" y="279.64" width="223.42" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="764" y="290.52" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Lighting &amp; appliances - commercial 90.01</text>
-  <rect x="567.9" y="294.14" width="198.1" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="764" y="305.02" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Lighting &amp; appliances - homes 93.49</text>
-  <rect x="34" y="222.46" width="102.04" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="233.34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Gas imports 40.72</text>
+  <line x1="769" y1="314.3" x2="754" y2="316.22" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="659.29" y="308.22" width="94.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="752" y="319.1" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Agriculture 11.03</text>
+  <line x1="769" y1="327.04" x2="754" y2="330.31" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="645.29" y="322.31" width="108.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="752" y="333.19" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Rail transport 12.28</text>
+  <line x1="769" y1="281.18" x2="754" y2="287.64" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="530.58" y="279.64" width="223.42" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="752" y="290.52" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Lighting &amp; appliances - commercial 90.01</text>
+  <line x1="769" y1="298.99" x2="754" y2="302.14" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="555.9" y="294.14" width="198.1" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="752" y="305.02" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Lighting &amp; appliances - homes 93.49</text>
+  <line x1="31" y1="230.46" x2="42" y2="230.46" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="42" y="222.46" width="102.04" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="44" y="233.34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Gas imports 40.72</text>
   <rect x="141.71" y="231.12" width="72.04" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="143.71" y="242" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Ngas 122.95</text>
+  <line x1="31" y1="246.36" x2="34" y2="244.83" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
   <rect x="34" y="236.83" width="108.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="247.71" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Gas reserves 82.23</text>
-  <rect x="357.14" y="63.83" width="154.74" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="359.14" y="74.71" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Thermal generation 1391.99</text>
-  <rect x="34" y="250.94" width="93.38" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="261.82" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Geothermal 7.01</text>
+  <line x1="354.14" y1="72.65" x2="369.14" y2="71.83" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="369.14" y="63.83" width="154.74" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="371.14" y="74.71" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Thermal generation 1391.99</text>
+  <line x1="31" y1="261.18" x2="46" y2="258.94" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="250.94" width="93.38" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="261.82" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Geothermal 7.01</text>
   <rect x="680.29" y="265.56" width="46.02" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="682.29" y="276.44" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">H2 20.9</text>
-  <rect x="34" y="265.44" width="46.01" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="276.32" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Hydro 7</text>
+  <line x1="31" y1="273.63" x2="46" y2="273.44" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="265.44" width="46.01" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="276.32" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Hydro 7</text>
   <rect x="607.91" y="359.83" width="158.09" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="764" y="370.71" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">International shipping 128.69</text>
-  <rect x="633.95" y="376.37" width="132.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="764" y="387.25" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Domestic aviation 14.46</text>
+  <line x1="769" y1="384.37" x2="754" y2="384.37" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="621.95" y="376.37" width="132.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="752" y="387.25" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Domestic aviation 14.46</text>
   <rect x="611.24" y="395.36" width="154.76" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="764" y="406.24" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">International aviation 206.27</text>
   <rect x="626.59" y="414.95" width="139.41" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="764" y="425.83" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">National navigation 33.22</text>
-  <rect x="34" y="93.27" width="100.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="104.15" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Marine algae 4.38</text>
+  <line x1="31" y1="101.27" x2="46" y2="101.27" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="93.27" width="100.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="104.15" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Marine algae 4.38</text>
   <rect x="34" y="34.61" width="85.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="45.49" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Nuclear 839.98</text>
-  <rect x="34" y="366.98" width="101.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="377.86" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Oil imports 504.29</text>
+  <line x1="31" y1="374.98" x2="42" y2="374.98" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="42" y="366.98" width="101.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="44" y="377.86" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Oil imports 504.29</text>
   <rect x="141.71" y="376.26" width="58.7" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="143.71" y="387.14" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Oil 611.99</text>
-  <rect x="34" y="398.37" width="101.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="409.25" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Oil reserves 107.7</text>
+  <line x1="31" y1="406.37" x2="46" y2="406.37" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="398.37" width="101.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="409.25" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Oil reserves 107.7</text>
   <rect x="34" y="133.2" width="102.05" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="144.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Other waste 134.4</text>
   <rect x="34" y="200.82" width="108.74" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="211.7" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Pumped heat 263.7</text>
   <rect x="141.71" y="342.97" width="78.04" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="143.71" y="353.85" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Solar PV 59.9</text>
-  <rect x="141.71" y="328.46" width="112.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="143.71" y="339.34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Solar Thermal 19.26</text>
+  <line x1="138.71" y1="336.46" x2="153.71" y2="336.46" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="153.71" y="328.46" width="112.71" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="155.71" y="339.34" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Solar Thermal 19.26</text>
   <rect x="34" y="336.5" width="65.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="347.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Solar 79.16</text>
-  <rect x="34" y="279.56" width="56.69" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="290.44" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Tidal 9.45</text>
-  <rect x="34" y="115.58" width="178.77" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="126.46" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">UK land based bioenergy 182.01</text>
-  <rect x="34" y="293.59" width="68.03" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
-  <text x="36" y="304.47" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Wave 19.01</text>
+  <line x1="31" y1="286.15" x2="46" y2="287.56" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="279.56" width="56.69" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="290.44" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Tidal 9.45</text>
+  <line x1="31" y1="119.17" x2="46" y2="123.58" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="115.58" width="178.77" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="126.46" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">UK land based bioenergy 182.01</text>
+  <line x1="31" y1="299.05" x2="46" y2="301.59" fill="none" stroke="#262626" stroke-opacity="0.65" stroke-width="0.8" stroke-linecap="round"/>
+  <rect x="46" y="293.59" width="68.03" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
+  <text x="48" y="304.47" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Wave 19.01</text>
   <rect x="34" y="312.82" width="71.37" height="16" fill="#FFFFFF" fill-opacity="0.7"/>
   <text x="36" y="323.7" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Wind 289.37</text>
 </svg>

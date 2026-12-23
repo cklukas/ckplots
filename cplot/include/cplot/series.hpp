@@ -307,11 +307,12 @@ private:
 /// Per-point text labels for the point-based series (line, step, scatter).
 ///
 /// The panel places the labels of all its series together after every mark
-/// is drawn: each label takes one of eight positions around its point,
-/// chosen so that labels keep clear of markers, of each other and of the
-/// plot edge. A label that finds no clear position is left out, so a dense
-/// chart stays legible; a required label is drawn regardless, at the best
-/// position found. Placement is deterministic and bounded in work.
+/// is drawn. A label stands beside its point, clearly closer to it than to
+/// any other, or farther away and joined to it by a line; it never covers a
+/// marker or another label. One that finds no such place is left out, so a
+/// dense chart stays legible, and is named in Scene::unplaced_labels. A
+/// required label is placed before the others and looks for a place in the
+/// whole plot. Placement is deterministic and bounded in work.
 template <class Derived>
 class PointLabelOptions {
 public:
@@ -333,8 +334,8 @@ public:
         point_labels_ = true;
         return self();
     }
-    /// Mark the labels that must show even where they cannot be placed
-    /// clear of other labels and markers; one flag per point.
+    /// Mark the labels that matter most; one flag per point. They are placed
+    /// first, and anywhere in the plot rather than not at all.
     Derived& required_point_labels(std::vector<bool> required) {
         check_length(required.size(), "required_point_labels");
         required_point_labels_ = std::move(required);
@@ -395,13 +396,25 @@ struct Extent {
 
 namespace detail {
 
-/// One point label a series asks the panel to place beside its data point.
+/// Whether a label may stand on its own mark, if the mark is large enough.
+enum class OnMark { Never, First, Last };
+
+/// One point label a series asks the panel to place at its data point.
 struct PointLabelRequest {
     std::string text;
     Point anchor;          ///< the data point, in pixels
     double clearance = 0;  ///< marker extent around the anchor the text keeps off
-    bool required = false; ///< drawn even where no clear position exists
+    bool required = false; ///< placed first, and anywhere in the plot if need be
     bool bold = false;     ///< draw this point's label in bold
+    bool marked = true;    ///< something is drawn at the anchor
+    OnMark on_mark = OnMark::Never;
+    Color on_mark_color{}; ///< of the text when it stands on the mark
+};
+
+/// A mark as the labels see it: a disc, or the box around any other shape.
+struct MarkBounds {
+    RectF box;
+    bool round = false;
 };
 
 /// One straight piece of a drawn data line, in pixels.
@@ -409,6 +422,9 @@ struct StrokeSegment {
     Point a;
     Point b;
     double half_width = 0.8;
+    /// A line that only divides the plot: a label may lie on it when it finds
+    /// no other place.
+    bool divider = false;
 };
 
 /// Where marks of a size in pixels stand along an axis (columns at numeric x
@@ -452,11 +468,8 @@ struct GeomContext {
     /// markers and labels drawn by other series too. Null where the panel
     /// has no point-label pass (polar and part-to-whole panels).
     std::vector<PointLabelRequest>* point_labels = nullptr;
-    /// Bounds of every data marker drawn, which point labels must not cover.
-    std::vector<RectF>* marker_bounds = nullptr;
-    /// Small boxes along every data line drawn: point labels avoid them
-    /// where they can, but a label is not left out for crossing a line.
-    std::vector<RectF>* stroke_bounds = nullptr;
+    /// Every data marker drawn, which point labels must not cover.
+    std::vector<MarkBounds>* marker_bounds = nullptr;
     /// Exact pixel segments of every data line drawn: point labels stay off
     /// them, and leader lines do not cross them where that can be helped.
     std::vector<StrokeSegment>* stroke_segments = nullptr;
@@ -2076,6 +2089,8 @@ public:
         double dx = 0.0;
         double dy = 0.0;
         Color color;
+        double fraction = 0.0; ///< of the whole pie
+        std::string name;      ///< the text with the name of the slice
     };
     /// Callout descriptors for every drawn (value > 0) slice, in draw order.
     /// Shares the single slice walk with build_geometry() so the anchors can
@@ -2086,6 +2101,10 @@ public:
     /// every drawn slice, in draw order. Geometry-independent, so layout can
     /// size the outside-space reservation before the radius is fixed.
     std::vector<std::string> callout_texts() const;
+    /// The labels (see slice_labels) that are too large for their slice at
+    /// this radius: they stand outside, in the same columns as callouts.
+    std::vector<SliceCallout> outside_labels(Point center, double r_outer,
+                                             const Theme& theme) const;
     /// Smallest drawn slice's angular span in degrees (0 when no positive
     /// slice exists); layout compares this to the labeled-legend fallback
     /// threshold.
@@ -2110,6 +2129,9 @@ private:
     /// and the skip-nonpositive rule identically for every consumer.
     std::vector<DrawnSlice> drawn_slices(Point center, double r_outer,
                                          const Theme& theme) const;
+    /// The label of one slice, on it; no text when the labels mode has none.
+    TextItem slice_label(const DrawnSlice& slice, double r_outer, const Theme& theme) const;
+    SliceCallout callout_of(const DrawnSlice& slice, double r_outer) const;
     /// Callout text for one slice: always the category name, plus the metric
     /// selected by the labels mode (percent/value); None/Label add none.
     std::string callout_text_for(const PieSlice& slice, double fraction) const;
@@ -2169,13 +2191,15 @@ public:
     /// Label each bubble with its own y-value (detail::format_tick_value).
     /// Unlike line/scatter, the label is centred on the bubble itself, in
     /// a colour that reads against its fill; a bubble too small for its
-    /// text has it beside. See also the overload with names, the usual way
+    /// text, or with another one over it, has it beside, as a scatter point
+    /// has. See also the overload with names, the usual way
     /// to give each bubble an identifier.
     BubbleSeries& point_labels(bool value = true);
     /// Label each bubble from a separate name/annotation column (e.g. a
     /// country or product identifier) instead of its y-value. Must match
     /// the series length.
     BubbleSeries& point_labels(std::vector<std::string> names);
+    bool requests_point_labels() const override { return point_labels_; }
 
     Extent extent() const override;
     void build_geometry(const detail::GeomContext& ctx,

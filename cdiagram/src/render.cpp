@@ -180,7 +180,10 @@ void name_scene(const detail::Document& document, cplot::Scene& scene) {
     if (const std::string plain = detail::plain_text(document.accessible_description(), {},
                                                      detail::kFreeText, "\n");
         !plain.empty())
-        scene.meta_description = plain;
+        // After it, what a chart says about labels it has no room for.
+        scene.meta_description = scene.meta_description.empty()
+                                     ? plain
+                                     : plain + "\n" + scene.meta_description;
     scene.meta_label = type_title(document.type());
     scene.meta_role_description = scene.meta_label;
 }

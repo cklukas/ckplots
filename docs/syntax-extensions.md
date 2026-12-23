@@ -44,14 +44,16 @@ per category.
 
 A point may carry a label as its third entry, `(12, 80, model-a)`, quoted when
 it contains a comma or a parenthesis. A label stands directly beside its point
-where it can, and covers no marker of any series, no data line, no other label
+where it can, closer to it than to any other point, and covers no marker of any series, no data line, no other label
 and no part of the plot edge. Where there is no room beside the point, the
 label moves farther out and a thin grey leader line connects it to its point;
 the line never crosses other leader lines, labels or markers, and it crosses a
-data line only when the label could not be drawn otherwise. The labels of a chart are placed together, so that one moves over to make room for
-another, and leader lines are kept short. Only a label that still finds no room
-is left out. Write `!` before a label that must show regardless,
-`(4, 77, !"best model")`; it is drawn at the best position found.
+data line only when the label could not be drawn otherwise. The labels of a
+chart are placed together, so that one moves over to make room for another, and
+leader lines are kept short. Write `!` before a label that matters most,
+`(4, 77, !"best model")`: it is placed first, and anywhere in the plot. A label
+that finds no room is left out, with a warning, and the description in the SVG
+file names it.
 
 No extra keys are needed to get leader lines, as they are on by default in a
 theme-aware grey. Front matter under `config: xyChart: pointLabels:` can turn

@@ -147,7 +147,7 @@ bottom, which Mermaid does by default.
 | Syntax | Support |
 | --- | --- |
 | `x-axis a --> b`, `y-axis a --> b`, `quadrant-1` to `quadrant-4` | Yes, quoted or not. Without points the texts stand in the middle of their quadrants. |
-| `Name: [x, y]` | A coordinate outside 0 to 1 is an error. |
+| `Name: [x, y]` | A coordinate outside 0 to 1 is an error. A name that cannot stand clearly at its own circle is joined to it by a line. One without any room is left out, with a warning. |
 | `radius`, `color`, `stroke-color`, `stroke-width`, `classDef`, `:::class` | Yes. An unknown property or class is reported. |
 
 ## XY chart

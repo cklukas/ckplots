@@ -112,9 +112,8 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
     group.clip = plot;
 
     std::vector<detail::PointLabelRequest> requests;
-    std::vector<RectF> markers;
-    std::vector<RectF> strokes;
-    std::vector<detail::StrokeSegment> segments;
+    detail::LabelSurroundings around;
+    around.plot = plot;
     const bool labels_points = std::any_of(series.begin(), series.end(), [](const Series* s) {
         return s->is_visible() && s->requests_point_labels();
     });
@@ -136,11 +135,8 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
         ctx.clip = &plot;
         ctx.bold = s->is_bold();
         ctx.point_labels = &requests;
-        ctx.marker_bounds = &markers;
-        if (labels_points) {
-            ctx.stroke_bounds = &strokes;
-            ctx.stroke_segments = &segments;
-        }
+        ctx.marker_bounds = &around.marks;
+        if (labels_points) ctx.stroke_segments = &around.lines;
         s->build_geometry(ctx, marks);
         s->build_overlay_geometry(ctx, marks);
     }
@@ -148,14 +144,18 @@ Group draw_series(std::span<const Series* const> series, const Scale& x, const S
     group.add(std::move(marks));
     if (requests.empty()) return group;
 
-    for (const auto& [from, to] : options.lines) segments.push_back({from, to, 0.5});
+    for (const auto& [from, to] : options.lines) around.lines.push_back({from, to, 0.5});
     const Color leader{theme.muted_text_color.r, theme.muted_text_color.g,
                        theme.muted_text_color.b, 0.65};
     detail::PlacedPointLabels placed = detail::place_point_labels(
-        requests, markers, strokes, segments, plot, theme.tick_font(), theme.muted_text_color,
-        options.labels, leader, default_text_measurer());
+        requests, around, theme.tick_font(), theme.muted_text_color, options.labels, leader,
+        default_text_measurer());
     for (LineItem& line : placed.leaders) group.add(SceneItem{std::move(line)});
     for (TextItem& text : placed.labels) group.add(SceneItem{std::move(text)});
+    for (TextItem& text : placed.on_marks) group.add(SceneItem{std::move(text)});
+    if (options.unplaced_labels != nullptr)
+        options.unplaced_labels->insert(options.unplaced_labels->end(), placed.unplaced.begin(),
+                                        placed.unplaced.end());
     return group;
 }
 

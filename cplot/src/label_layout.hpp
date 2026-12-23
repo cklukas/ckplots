@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <string>
 #include <utility>
 #include <vector>
 #include "cplot/axes.hpp"
@@ -18,14 +19,10 @@ struct LabelPlacement {
     std::vector<Point> positions; // candidate text anchors, in preference order
 };
 
-/// Eight adjacent positions for an unrotated point label. Radius includes stroke.
-LabelPlacement point_label(TextItem text, Point anchor, double radius,
-                           RectF viewport, const TextMeasurer& measurer);
-
 struct LabelObstacle {
     RectF bounds;
     double weight = 1.0;
-    bool marker = false; // preserve data visibility before label separation
+    bool marker = false; // counts before every other overlap
 };
 
 /// Chooses among supplied positions without changing text or font.
@@ -37,36 +34,52 @@ void place_labels(std::vector<LabelPlacement>& labels,
                         const std::vector<LabelObstacle>& obstacles,
                         const TextMeasurer& measurer);
 
-/// Result of placing one panel's point labels: leader segments (drawn below
-/// labels) and the kept text items, each in request order.
-struct PlacedPointLabels {
-    std::vector<LineItem> leaders;
-    std::vector<TextItem> labels;
+/// What point labels have to keep clear of.
+struct LabelSurroundings {
+    std::vector<MarkBounds> marks;    ///< every mark drawn
+    std::vector<StrokeSegment> lines; ///< every line drawn
+    std::vector<RectF> texts;         ///< other texts in the plot
+    RectF plot;                       ///< the labels stay inside
 };
 
-/// Place the point labels of one panel and decide which of them are drawn.
+/// Result of placing one panel's point labels, each list in request order.
+struct PlacedPointLabels {
+    std::vector<LineItem> leaders;     ///< to be drawn below the labels
+    std::vector<TextItem> labels;
+    std::vector<TextItem> on_marks;    ///< labels that stand on their mark
+    std::vector<std::string> unplaced; ///< the texts there is no room for
+};
+
+/// Place the names of marks: the one placer of every chart that writes texts
+/// at points.
 ///
-/// A label may stand beside its point, or, when `options.leader_lines` is true,
-/// up to `options.max_distance` farther out, joined to the point by a leader
-/// line. Its box lies inside `plot` and covers no marker, label, leader or data
-/// line (`stroke_segments`); its leader crosses none of these either, except
-/// data lines through the point itself. Only a label that would be lost
-/// otherwise may have a leader that crosses other data lines.
+/// A label stands beside its mark, or on it where the request says so, or,
+/// when `options.leader_lines` is true, up to `options.max_distance` farther
+/// out, joined to the mark by a leader line. These rules hold for every label
+/// drawn, however crowded the plot is:
+///
+/// - It lies inside `scene.plot` and covers no mark, no line of the data and
+///   no other text.
+/// - Without a leader it is within 8 px of its own mark, and at least 3 px
+///   closer to it than to any other: nobody reads it as the name of a
+///   neighbour.
+/// - A leader touches no other mark, text or leader. It crosses a line of the
+///   data, and a label lies on a line that divides the plot, only where the
+///   label would have no place otherwise.
 ///
 /// The labels are placed together: required ones first, then the optional ones
 /// in request order. A label that finds no free place moves its neighbours
 /// over, and at the end labels change places while that lowers the total cost
-/// (leader length, closeness to other points). An optional label without a
-/// place is omitted; a required one is drawn at its best adjacent position.
-/// The search is deterministic and its work is bounded.
+/// (leader length, closeness to other marks). A required label looks for a
+/// place in the whole plot. One that still has none is not drawn but returned
+/// in `unplaced`. The search is deterministic and its work is bounded.
 PlacedPointLabels place_point_labels(const std::vector<PointLabelRequest>& requests,
-                                     const std::vector<RectF>& markers,
-                                     const std::vector<RectF>& strokes,
-                                     const std::vector<StrokeSegment>& stroke_segments,
-                                     RectF plot,
-                                     const Font& font, Color color,
-                                     const PointLabelLayout& options,
-                                     Color default_leader_color,
+                                     const LabelSurroundings& scene, const Font& font, Color color,
+                                     const PointLabelLayout& options, Color default_leader_color,
                                      const TextMeasurer& measurer);
+
+/// Record the labels a scene has no room for: in its list, and at the end of
+/// its description, so that a file on its own still tells them.
+void report_unplaced(Scene& scene, std::vector<std::string> labels);
 
 } // namespace cplot::detail

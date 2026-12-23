@@ -846,75 +846,32 @@ void emit_data_marker(std::vector<SceneItem>& out, const detail::GeomContext& ct
     if (marker == Marker::None) return;
     const double r = marker_extent(marker, size, stroke_width);
     detail::emit_marker(symbol_layer(out, ctx, p, r), marker, p, size, color, stroke_width);
-    if (ctx.marker_bounds != nullptr) {
-        ctx.marker_bounds->push_back(RectF{p.x - r, p.y - r, 2.0 * r, 2.0 * r});
-    }
+    if (ctx.marker_bounds != nullptr)
+        ctx.marker_bounds->push_back(
+            {RectF{p.x - r, p.y - r, 2.0 * r, 2.0 * r}, marker == Marker::Circle});
 }
 
-/// Tell the panel where a data line runs, as boxes every few pixels along
-/// it, so point labels can keep off the line where they have the choice.
-void note_seen_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
-    constexpr double kSpacing = 6.0;
-    const double half = width / 2.0 + 1.0;
-    for (std::size_t i = 1; i < run.size(); ++i) {
-        const Point a = run[i - 1];
-        const Point b = run[i];
-        if (ctx.stroke_segments != nullptr) ctx.stroke_segments->push_back({a, b, width / 2.0});
-        if (ctx.stroke_bounds == nullptr) continue;
-        const double length = ckplots::math::hypot(b.x - a.x, b.y - a.y);
-        const int steps = std::max(1, static_cast<int>(std::ceil(length / kSpacing)));
-        for (int k = 0; k <= steps; ++k) {
-            if (k == 0 && i > 1) continue; // shared with the previous segment
-            const double t = static_cast<double>(k) / steps;
-            const double x = a.x + (b.x - a.x) * t;
-            const double y = a.y + (b.y - a.y) * t;
-            ctx.stroke_bounds->push_back(RectF{x - half, y - half, 2.0 * half, 2.0 * half});
-        }
-    }
-}
-
-/// note_seen_stroke() for the parts of the line inside the plot. Labels stand
-/// there, so nothing else matters, and the rest may be any distance long.
+/// Tell the panel where a data line runs, so point labels can keep off it.
+/// Labels stand inside the plot, so nothing else of the line matters, and the
+/// rest may be any distance long.
 void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
-    if (ctx.stroke_bounds == nullptr && ctx.stroke_segments == nullptr) return;
+    if (ctx.stroke_segments == nullptr) return;
     const double edge = width / 2.0 + 1.0;
     const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
     const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
     const RectF seen{left - edge, top - edge, right - left + 2.0 * edge, bottom - top + 2.0 * edge};
     for (const std::vector<Point>& part : clip_polyline(run, seen))
-        note_seen_stroke(ctx, part, width);
+        for (std::size_t i = 1; i < part.size(); ++i)
+            ctx.stroke_segments->push_back({part[i - 1], part[i], width / 2.0});
 }
 
-/// Hand one point label to the panel's label placement. `clearance` is the
-/// extent of the point's marker, which the label keeps off. A point outside
-/// the range of the axes is not drawn, and neither is its label.
-void request_point_label(const detail::GeomContext& ctx, Point anchor, std::string text,
-                         double clearance, bool required) {
-    if (text.empty() || ctx.point_labels == nullptr || !within_axes(ctx, anchor)) return;
-    ctx.point_labels->push_back(
-        detail::PointLabelRequest{std::move(text), anchor, clearance, required, ctx.bold});
-}
-
-/// The label of a bubble: on it, in a colour that reads against its fill, or
-/// beside it when the bubble is too small to carry the text.
-void emit_bubble_label(std::vector<SceneItem>& out, const detail::GeomContext& ctx, Point p,
-                       double radius, std::string text, Color fill, bool required) {
-    if (text.empty()) return;
-    TextItem label;
-    label.pos = p;
-    label.font = ctx.theme.tick_font();
-    const double half_line = label.font.size * 0.36; // of digits and capitals
-    const double half_width = default_text_measurer().measure(text, label.font).width / 2.0;
-    if (ctx.point_labels != nullptr &&
-        half_width * half_width + half_line * half_line > radius * radius) {
-        request_point_label(ctx, p, std::move(text), radius + 1.0, required);
+/// Hand one point label to the panel's label placement. A point outside the
+/// range of the axes is not drawn, and neither is its label.
+void request_point_label(const detail::GeomContext& ctx, detail::PointLabelRequest label) {
+    if (label.text.empty() || ctx.point_labels == nullptr || !within_axes(ctx, label.anchor))
         return;
-    }
-    label.text = std::move(text);
-    label.color = ctx.theme.text_on(fill);
-    label.halign = HAlign::Center;
-    label.valign = VAlign::Middle;
-    out.emplace_back(std::in_place_type<TextItem>, std::move(label));
+    label.bold = ctx.bold;
+    ctx.point_labels->push_back(std::move(label));
 }
 
 } // namespace
@@ -1589,9 +1546,13 @@ void LineSeries::build_geometry(const detail::GeomContext& ctx,
         const double clearance = marker_extent(marker_, marker_size_, ctx.stroke_width);
         for (std::size_t i = 0; i < x_.size() && i < y_.size(); ++i) {
             if (is_missing(x_[i]) || is_missing(y_[i])) continue;
-            request_point_label(ctx, {ctx.x.map(x_[i]), ctx.y.map(y_[i])},
-                                point_label_text(i, horizontal_ ? x_[i] : y_[i]),
-                                std::max(clearance, ctx.stroke_width), point_label_required(i));
+            detail::PointLabelRequest label;
+            label.text = point_label_text(i, horizontal_ ? x_[i] : y_[i]);
+            label.anchor = {ctx.x.map(x_[i]), ctx.y.map(y_[i])};
+            label.clearance = std::max(clearance, ctx.stroke_width);
+            label.required = point_label_required(i);
+            label.marked = marker_ != Marker::None;
+            request_point_label(ctx, std::move(label));
         }
     }
     if (fit_ != FitKind::None) emit_trendline(out, x_, y_, ctx, fit_, fit_degree_, trend_color_);
@@ -1758,9 +1719,14 @@ void ScatterSeries::build_geometry(const detail::GeomContext& ctx,
         const Color c = by_value ? color_.scale.color(color_.values[i], vmin, vmax) : ctx.color;
         const Point p{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
         emit_data_marker(out, ctx, marker_, p, marker_size_, c, 1.2);
-        if (point_labels_)
-            request_point_label(ctx, p, point_label_text(i, y_[i]),
-                                marker_extent(marker_, marker_size_, 1.2), point_label_required(i));
+        if (!point_labels_) continue;
+        detail::PointLabelRequest label;
+        label.text = point_label_text(i, y_[i]);
+        label.anchor = p;
+        label.clearance = marker_extent(marker_, marker_size_, 1.2);
+        label.required = point_label_required(i);
+        label.marked = marker_ != Marker::None;
+        request_point_label(ctx, std::move(label));
     }
 }
 
@@ -3964,9 +3930,14 @@ void StepSeries::build_geometry(const detail::GeomContext& ctx,
         if (is_missing(x_[i]) || is_missing(y_[i])) continue;
         const Point p{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
         emit_data_marker(out, ctx, marker_, p, marker_size_, ctx.color, ctx.stroke_width);
-        if (point_labels_)
-            request_point_label(ctx, p, point_label_text(i, y_[i]), clearance,
-                                point_label_required(i));
+        if (!point_labels_) continue;
+        detail::PointLabelRequest label;
+        label.text = point_label_text(i, y_[i]);
+        label.anchor = p;
+        label.clearance = clearance;
+        label.required = point_label_required(i);
+        label.marked = marker_ != Marker::None;
+        request_point_label(ctx, std::move(label));
     }
 }
 
@@ -4434,21 +4405,26 @@ std::string PieSeries::callout_text_for(const PieSlice& slice, double fraction) 
     return slice.label;
 }
 
+PieSeries::SliceCallout PieSeries::callout_of(const DrawnSlice& d, double r_outer) const {
+    SliceCallout c;
+    double sine = 0.0;
+    double cosine = 0.0;
+    ckplots::math::sincos_deg(d.mid_deg, sine, cosine);
+    c.dx = sine;
+    c.dy = -cosine;
+    c.anchor = {d.center.x + r_outer * c.dx, d.center.y + r_outer * c.dy};
+    c.color = d.color;
+    c.fraction = d.fraction;
+    c.text = callout_text_for(PieSlice{d.label, d.value, d.is_other, {}}, d.fraction);
+    c.name = c.text;
+    return c;
+}
+
 std::vector<PieSeries::SliceCallout> PieSeries::slice_callouts(Point center, double r_outer,
                                                               const Theme& theme) const {
     std::vector<SliceCallout> callouts;
-    for (const DrawnSlice& d : drawn_slices(center, r_outer, theme)) {
-        SliceCallout c;
-        double sine = 0.0;
-        double cosine = 0.0;
-        ckplots::math::sincos_deg(d.mid_deg, sine, cosine);
-        c.dx = sine;
-        c.dy = -cosine;
-        c.anchor = {d.center.x + r_outer * c.dx, d.center.y + r_outer * c.dy};
-        c.color = d.color;
-        c.text = callout_text_for(PieSlice{d.label, d.value, d.is_other, {}}, d.fraction);
-        callouts.push_back(std::move(c));
-    }
+    for (const DrawnSlice& d : drawn_slices(center, r_outer, theme))
+        callouts.push_back(callout_of(d, r_outer));
     return callouts;
 }
 
@@ -4485,6 +4461,76 @@ double PieSeries::min_slice_angle_deg() const {
     return any ? min_span : 0.0;
 }
 
+namespace {
+
+/// Whether a centred text stays on its slice, by its digits and capitals.
+/// `from`, `to`: the angles of the slice, clockwise from straight up.
+bool fits_slice(const TextItem& label, Point center, double r_inner, double r_outer, double from,
+                double to) {
+    const double half_w = default_text_measurer().measure(label.text, label.font).width / 2.0;
+    const double half_h = label.font.size * 0.36;
+    const double x = label.pos.x - center.x, y = label.pos.y - center.y;
+    const bool whole = to - from >= 360.0;
+    for (const double sx : {-1.0, 1.0})
+        for (const double sy : {-1.0, 1.0}) {
+            const Point corner{x + sx * half_w, y + sy * half_h};
+            if (ckplots::math::hypot(corner.x, corner.y) > r_outer) return false;
+            if (whole) continue;
+            double angle = ckplots::math::atan2_deg(corner.x, -corner.y);
+            while (angle < from) angle += 360.0;
+            while (angle - 360.0 >= from) angle -= 360.0;
+            if (angle > to) return false;
+        }
+    // Nor does it lie on the hole of a doughnut, or on the point where the
+    // slices meet.
+    return whole || ckplots::math::hypot(std::max(0.0, std::abs(x) - half_w),
+                                         std::max(0.0, std::abs(y) - half_h)) >= r_inner;
+}
+
+} // namespace
+
+TextItem PieSeries::slice_label(const DrawnSlice& d, double r_outer, const Theme& theme) const {
+    TextItem label;
+    switch (label_mode_) {
+    case PieLabelMode::Label: label.text = d.label; break;
+    case PieLabelMode::Percent: label.text = format_percent(d.fraction); break;
+    case PieLabelMode::Value: label.text = detail::format_tick_value(d.value, 0.0); break;
+    case PieLabelMode::LabelPercent:
+        label.text = d.label + " " + format_percent(d.fraction);
+        break;
+    case PieLabelMode::None: break;
+    }
+    const double r_inner = inner_ * r_outer;
+    const double r_label = r_inner > 0.0 ? (r_inner + r_outer) / 2.0 : r_outer * 0.62;
+    double sine = 0.0;
+    double cosine = 0.0;
+    ckplots::math::sincos_deg(d.mid_deg, sine, cosine);
+    label.pos = {d.center.x + r_label * sine, d.center.y - r_label * cosine};
+    label.font = theme.tick_font();
+    label.color = theme.text_on(d.color);
+    label.halign = HAlign::Center;
+    label.valign = VAlign::Middle;
+    return label;
+}
+
+std::vector<PieSeries::SliceCallout> PieSeries::outside_labels(Point center, double r_outer,
+                                                              const Theme& theme) const {
+    std::vector<SliceCallout> outside;
+    if (label_mode_ == PieLabelMode::None) return outside;
+    for (const DrawnSlice& d : drawn_slices(center, r_outer, theme)) {
+        TextItem label = slice_label(d, r_outer, theme);
+        if (label.text.empty() ||
+            fits_slice(label, d.center, inner_ * r_outer, r_outer,
+                       std::min(d.start_angle, d.start_angle + d.span),
+                       std::max(d.start_angle, d.start_angle + d.span)))
+            continue;
+        SliceCallout c = callout_of(d, r_outer);
+        c.text = std::move(label.text);
+        outside.push_back(std::move(c));
+    }
+    return outside;
+}
+
 void PieSeries::build_geometry(const detail::GeomContext& ctx,
                                std::vector<SceneItem>& out) const {
     if (ctx.polar_radius <= 0.0) return;
@@ -4503,33 +4549,13 @@ void PieSeries::build_geometry(const detail::GeomContext& ctx,
         sector.style.stroke_width = 1.5;
         out.emplace_back(std::in_place_type<SectorItem>, sector);
 
-        // Inside-slice labels are suppressed when the panel draws outside
-        // callouts (legend: labeled); layout owns those instead.
-        if (label_mode_ != PieLabelMode::None && !ctx.pie_callout_labels) {
-            std::string text;
-            switch (label_mode_) {
-            case PieLabelMode::Label: text = d.label; break;
-            case PieLabelMode::Percent: text = format_percent(d.fraction); break;
-            case PieLabelMode::Value: text = detail::format_tick_value(d.value, 0.0); break;
-            case PieLabelMode::LabelPercent:
-                text = d.label + " " + format_percent(d.fraction);
-                break;
-            case PieLabelMode::None: break;
-            }
-            const double r_label =
-                r_inner > 0.0 ? (r_inner + r_outer) / 2.0 : r_outer * 0.62;
-            double sine = 0.0;
-            double cosine = 0.0;
-            ckplots::math::sincos_deg(d.mid_deg, sine, cosine);
-            TextItem label;
-            label.pos = {d.center.x + r_label * sine, d.center.y - r_label * cosine};
-            label.text = std::move(text);
-            label.font = ctx.theme.tick_font();
-            label.color = ctx.theme.text_on(d.color);
-            label.halign = HAlign::Center;
-            label.valign = VAlign::Middle;
+        // Labels on the slices are left to the panel when it draws callouts
+        // for all of them; one too large for its slice is always outside.
+        if (label_mode_ == PieLabelMode::None || ctx.pie_callout_labels) continue;
+        TextItem label = slice_label(d, r_outer, ctx.theme);
+        if (!label.text.empty() && fits_slice(label, d.center, r_inner, r_outer,
+                                              sector.start_angle, sector.end_angle))
             out.emplace_back(std::in_place_type<TextItem>, std::move(label));
-        }
     }
 }
 
@@ -4714,22 +4740,27 @@ void BubbleSeries::build_geometry(const detail::GeomContext& ctx,
         style.stroke_width = 1.0;
         const Point center{ctx.x.map(x_[i]), ctx.y.map(y_[i])};
         const double radius = radius_for(size_[i]);
-        std::vector<SceneItem>& layer = symbol_layer(out, ctx, center, radius + 0.5);
+        const double outer = radius + style.stroke_width / 2.0;
+        std::vector<SceneItem>& layer = symbol_layer(out, ctx, center, outer);
         layer.emplace_back(std::in_place_type<CircleItem>, CircleItem{center, radius, style});
         if (ctx.marker_bounds != nullptr)
             ctx.marker_bounds->push_back(
-                RectF{center.x - radius, center.y - radius, 2.0 * radius, 2.0 * radius});
-        if (point_labels_) {
-            std::string text = point_label_names_.empty()
-                                   ? detail::format_tick_value(y_[i], 0.0)
-                                   : (i < point_label_names_.size() ? point_label_names_[i]
-                                                                    : std::string{});
-            // Read against what is seen of the bubble: its translucent fill
-            // over the plot.
-            emit_bubble_label(layer, ctx, center, radius, std::move(text),
-                              composite(*style.fill, ctx.theme.plot_background),
-                              !point_label_names_.empty());
-        }
+                {RectF{center.x - outer, center.y - outer, 2.0 * outer, 2.0 * outer}, true});
+        if (!point_labels_) continue;
+        // On the bubble, or beside one too small to carry the text.
+        detail::PointLabelRequest label;
+        label.text = point_label_names_.empty()
+                         ? detail::format_tick_value(y_[i], 0.0)
+                         : (i < point_label_names_.size() ? point_label_names_[i] : std::string{});
+        label.anchor = center;
+        label.clearance = outer;
+        label.required = !point_label_names_.empty();
+        label.on_mark = detail::OnMark::First;
+        // Read against what is seen of the bubble: its translucent fill over
+        // the plot.
+        label.on_mark_color =
+            ctx.theme.text_on(composite(*style.fill, ctx.theme.plot_background));
+        request_point_label(ctx, std::move(label));
     }
 }
 

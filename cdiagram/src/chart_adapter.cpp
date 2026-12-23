@@ -15,6 +15,7 @@
 #include <cworks/app_error.hpp>
 
 #include "cdiagram/error.hpp"
+#include "diagnostics.hpp"
 #include "style.hpp"
 
 namespace cdiagram::detail {
@@ -35,6 +36,18 @@ cplot::Scene render_chart(const RenderOptions& options,
         configure(figure);
         cplot::Scene scene = figure.build_scene();
         scene.meta_generator = "cdiagram";
+        if (const std::vector<std::string>& left_out = scene.unplaced_labels; !left_out.empty()) {
+            constexpr std::size_t kMostNamed = 10;
+            std::string what = "no room for " + std::to_string(left_out.size()) +
+                               (left_out.size() == 1 ? " label" : " labels") +
+                               ", which a larger chart has: ";
+            for (std::size_t i = 0; i < std::min(left_out.size(), kMostNamed); ++i)
+                what += (i > 0 ? ", '" : "'") + excerpt(left_out[i]) + "'";
+            if (left_out.size() > kMostNamed)
+                what += " and " + std::to_string(left_out.size() - kMostNamed) + " more";
+            diagnose(options, cworks::Diagnostic::Severity::Warning,
+                     std::string(diagram_name) + ": " + what);
+        }
         return scene;
     } catch (const cplot::Error& error) {
         // cplot already decided what went wrong — an unknown theme is not a

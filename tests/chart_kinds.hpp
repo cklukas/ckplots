@@ -199,16 +199,21 @@ inline std::string unreadable_number(const std::string& svg) {
     // Text content may hold anything ("inf" is a value too), so only markup
     // is looked at.
     std::string number, markup;
-    bool in_tag = false, in_value = false;
+    bool in_tag = false, in_value = false, is_name = false;
     for (const char c : svg) {
         if (!in_tag) {
             in_tag = c == '<';
             continue;
         }
         markup += c;
-        if (c == '"') in_value = !in_value;
+        if (c == '"') {
+            in_value = !in_value;
+            // Names of elements hold a checksum, which is no coordinate.
+            const std::string attribute = markup.substr(markup.find_last_of(' ') + 1);
+            if (in_value) is_name = attribute == "id=\"" || attribute.starts_with("aria-");
+        }
         if (c == '>' && !in_value) in_tag = false;
-        const bool part = in_value && (std::isdigit(static_cast<unsigned char>(c)) || c == '.');
+        const bool part = in_value && !is_name && (std::isdigit(static_cast<unsigned char>(c)) || c == '.');
         if (part) {
             number += c;
             continue;
