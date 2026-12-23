@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -224,6 +225,110 @@ TEST_CASE("edges between the same two nodes run apart, whichever way they point"
     }
 }
 
+TEST_CASE("the label of an end stands beside the line it belongs to") {
+    // Four lines between the same two nodes. They begin and end next to each
+    // other, and each label has to follow its own line there.
+    for (const FlowDir dir : kDirections)
+        for (const double breadth : {300.0, 40.0}) {
+            const bool upright = dir == FlowDir::Down || dir == FlowDir::Up;
+            DagGraph graph;
+            graph.nodes.assign(2, upright ? DagNodeSize{breadth, 30.0} : DagNodeSize{30.0, breadth});
+            graph.edges = {labelled(0, 1), labelled(0, 1), {1, 0}, {0, 1}};
+            graph.edges[1].from_label = graph.edges[1].to_label = {14.0, 12.0};
+            graph.edges[2].from_label = {20.0, 12.0};
+            graph.edges[3].to_label = {8.0, 12.0};
+            const DagResult result = laid_out(graph, dir);
+            // Where a line meets its node, and an arrowhead there.
+            const auto end_at = [&](std::size_t k, bool first) {
+                const DagEdge& e = graph.edges[k];
+                const RectF a = box_of(result, graph, e.from.index), b = box_of(result, graph, e.to.index);
+                const std::vector<Point> route =
+                    clip_route(result.routes[k], result.centers[e.from.index], a.w, a.h,
+                               result.centers[e.to.index], b.w, b.h);
+                return first ? route.front() : route.back();
+            };
+            std::vector<RectF> heads;
+            for (std::size_t k = 0; k < graph.edges.size(); ++k)
+                for (const bool first : {true, false}) {
+                    const Point p = end_at(k, first);
+                    const Point other = result.centers[(first ? graph.edges[k].to : graph.edges[k].from).index];
+                    if (upright) heads.push_back({p.x - 4.0, other.y > p.y ? p.y : p.y - 9.0, 8.0, 9.0});
+                    else heads.push_back({other.x > p.x ? p.x : p.x - 9.0, p.y - 4.0, 9.0, 8.0});
+                }
+            for (std::size_t k = 0; k < graph.edges.size(); ++k)
+                for (const bool first : {true, false}) {
+                    const RectF& label = (first ? result.from_label_rects : result.to_label_rects)[k];
+                    if (label.w <= 0.0) continue;
+                    for (const RectF& head : heads) CHECK(!overlaps(head, label));
+                    if (breadth < 100.0) continue;
+                    const Point p = end_at(k, first);
+                    CHECK_APPROX_EPS(upright ? label.x - p.x : label.y - p.y, 8.0, 0.01);
+                }
+        }
+}
+
+TEST_CASE("the label of an end stands near its node, however far the line goes") {
+    for (const FlowDir dir : kDirections) {
+        const bool upright = dir == FlowDir::Down || dir == FlowDir::Up;
+        // A node with lines to six that stand far to either side, one of them
+        // in a frame, and lines from all of them to a last one.
+        DagGraph graph;
+        graph.nodes = {kBox};
+        graph.nodes.resize(7, DagNodeSize{120.0, 90.0});
+        graph.nodes.push_back(kBox);
+        graph.clusters = {DagCluster{}};
+        graph.clusters[0].margin = {8.0, 8.0, 20.0, 8.0};
+        graph.node_cluster = {-1, -1, -1, -1, -1, -1, 0, -1};
+        for (int i = 1; i <= 6; ++i) {
+            DagEdge out{0, i}, in{i, 7};
+            out.from_label = out.to_label = in.from_label = in.to_label = {14.0, 12.0};
+            graph.edges.push_back(out);
+            graph.edges.push_back(in);
+        }
+        const DagResult result = laid_out(graph, dir);
+        // Side by side, six of them take this much to either side of the node.
+        const double room = 3.0 * (14.0 + 8.0 + DagParams{}.edge_sep);
+        for (std::size_t k = 0; k < graph.edges.size(); ++k)
+            for (const bool first : {true, false}) {
+                const DagEnd end = first ? graph.edges[k].from : graph.edges[k].to;
+                if (end.index != 0 && end.index != 7) continue;
+                const RectF label = (first ? result.from_label_rects : result.to_label_rects)[k];
+                const RectF box = box_of(result, graph, end.index);
+                const Point middle = result.centers[end.index];
+                const double across = upright ? label.x + label.w / 2.0 - middle.x : label.y + label.h / 2.0 - middle.y;
+                const double along = upright ? std::max(box.y - label.y - label.h, label.y - box.y - box.h)
+                                             : std::max(box.x - label.x - label.w, label.x - box.x - box.w);
+                CHECK(std::abs(across) < room);
+                CHECK(along > 0.0 && along < 20.0);
+            }
+    }
+}
+
+TEST_CASE("the label of an end stays with its node beside other lines and frames") {
+    const DagNodeSize text{14.0, 12.0};
+    for (const FlowDir dir : kDirections) {
+        const bool upright = dir == FlowDir::Down || dir == FlowDir::Up;
+        // The line of 1 has to cross that from 0 to 4. A frame begins at 2, so
+        // it goes past node 5 already where the line to that one arrives.
+        DagGraph graph;
+        graph.nodes = {{60.0, 60.0}, kBox, kBox, kBox, kBox, kBox, kBox};
+        graph.clusters = {DagCluster{}};
+        graph.clusters[0].margin = {8.0, 8.0, 20.0, 8.0};
+        graph.node_cluster = {-1, -1, 0, -1, -1, 0, -1};
+        graph.edges = {{0, 2}, {0, 3}, {0, 4}, {1, 3}, {4, 5}, {6, 4}};
+        graph.edges[2].from_label = graph.edges[4].to_label = text;
+        const DagResult result = laid_out(graph, dir);
+        const auto beside = [&](const RectF& label, int node) {
+            const RectF box = box_of(result, graph, node);
+            return upright ? label.x <= box.x + box.w + 8.0 && label.x + label.w >= box.x
+                           : label.y <= box.y + box.h + 8.0 && label.y + label.h >= box.y;
+        };
+        CHECK(beside(result.from_label_rects[2], 0));
+        CHECK(beside(result.to_label_rects[4], 5));
+        CHECK(contains(result.cluster_rects[0], result.to_label_rects[4]));
+    }
+}
+
 TEST_CASE("a self-loop has room beside its node, and so has its label") {
     for (const FlowDir dir : kDirections) {
         DagGraph graph;
@@ -247,6 +352,220 @@ TEST_CASE("a self-loop has room beside its node, and so has its label") {
             CHECK(reach >= 20.0);
         }
     }
+}
+
+TEST_CASE("a self-loop has room for the labels of its ends, each at its own end") {
+    const DagNodeSize tall{60.0, 160.0};
+    for (const FlowDir dir : kDirections)
+        for (const DagNodeSize node : {kBox, tall, DagNodeSize{160.0, 160.0}}) {
+            DagGraph graph;
+            graph.nodes = {node, kBox, node};
+            graph.edges = {{0, 1}, {0, 2}, {0, 0}, {0, 0}, {2, 2}, {2, 2}, {2, 2}};
+            for (std::size_t k = 2; k < graph.edges.size(); ++k) {
+                if (k != 3) graph.edges[k].from_label = {24.0, 14.0};
+                if (k != 5) graph.edges[k].to_label = {40.0, 14.0};
+                if (k != 4) graph.edges[k].label = kLabel;
+            }
+            const DagResult result = laid_out(graph, dir);
+            for (std::size_t k = 2; k < graph.edges.size(); ++k) {
+                const auto apart = [](const RectF& r, Point p) {
+                    return std::max({r.x - p.x, p.x - r.x - r.w, 0.0}) + std::max({r.y - p.y, p.y - r.y - r.h, 0.0});
+                };
+                const Point first = result.routes[k].front(), last = result.routes[k].back();
+                if (graph.edges[k].from_label.w > 0.0)
+                    CHECK(apart(result.from_label_rects[k], first) < apart(result.from_label_rects[k], last));
+                if (graph.edges[k].to_label.w > 0.0)
+                    CHECK(apart(result.to_label_rects[k], last) < apart(result.to_label_rects[k], first));
+            }
+        }
+}
+
+TEST_CASE("self-loops pass around each other's labels on a node of the size they ask for") {
+    for (const FlowDir dir : kDirections)
+        for (const double mark : {0.0, 21.0}) {
+            DagGraph graph;
+            graph.nodes = {kBox, kBox, kBox};
+            graph.clusters.resize(1);
+            graph.clusters[0].margin = {8.0, 8.0, 20.0, 8.0};
+            graph.clusters[0].dir = FlowDir::Right;  // the side is another one in here
+            graph.node_cluster = {-1, 0, -1};
+            for (const int node : {0, 1})
+                for (int i = 0; i < 3; ++i) {
+                    DagEdge loop = labelled(node, node);
+                    loop.from_label = {24.0, 14.0};
+                    loop.to_label = {40.0, 14.0};
+                    loop.from_mark = loop.to_mark = mark;
+                    graph.edges.push_back(loop);
+                }
+            const std::vector<double> sides = cdiagram::detail::loop_sides(graph, dir);
+            REQUIRE(sides.size() == 3u);
+            CHECK(sides[0] > 100.0 && sides[1] > 100.0);
+            CHECK_EQ(sides[2], 0.0);
+            (dir == FlowDir::Down || dir == FlowDir::Up ? graph.nodes[0].h : graph.nodes[0].w) = sides[0];
+            graph.nodes[1].w = sides[1];
+            const DagResult result = laid_out(graph, dir);
+            for (const std::size_t k : {0u, 1u, 3u, 4u}) {
+                RectF around{result.routes[k + 1][0].x, result.routes[k + 1][0].y, 0.0, 0.0};
+                for (const Point p : result.routes[k + 1]) {
+                    const double right = std::max(around.x + around.w, p.x), low = std::max(around.y + around.h, p.y);
+                    around = {std::min(around.x, p.x), std::min(around.y, p.y), 0.0, 0.0};
+                    around.w = right - around.x;
+                    around.h = low - around.y;
+                }
+                for (const std::vector<RectF>* rects :
+                     {&result.label_rects, &result.from_label_rects, &result.to_label_rects})
+                    CHECK(contains(around, (*rects)[k]));
+            }
+        }
+}
+
+namespace {
+
+/// Where the line of edge `k` meets what it joins, first and last, and the line
+/// between.
+std::vector<Point> visible_route(const DagResult& result, const DagGraph& graph, std::size_t k) {
+    const auto outline = [&](DagEnd end) -> std::vector<Point> {
+        if (end.is_cluster) return {};  // it ends on the frame already
+        const RectF box = box_of(result, graph, end.index);
+        return cdiagram::detail::box_outline(result.centers[end.index], box.w, box.h);
+    };
+    return clip_route(result.routes[k], outline(graph.edges[k].from), outline(graph.edges[k].to));
+}
+
+/// How far `route` runs straight from its first point.
+double straight_length(const std::vector<Point>& route) {
+    double length = 0.0;
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        const double dx = std::abs(route[i].x - route[0].x), dy = std::abs(route[i].y - route[0].y);
+        if (dx > 1e-6 && dy > 1e-6) break;
+        length = std::max(dx, dy);
+    }
+    return length;
+}
+
+/// Every line runs straight from both ends for as long as its marks are.
+void check_marks(const DagGraph& graph, const DagResult& result) {
+    for (std::size_t k = 0; k < graph.edges.size(); ++k) {
+        if (result.routes[k].empty()) continue;
+        std::vector<Point> route = visible_route(result, graph, k);
+        CHECK(straight_length(route) >= graph.edges[k].from_mark - 1e-6);
+        std::reverse(route.begin(), route.end());
+        CHECK(straight_length(route) >= graph.edges[k].to_mark - 1e-6);
+    }
+}
+
+DagEdge marked(DagEnd from, DagEnd to, double from_mark, double to_mark) {
+    DagEdge edge{from, to};
+    edge.from_mark = from_mark;
+    edge.to_mark = to_mark;
+    return edge;
+}
+
+} // namespace
+
+TEST_CASE("a line runs straight along the marks at its ends") {
+    for (const FlowDir dir : kDirections) {
+        // Nodes of different depth, lines that go far across, over several
+        // ranks, back against the flow, and past each other.
+        DagGraph graph;
+        graph.nodes = {{60, 30}, {90, 90}, {30, 14}, {120, 40}, {40, 60}, {50, 20}, {50, 20}};
+        graph.edges = {marked(0, 1, 21, 16), marked(0, 2, 0, 21), marked(0, 3, 13, 0),
+                       marked(1, 4, 21, 21), marked(2, 4, 40, 9), marked(3, 4, 8, 30),
+                       marked(4, 0, 21, 16), marked(0, 4, 21, 21), marked(5, 2, 21, 21),
+                       marked(6, 2, 13, 21), marked(0, 0, 21, 21)};
+        graph.edges[1].label = kLabel;
+        graph.edges[3].from_label = graph.edges[3].to_label = {20, 12};
+        graph.edges[9].to_label = {20, 12};
+        check_marks(graph, laid_out(graph, dir));
+        for (const DagCurve curve : {DagCurve::Linear, DagCurve::Step, DagCurve::StepBefore, DagCurve::StepAfter}) {
+            for (DagEdge& edge : graph.edges) edge.curve = curve;
+            check_marks(graph, laid_out(graph, dir));
+        }
+    }
+}
+
+TEST_CASE("marks have their room at the frame of a cluster too") {
+    for (const FlowDir dir : kDirections)
+        for (const std::optional<FlowDir> own : {std::optional<FlowDir>(), std::optional<FlowDir>(FlowDir::Right)}) {
+            DagGraph graph;
+            graph.nodes.assign(8, kBox);
+            graph.clusters.resize(3);
+            graph.clusters[0].margin = graph.clusters[1].margin = {8, 8, 20, 8};
+            graph.clusters[1].parent = 0;
+            graph.clusters[1].dir = own;
+            graph.clusters[2].margin = {8, 8, 20, 8};
+            graph.node_cluster = {-1, -1, 0, 1, 1, 2, -1, -1};
+            graph.edges = {marked(0, DagEnd::on_cluster(0), 21, 21), marked(1, DagEnd::on_cluster(0), 13, 21),
+                           marked(1, DagEnd::on_cluster(1), 13, 30), marked(DagEnd::on_cluster(0), 6, 21, 21),
+                           marked(DagEnd::on_cluster(1), 7, 16, 21), marked(3, 4, 21, 21),
+                           marked(DagEnd::on_cluster(0), DagEnd::on_cluster(2), 21, 21),
+                           marked(DagEnd::on_cluster(2), DagEnd::on_cluster(2), 21, 13), {0, 1}};
+            check_marks(graph, laid_out(graph, dir));
+        }
+}
+
+TEST_CASE("marks at the same side stand next to each other") {
+    constexpr double kWide = 13.0;
+    for (const FlowDir dir : kDirections) {
+        const bool upright = dir == FlowDir::Down || dir == FlowDir::Up;
+        for (const double room : {17.0, 4.0}) {
+            // Five lines to other nodes, three of them parallel, and two loops:
+            // on a node that has the room for their marks, and on one that has
+            // not, where they are still in order and on the node.
+            DagGraph graph;
+            graph.nodes.assign(4, DagNodeSize{5 * room, 5 * room});
+            graph.edges = {marked(0, 1, 21, 21), marked(0, 1, 21, 21), marked(0, 1, 21, 21), marked(0, 2, 21, 21),
+                           marked(0, 3, 21, 21), marked(3, 3, 21, 21), marked(3, 3, 21, 21)};
+            const DagResult result = laid_out(graph, dir);
+            check_marks(graph, result);
+            std::vector<double> at;
+            const RectF box = box_of(result, graph, 0);
+            for (std::size_t k = 0; k < 5; ++k) {
+                const Point p = visible_route(result, graph, k).front();
+                CHECK(upright ? p.x >= box.x && p.x <= box.x + box.w : p.y >= box.y && p.y <= box.y + box.h);
+                at.push_back(upright ? p.x : p.y);
+            }
+            std::sort(at.begin(), at.end());
+            for (std::size_t i = 1; i < at.size(); ++i) CHECK(at[i] - at[i - 1] > (room > 10.0 ? kWide : 0.5));
+            std::vector<double> loops;
+            for (std::size_t k = 5; k < 7; ++k) {
+                const std::vector<Point> route = visible_route(result, graph, k);
+                REQUIRE(route.size() > 2u);
+                for (const Point p : {route.front(), route.back()}) loops.push_back(upright ? p.y : p.x);
+            }
+            std::sort(loops.begin(), loops.end());
+            for (std::size_t i = 1; i < loops.size(); ++i) CHECK(loops[i] - loops[i - 1] > (room > 10.0 ? kWide : 0.5));
+        }
+    }
+}
+
+TEST_CASE("the length of a mark is bounded, and no mark changes nothing") {
+    const auto with = [](double length) {
+        DagGraph graph;
+        graph.nodes = {kBox, kBox, kBox, kBox};
+        graph.clusters.resize(1);
+        graph.clusters[0].margin = {8, 8, 20, 8};
+        graph.node_cluster = {-1, -1, -1, 0};
+        graph.edges = {{0, 1}, {0, 2}, labelled(1, 1), labelled(0, 1), {1, DagEnd::on_cluster(0)}, {2, 0}};
+        for (DagEdge& edge : graph.edges) edge.from_mark = edge.to_mark = length;
+        return layout_dag(graph, DagParams{});
+    };
+    const auto same = [](const DagResult& a, const DagResult& b) {
+        if (a.width != b.width || a.height != b.height) return false;
+        for (std::size_t k = 0; k < a.routes.size(); ++k) {
+            if (a.routes[k].size() != b.routes[k].size()) return false;
+            for (std::size_t i = 0; i < a.routes[k].size(); ++i)
+                if (a.routes[k][i].x != b.routes[k][i].x || a.routes[k][i].y != b.routes[k][i].y) return false;
+        }
+        return true;
+    };
+    constexpr double kInf = std::numeric_limits<double>::infinity();
+    const DagResult none = with(0.0), longest = with(64.0);
+    for (const double length : {-0.0, -1.0, -1e300, -kInf, std::numeric_limits<double>::quiet_NaN()})
+        CHECK(same(with(length), none));
+    for (const double length : {65.0, 1e300, kInf}) CHECK(same(with(length), longest));
+    CHECK(!same(none, longest));
+    CHECK(none.height < longest.height);
 }
 
 TEST_CASE("an edge spans as many ranks as it asks for") {

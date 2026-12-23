@@ -72,7 +72,7 @@ TEST_CASE("the overlap checker finds what it is for") {
     CHECK(reports(canvas({text_at(5, 100)}), {}, "sticks out"));
     CHECK(reports(canvas({text_at(100, 100), head_at(100, 104)}), {}, "arrowhead"));
     CHECK(reports(canvas({head_at(50, 39)}), {a}, "hidden under node 'a'"));
-    CHECK(overlap_problems(canvas({head_at(50, 20)}), {a}).empty());
+    CHECK(overlap_problems(canvas({stroke({{50, 0}, {50, 13}}), head_at(50, 20)}), {a}).empty());
 
     // A line under a text, one that stops beside it, one under a backdrop.
     const cplot::PolylineItem through = stroke({{100, 60}, {100, 140}});
@@ -91,12 +91,44 @@ TEST_CASE("the overlap checker finds what it is for") {
     path.path = {{50, 5}, {50, 160}};
     CHECK(reports(canvas({}), {a, path}, "connection #0 runs through node 'a'"));
     path.path = {{50, 50}, {50, 160}};
-    CHECK(overlap_problems(canvas({}), {a, path}).empty());
+    CHECK(overlap_problems(canvas({stroke({{50, 50}, {50, 160}})}), {a, path}).empty());
 
     const DrawnRegion frame{"f", 2, RectF{10, 10, 100, 100}, {}};
     CHECK(overlap_problems(canvas({}), {frame, a}).empty());
     CHECK(reports(canvas({}), {frame, DrawnRegion{"c", 0, RectF{90, 40, 60, 30}, {}}}, "crosses frame"));
     CHECK(reports(canvas({}), {frame, DrawnRegion{"g", 2, RectF{90, 40, 60, 100}, {}}}, "crosses frame"));
+}
+
+TEST_CASE("the overlap checker follows every line from end to end") {
+    const auto line = [](std::vector<cplot::Point> points) {
+        DrawnRegion path{"#0", 1, RectF{0, 0, 200, 200}, {}};
+        path.path = std::move(points);
+        return std::vector<DrawnRegion>{path};
+    };
+    const std::vector<DrawnRegion> down = line({{50, 10}, {50, 160}});
+    // In one piece up to its head, or interrupted for a text with enough of it on both sides.
+    CHECK(overlap_problems(canvas({stroke({{50, 10}, {50, 153}}), head_at(50, 160)}), down).empty());
+    CHECK(overlap_problems(canvas({stroke({{50, 10}, {50, 90}}), stroke({{50, 110}, {50, 153}}), head_at(50, 160)}),
+                           down)
+              .empty());
+    // The line stops at the text, and only its head is left beyond it.
+    const Scene cut = canvas({stroke({{50, 10}, {50, 110}}), head_at(50, 160)});
+    CHECK(reports(cut, down, "connection #0 ends with 50 px that are not drawn"));
+    CHECK(reports(cut, down, "arrowhead [46 152 8x8] stands at no line"));
+    const Scene stump = canvas({stroke({{50, 10}, {50, 130}}), stroke({{50, 146}, {50, 153}}), head_at(50, 160)});
+    CHECK(reports(stump, down, "connection #0 shows only 7.0 px of line at its end"));
+    CHECK(reports(stump, down, "stands at no line"));
+    CHECK(reports(canvas({stroke({{50, 10}, {50, 16}}), stroke({{50, 40}, {50, 160}})}), down,
+                  "shows only 6.0 px of line at its start"));
+    CHECK(reports(canvas({}), down, "connection #0 is not drawn"));
+    // It goes under the text at one place and comes out at another.
+    const std::vector<DrawnRegion> shifted = line({{50, 10}, {50, 90}, {90, 110}, {90, 160}});
+    CHECK(reports(canvas({stroke({{50, 10}, {50, 90}}), stroke({{90, 110}, {90, 160}})}), shifted,
+                  "goes on out of line behind a text, 63 and 63 degrees off"));
+    CHECK(overlap_problems(canvas({stroke({{50, 10}, {50, 90}, {90, 110}, {90, 160}})}), shifted).empty());
+    // A head beside its line, and one that points elsewhere.
+    CHECK(reports(canvas({stroke({{60, 10}, {60, 153}}), head_at(50, 160)}), {}, "stands at no line"));
+    CHECK(reports(canvas({stroke({{10, 156}, {48, 156}}), head_at(50, 160)}), {}, "stands at no line"));
 }
 
 TEST_CASE("no label of a graph covers anything, in all four directions") {

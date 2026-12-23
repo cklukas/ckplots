@@ -31,6 +31,7 @@ const std::vector<Documented>& documented() {
          {"actorMargin: 60", "height: 50", "hideUnusedParticipants: true", "messageAlign: left",
           "mirrorActors: true", "noteAlign: left", "showSequenceNumbers: true", "width: 120",
           "wrap: true"}},
+        {"state", "stateDiagram-v2\n  a --> b\n", {"nodeSpacing: 60", "rankSpacing: 80"}},
         {"pie", "pie\n  \"a\" : 1\n  \"b\" : 2\n",
          {"donutHole: 0.4", "legendPosition: bottom", "legendPosition: top",
           "legendPosition: left", "legendPosition: right"}},

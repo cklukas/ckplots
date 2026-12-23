@@ -88,12 +88,6 @@ std::vector<Point> clip_route(std::vector<Point> route, Point a, double aw, doub
 std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
                                             const std::vector<RectF>& gaps, double pad = 3.0);
 
-/// Where the title of a frame stands in `band`, the strip along the top of
-/// the frame that is kept for it: at the left, or, where one of the `routes`
-/// passes there, further right beside it. When every place is taken it is the
-/// left one, and the caller interrupts the lines there (split_route).
-RectF title_place(const RectF& band, double width, const std::vector<std::vector<Point>>& routes);
-
 class Canvas {
 public:
     double width = 0.0;

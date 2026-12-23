@@ -17,6 +17,7 @@
 #include <cworks/app_error.hpp>
 
 #include "cdiagram/error.hpp"
+#include "title_place.hpp"
 
 namespace cdiagram::detail::level {
 
@@ -53,8 +54,18 @@ constexpr double kFrameCorner = 12.0;  ///< a line keeps this far from a frame's
 constexpr double kClearance = 5.0;     ///< a straight line passes a box at this distance
 constexpr double kSteepest = 1.7;      ///< breadth per depth a straight line may cover
 constexpr double kStub = 0.4;          ///< how much of a gap a line runs along the flow
-constexpr double kMarker = 9.0;        ///< room for an arrowhead before a line bends
 constexpr double kPortStep = 15.0;     ///< between two lines at the same side of a node
+constexpr double kNodeCorner = 8.0;    ///< and from a node's corner
+constexpr double kBendRoom = 12.0;     ///< along the flow, for a line that goes across it
+constexpr double kLoopCorner = 10.0;   ///< the radius of a loop's corners
+constexpr double kHead = 10.0;         ///< the length of a plain arrowhead: a line bends behind it
+constexpr double kUpright = 6.0;       ///< and before its label, which it leaves in the same line
+constexpr double kCorner = 4.0;        ///< along the flow, for the bend itself
+constexpr double kPast = 4.0;          ///< and past the label of its end, which stands beside it
+constexpr double kLabelRoom = kUpright + 2.0 * kCorner;  ///< between a mark and a label
+/// How much of a line shows between a title that interrupts it and what comes
+/// next: 12 px to see, and 3 that the line keeps from the title.
+constexpr double kSeen = 15.0;
 
 /// The layers of one rank: its nodes, then what lies between them and the
 /// next rank's — labels at the start of a line, in its middle, at its end.
@@ -85,63 +96,108 @@ struct Gap {
     double sep = 0.0;
 };
 
-/// One self-loop: where its line runs and where its label begins, measured
+/// One self-loop: where its line runs and where its labels begin, measured
 /// from the side of the node, and half its opening there.
 struct Loop {
     int edge = -1;
     double reach = 0.0;
     double half = 0.0;
     double label_lo = 0.0;
+    double ends_lo = 0.0;    ///< where the labels of its two ends begin…
+    double ends_half = 0.0;  ///< …and how far from the middle
 };
 
 /// The loops of one node, each around the one before it.
 struct LoopSet {
     std::vector<Loop> loops{};
     double extent = 0.0;  ///< all of them together, labels included
-    double depth = 0.0;   ///< of the tallest label
+    double depth = 0.0;   ///< the same along the side
 };
+
+/// The labels of the two ends of a loop stand outside it, one on either side,
+/// each in this room.
+Extent ends_of(const Edge& e) {
+    Extent ends;
+    for (const Extent& label : {e.from_label, e.to_label})
+        if (!label.empty()) ends = {std::max(ends.b, label.b), std::max(ends.d, label.d)};
+    return ends;
+}
+
+double longest_mark(const Edge& e) { return std::max(e.from_mark, e.to_mark); }
+
+bool any_marked(const std::vector<Edge>& loops) {
+    return std::any_of(loops.begin(), loops.end(), [](const Edge& e) { return longest_mark(e) > 0.0; });
+}
+
+/// Half the opening of each loop when it passes around the labels of the one
+/// before it: `first` for the innermost, then at least `apart` more each time.
+std::vector<double> nested_openings(const std::vector<Edge>& loops, double first, double apart) {
+    std::vector<double> out;
+    double half = first;
+    for (std::size_t i = 0; i < loops.size(); ++i) {
+        if (i > 0) {
+            const Edge& inner = loops[i - 1];
+            const Extent ends = ends_of(inner);
+            half += apart;
+            if (!inner.label.empty()) half = std::max(half, inner.label.d / 2.0 + kClearance);
+            if (!ends.empty()) half = std::max(half, out.back() + kEndLabelGap + ends.d + kClearance);
+        }
+        out.push_back(half);
+    }
+    return out;
+}
 
 /// `half_depth` is half the length of the side they leave from.
 LoopSet nest_loops(const std::vector<int>& edges, const std::vector<Edge>& all, double half_depth) {
     LoopSet set;
+    if (edges.empty()) return set;
+    std::vector<Edge> own;
+    for (const int edge : edges) own.push_back(all[static_cast<std::size_t>(edge)]);
     const double step =
         std::min(kLoopHalf, std::max(1.0, (half_depth - 2.0) / static_cast<double>(edges.size())));
-    // A label stands right beside its own loop if the next loop can pass
-    // around it, and beyond all loops, in their order, if one cannot.
-    bool around = true;
-    double half = 0.0;
-    for (const int edge : edges) {
-        Loop loop;
-        loop.edge = edge;
-        half += step;
-        if (!set.loops.empty()) {
-            const Extent inner = all[static_cast<std::size_t>(set.loops.back().edge)].label;
-            if (!inner.empty()) half = std::max(half, inner.d / 2.0 + kClearance);
-        }
-        around = around && half <= std::max(half_depth - 2.0, step);
-        loop.half = half;
-        set.loops.push_back(loop);
-    }
+    // Loops with marks at their ends stand as far apart as lines with marks do.
+    const bool marked = any_marked(own);
+    double apart = step;
+    if (marked && edges.size() > 1)
+        apart = std::min(kPortStep, std::max(1.0, (half_depth - 2.0 - step) / static_cast<double>(edges.size() - 1)));
+    // The labels stand right beside their own loop if the next loop can pass
+    // around them, and beyond all loops, in their order, if one cannot.
+    const std::vector<double> openings = nested_openings(own, step, apart);
+    const bool around = openings.back() <= std::max(half_depth - 2.0, step);
     double at = kLoopReach;
-    for (std::size_t i = 0; i < set.loops.size(); ++i) {
-        Loop& loop = set.loops[i];
-        const Extent label = all[static_cast<std::size_t>(loop.edge)].label;
-        if (!around) loop.half = step * static_cast<double>(i + 1);
-        loop.reach = at;
+    for (std::size_t i = 0; i < own.size(); ++i) {
+        Loop& loop = set.loops.emplace_back();
+        const Extent label = own[i].label, ends = ends_of(own[i]);
+        loop.edge = edges[i];
+        loop.half = openings[i];
+        if (!around) loop.half = marked ? step + apart * static_cast<double>(i) : step * static_cast<double>(i + 1);
+        loop.reach = std::max(at, marked ? longest_mark(own[i]) + kLoopCorner + 4.0 : 0.0);
         set.extent = loop.reach + 2.0;
-        if (around && !label.empty()) {
-            loop.label_lo = loop.reach + kLoopLabelGap;
-            set.extent = loop.label_lo + label.b;
-        }
         set.depth = std::max(set.depth, label.d);
+        if (around) {
+            if (!label.empty()) {
+                loop.label_lo = loop.reach + kLoopLabelGap;
+                set.extent = loop.label_lo + label.b;
+            }
+            if (!ends.empty()) {
+                loop.ends_lo = kLoopLabelGap;
+                loop.ends_half = loop.half + kEndLabelGap;
+                set.extent = std::max(set.extent, loop.ends_lo + ends.b);
+                set.depth = std::max(set.depth, 2.0 * (loop.ends_half + ends.d));
+            }
+        }
         at = set.extent + kLoopStep;
     }
     if (!around)
-        for (Loop& loop : set.loops) {
-            const Extent label = all[static_cast<std::size_t>(loop.edge)].label;
-            if (label.empty()) continue;
-            loop.label_lo = set.extent + kLoopLabelGap;
-            set.extent = loop.label_lo + label.b;
+        for (std::size_t i = 0; i < own.size(); ++i) {
+            // One above the other: that of the one end, of the line, of the other.
+            Loop& loop = set.loops[i];
+            const Extent label = own[i].label, ends = ends_of(own[i]);
+            if (label.empty() && ends.empty()) continue;
+            loop.label_lo = loop.ends_lo = set.extent + kLoopLabelGap;
+            loop.ends_half = label.d / 2.0 + kClearance;
+            set.extent = loop.label_lo + std::max(label.b, ends.b);
+            if (!ends.empty()) set.depth = std::max(set.depth, 2.0 * (loop.ends_half + ends.d));
         }
     return set;
 }
@@ -186,9 +242,11 @@ long long pair_crossings(const std::vector<int>& a, const std::vector<int>& b) {
     return total;
 }
 
-/// Does the straight line from `p` to `q` touch the box?
-bool touches(Spot p, Spot q, double b_lo, double b_hi, double d_lo, double d_hi) {
-    double t0 = 0.0, t1 = 1.0;
+/// The part of the straight line from `p` to `q` inside the box, as fractions
+/// of its length; false when there is none.
+bool part_inside(Spot p, Spot q, const Box& box, double& t0, double& t1) {
+    t0 = 0.0;
+    t1 = 1.0;
     const auto clip = [&](double from, double delta, double lo, double hi) {
         if (delta == 0.0) return from > lo && from < hi;
         double a = (lo - from) / delta, b = (hi - from) / delta;
@@ -197,7 +255,7 @@ bool touches(Spot p, Spot q, double b_lo, double b_hi, double d_lo, double d_hi)
         t1 = std::min(t1, b);
         return t0 < t1;
     };
-    return clip(p.b, q.b - p.b, b_lo, b_hi) && clip(p.d, q.d - p.d, d_lo, d_hi);
+    return clip(p.b, q.b - p.b, box.b_lo, box.b_hi) && clip(p.d, q.d - p.d, box.d_lo, box.d_hi);
 }
 
 /// A corner of a line, and how much of it may be rounded off.
@@ -276,7 +334,13 @@ public:
         assign_ranks();
         build_layers();
         order_layers();
+        order_end_labels();
+        measure_layers();
+        size_titles_beside();
         assign_breadth();
+        assign_ports();
+        place_landings();
+        place_titles_across();
         assign_depth();
         return finish();
     }
@@ -298,6 +362,7 @@ private:
     int add_item(Item item);
     void link(int upper, int lower);
     void order_layers();
+    void order_end_labels();
     std::vector<std::vector<int>> first_visit_order() const;
     void reindex();
     long long crossings();
@@ -312,12 +377,60 @@ private:
     bool may_align(int upper, int lower) const;
     std::vector<int> align(bool from_top, bool from_left) const;
     bool compact(const std::vector<int>& root, bool mirrored, std::vector<double>& x) const;
+    bool beside_labels(int item, Sub sub) const {
+        return item >= n_ && sub_of_[items_[item].layer] % kSubs == sub;
+    }
+    void settle_end_labels();
+    double port_range(int node) const;
+    void assign_ports();
+    void place_landings();
+    void measure_layers();
+    void size_titles_beside();
+    void place_titles_across();
     void assign_depth();
     void stack_layers();
+    void keep_for_marks();
     std::vector<Box> frames() const;
     Layout finish();
     void draw_loops(Layout& out) const;
+    Box beside_strip(int c, const Box& frame) const;
+    std::vector<Turn> straight_past_titles(std::vector<Turn> turns, const std::vector<Box>& frames) const;
+    std::vector<PlacedTitle> finish_titles(const Layout& out) const;
     bool clear(int item, Spot from, Spot to) const;
+
+    /// The mark at the upper, or at the lower end of an edge.
+    double mark(int edge, bool at_tail) const {
+        const Edge& e = g_.edges[edge];
+        return at_tail != (flipped_[edge] != 0) ? e.from_mark : e.to_mark;
+    }
+    /// The upper, or the lower end of an edge in the order of the layers.
+    DagEnd end(int edge, bool at_tail) const {
+        const Edge& e = g_.edges[edge];
+        return at_tail != (flipped_[edge] != 0) ? e.from : e.to;
+    }
+    /// The rank a line leaves, or comes to.
+    int rank_of(DagEnd end, bool at_tail) const {
+        if (!end.is_cluster) return rank_[end.index];
+        return at_tail ? last_[end.index] : first_[end.index];
+    }
+    /// How far a line is from its end when it comes to the open space between
+    /// its rank and the next, where lines may bend: a node may be less deep
+    /// than others of its rank, and the frames of that rank stand in between.
+    double to_open(int edge, bool at_tail) const {
+        const DagEnd e = end(edge, at_tail);
+        const int r = rank_of(e, at_tail);
+        const double frames = at_tail ? close_at_[r] : open_at_[r];
+        if (e.is_cluster) return frames - (at_tail ? below_ : above_)[e.index];
+        return frames + (thick_[items_[e.index].layer] - g_.nodes[e.index].size.d) / 2.0;
+    }
+    /// What of a mark reaches into that space.
+    double mark_beyond(int edge, bool at_tail) const {
+        return std::max(0.0, mark(edge, at_tail) - to_open(edge, at_tail));
+    }
+    /// How far a label keeps from the end of a line with such a mark.
+    double lead(double mark) const {
+        return mark > 0.0 ? std::max(s_.label, mark + kLabelRoom) : s_.label;
+    }
 
     int innermost(DagEnd end) const {
         return end.is_cluster ? g_.clusters[end.index].parent : g_.nodes[end.index].cluster;
@@ -371,6 +484,7 @@ private:
     std::vector<int> label_item_, start_item_, end_item_;
     struct Landing { int item; int cluster; bool below; };
     std::vector<Landing> landings_;           ///< where a line meets a frame
+    std::vector<double> landing_at_;          ///< and where across the flow
     std::vector<std::vector<int>> group_;     ///< edges with the same two ends
     std::vector<int> sideways_;               ///< edges between ends that share their ranks
     std::vector<double> aside_;               ///< per cluster: room for those beside its frame
@@ -382,8 +496,20 @@ private:
     std::vector<Gap> gaps_;                   ///< over items, then the two sides of each frame
     std::vector<double> x_;
     std::vector<double> frame_lo_, frame_hi_;
+    /// Where on a node, from its middle, the line of an edge leaves the upper
+    /// one of its nodes and arrives at the lower one.
+    std::vector<double> tail_port_, head_port_;
+    std::vector<char> bends_below_, bends_above_;  ///< per rank: a line does, beside an end label
+    std::vector<char> turns_below_, turns_above_;  ///< per rank: …and behind it
+    std::vector<double> marks_below_, marks_above_;  ///< per rank: how far marks reach beyond it
     std::vector<double> thick_, center_;      ///< per layer
+    std::vector<double> above_, below_;       ///< per cluster: its frame, beyond its first and last layer
+    std::vector<double> open_at_, close_at_;  ///< per rank: the farthest of them
     double depth_ = 0.0;
+
+    // Titles.
+    std::vector<int> title_way_;
+    std::vector<double> title_at_;            ///< where each begins, along its side of the frame
 };
 
 // -- structure ------------------------------------------------------------------
@@ -395,6 +521,7 @@ void Component::read_clusters() {
     std::map<int, int> children;
     for (int c = 0; c < cn_; ++c) {
         const Cluster& cluster = g_.clusters[c];
+        // The side of the title is the title's to set, once it has its size.
         inset_.push_back(cluster.inset);
         if (cluster.parent >= 0) path_[c] = path_[cluster.parent];
         path_[c].push_back(c);
@@ -750,7 +877,8 @@ void Component::build_layers() {
     aside_.assign(static_cast<std::size_t>(cn_), 0.0);
     for (const int k : sideways_) {
         const Edge& e = g_.edges[k];
-        const double room = 2.0 * s_.label + e.label.b;
+        const double leads = lead(e.from_mark) + lead(e.to_mark);
+        const double room = leads + e.label.b;
         for (const DagEnd& end : {e.from, e.to}) {
             if (end.is_cluster) {
                 aside_[end.index] = std::max(aside_[end.index], room);
@@ -779,6 +907,13 @@ void Component::build_layers() {
         // line inside a cluster stays in its frame and one that leaves it does
         // not drag the frame along.
         const int through = common(innermost(w.tail), innermost(w.head));
+        // The label of an end is where that end is: in its frame, if the frame
+        // goes on behind the node.
+        const auto home = [&](DagEnd end, int rank) {
+            for (int c = innermost(end); c >= 0 && c != through; c = g_.clusters[c].parent)
+                if (first_[c] <= rank && rank < last_[c]) return c;
+            return through;
+        };
         std::vector<int>& chain = chain_[k];
         if (!w.tail.is_cluster) chain.push_back(w.tail.index);
         for (int s = w.a * kSubs + 1; s < w.b * kSubs; ++s) {
@@ -800,9 +935,11 @@ void Component::build_layers() {
                 label_item_[k] = static_cast<int>(items_.size());
             } else if (w.start && s == w.a * kSubs + kStartLabels) {
                 beside(start_label);
+                item.cluster = home(w.tail, w.a);
                 start_item_[k] = static_cast<int>(items_.size());
             } else if (w.end && s == (w.b - 1) * kSubs + kEndLabels) {
                 beside(end_label);
+                item.cluster = home(w.head, w.b - 1);
                 end_item_[k] = static_cast<int>(items_.size());
             }
             const int id = add_item(item);
@@ -1122,6 +1259,25 @@ void Component::order_layers() {
     reindex();
 }
 
+/// Where labels of ends stand, lines cross behind them and not between them and
+/// the nodes: the lines are in the order of their nodes there.
+void Component::order_end_labels() {
+    for (std::size_t l = 0; l < layers_.size(); ++l) {
+        const int sub = sub_of_[l] % kSubs;
+        if (sub != kStartLabels && sub != kEndLabels) continue;
+        const std::vector<std::vector<int>>& nodes = sub == kStartLabels ? up_ : down_;
+        std::vector<int>& layer = layers_[l];
+        for (std::size_t i = 1; i < layer.size(); ++i)
+            for (std::size_t j = i; j > 0; --j) {
+                const int a = layer[j - 1], b = layer[j];
+                if (items_[a].cluster != items_[b].cluster) break;
+                if (nodes[a].empty() || nodes[b].empty() || pos_[nodes[a].front()] <= pos_[nodes[b].front()]) break;
+                std::swap(layer[j - 1], layer[j]);
+            }
+    }
+    reindex();
+}
+
 // -- 4. coordinates across the flow ----------------------------------------------
 //
 // Brandes and Köpf's method: items are aligned with the middle one of their
@@ -1363,6 +1519,8 @@ void Component::assign_breadth() {
         x_[v] = (all[1] + all[2]) / 2.0;
     }
 
+    settle_end_labels();
+
     // A frame's sides now stand somewhere between what it holds and what is
     // beside it. Draw them in to what it holds.
     frame_lo_.assign(static_cast<std::size_t>(cn_), kInf);
@@ -1397,23 +1555,344 @@ void Component::assign_breadth() {
 
 // -- 5. coordinates along the flow ------------------------------------------------
 
+/// How far from its middle a line may meet a node.
+double Component::port_range(int node) const {
+    const double side = g_.nodes[node].size.b;
+    return std::max(side / 2.0 - kNodeCorner, side * 0.3);
+}
+
+/// The label of an end stood where its line comes from, which may be far from
+/// the node it speaks of. Bring it there, as near as what stands beside it
+/// allows, and with it the other lines of that rank's nodes: they all go their
+/// way behind the labels.
+void Component::settle_end_labels() {
+    std::map<std::pair<int, bool>, std::vector<int>> sides;
+    for (const std::vector<int>& chain : chain_) {
+        if (chain.size() < 2) continue;
+        if (chain.front() < n_ && beside_labels(chain[1], kStartLabels))
+            sides[{chain.front(), true}].push_back(chain[1]);
+        if (const int v = chain[chain.size() - 2]; chain.back() < n_ && beside_labels(v, kEndLabels))
+            sides[{chain.back(), false}].push_back(v);
+    }
+    if (sides.empty()) return;
+
+    std::vector<double> goal(x_);
+    for (auto& [side, labels] : sides) {
+        std::sort(labels.begin(), labels.end(), [&](int a, int b) { return pos_[a] < pos_[b]; });
+        const auto step = [&](std::size_t i) {
+            const Item& a = items_[labels[i]];
+            const Item& b = items_[labels[i + 1]];
+            return a.hi + a.sep + b.sep + b.lo;
+        };
+        double all = 0.0;
+        for (std::size_t i = 0; i + 1 < labels.size(); ++i) all += step(i);
+        const double half = std::max(port_range(side.first), all / 2.0);
+        double least = x_[side.first] - half, most = x_[side.first] + half;
+        for (std::size_t i = 0; i < labels.size(); ++i) {
+            if (i > 0) least = goal[labels[i - 1]] + step(i - 1);
+            goal[labels[i]] = std::max(std::min(x_[labels[i]], most), least);
+        }
+        for (std::size_t i = labels.size(); i-- > 0;) {
+            goal[labels[i]] = std::min(goal[labels[i]], most);
+            if (i > 0) most = goal[labels[i]] - step(i - 1);
+        }
+    }
+
+    // What stands next to each: at most one thing on either side.
+    std::vector<const Gap*> before(items_.size(), nullptr), after(items_.size(), nullptr);
+    for (const Gap& gap : gaps_) {
+        if (gap.b < static_cast<int>(items_.size())) before[gap.b] = &gap;
+        if (gap.a < static_cast<int>(items_.size())) after[gap.a] = &gap;
+    }
+    for (const std::vector<int>& layer : layers_) {
+        for (const int v : layer)
+            if (goal[v] < x_[v]) x_[v] = std::max(goal[v], before[v] ? x_[before[v]->a] + before[v]->sep : -kInf);
+        for (std::size_t i = layer.size(); i-- > 0;) {
+            const int v = layer[i];
+            if (goal[v] > x_[v]) x_[v] = std::min(goal[v], after[v] ? x_[after[v]->b] - after[v]->sep : kInf);
+        }
+    }
+}
+
+/// Where on a node its lines begin and end: next to each other, in the order of
+/// where they go, so that their arrowheads do not cover each other.
+void Component::assign_ports() {
+    tail_port_.assign(static_cast<std::size_t>(m_), 0.0);
+    head_port_.assign(static_cast<std::size_t>(m_), 0.0);
+    struct End {
+        double toward;
+        int edge;
+        bool at_tail;
+        bool labelled;
+        bool marked;
+    };
+    std::map<std::pair<int, bool>, std::vector<End>> sides;
+    for (int k = 0; k < m_; ++k) {
+        const std::vector<int>& chain = chain_[k];
+        if (chain.size() < 2) continue;
+        if (chain.front() < n_)
+            sides[{chain.front(), true}].push_back(
+                {x_[chain[1]], k, true, beside_labels(chain[1], kStartLabels), mark(k, true) > 0.0});
+        if (const int v = chain[chain.size() - 2]; chain.back() < n_)
+            sides[{chain.back(), false}].push_back(
+                {x_[v], k, false, beside_labels(v, kEndLabels), mark(k, false) > 0.0});
+    }
+    for (auto& [side, ends] : sides) {
+        const auto [node, below] = side;
+        const auto port_of = [&](const End& end) -> double& {
+            return (end.at_tail ? tail_port_ : head_port_)[end.edge];
+        };
+        const bool labelled = std::any_of(ends.begin(), ends.end(), [](const End& e) { return e.labelled; });
+        const bool marked = std::any_of(ends.begin(), ends.end(), [](const End& e) { return e.marked; });
+        if (ends.size() < 2 && !labelled) continue;
+        std::stable_sort(ends.begin(), ends.end(), [](const End& a, const End& b) { return a.toward < b.toward; });
+        const double last = static_cast<double>(ends.size() - 1);
+        if (labelled || marked) {
+            // A label stands beside the place its line comes to. So the line
+            // meets the node there as well, or at the nearest place, and keeps
+            // its distance from the others. That also gives marks all the room
+            // the side has.
+            const double half = port_range(node);
+            const double step = last > 0.0 ? std::min(kPortStep, 2.0 * half / last) : 0.0;
+            for (std::size_t i = 0; i < ends.size(); ++i) {
+                const double least = i == 0 ? -half : port_of(ends[i - 1]) + step;
+                port_of(ends[i]) = std::max(std::clamp(ends[i].toward - x_[node], -half, half), least);
+            }
+            for (std::size_t i = ends.size(); i-- > 0;)
+                port_of(ends[i]) =
+                    std::min(port_of(ends[i]), half - step * static_cast<double>(ends.size() - 1 - i));
+        } else {
+            // One that goes straight on does so from the middle.
+            double middle = last / 2.0;
+            for (std::size_t i = 0; i < ends.size(); ++i)
+                if (std::abs(ends[i].toward - x_[node]) < 0.01) middle = static_cast<double>(i);
+            const double step =
+                std::min(kPortStep, g_.nodes[node].size.b * 0.3 / std::max(middle, last - middle));
+            for (std::size_t i = 0; i < ends.size(); ++i)
+                port_of(ends[i]) = (static_cast<double>(i) - middle) * step;
+        }
+    }
+    // Where the labels of ends stand right beside the nodes, a line that has to
+    // bend on its way from one to the other needs room for that.
+    for (const auto& [side, ends] : sides)
+        for (const End& end : ends) {
+            const auto [node, below] = side;
+            const double port = (end.at_tail ? tail_port_ : head_port_)[end.edge];
+            if (std::abs(x_[node] + port - end.toward) < 0.5) continue;
+            (below ? bends_below_ : bends_above_)[rank_[node]] = 1;
+        }
+    for (const std::vector<int>& chain : chain_)
+        for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
+            if (std::abs(x_[chain[i]] - x_[chain[i + 1]]) < 0.5) continue;
+            const int upper = sub_of_[items_[chain[i]].layer] / kSubs;
+            if (beside_labels(chain[i], kStartLabels)) turns_below_[upper] = 1;
+            if (beside_labels(chain[i + 1], kEndLabels)) turns_above_[upper + 1] = 1;
+        }
+}
+
+/// Where the lines that name a cluster meet its frame: where they come to it,
+/// or at the nearest place on that side. Those that would meet it at the same
+/// place, all coming from beyond a corner, meet it next to each other.
+void Component::place_landings() {
+    landing_at_.assign(landings_.size(), 0.0);
+    std::map<std::pair<int, bool>, std::vector<std::size_t>> sides;
+    for (std::size_t i = 0; i < landings_.size(); ++i)
+        sides[{landings_[i].cluster, landings_[i].below}].push_back(i);
+    for (auto& [side, on] : sides) {
+        const double begin = frame_lo_[side.first], end = frame_hi_[side.first];
+        const double middle = (begin + end) / 2.0;
+        const double lo = std::min(begin + kFrameCorner, middle);
+        const double hi = std::max(end - kFrameCorner, middle);
+        const auto from = [&](std::size_t i) { return x_[landings_[i].item]; };
+        std::stable_sort(on.begin(), on.end(), [&](std::size_t a, std::size_t b) { return from(a) < from(b); });
+        const std::size_t n = on.size();
+        const double step = n < 2 ? 0.0 : std::min(kPortStep, (hi - lo) / static_cast<double>(n - 1));
+        const auto at = [&](std::size_t i) -> double& { return landing_at_[on[i]]; };
+        for (std::size_t i = 0; i < n; ++i)
+            at(i) = std::max(std::clamp(from(on[i]), lo, hi), i == 0 ? lo : at(i - 1) + step);
+        for (std::size_t i = n; i-- > 0;)
+            at(i) = std::min(at(i), hi - step * static_cast<double>(n - 1 - i));
+    }
+}
+
+void Component::measure_layers() {
+    thick_.assign(layers_.size(), 0.0);
+    for (const Item& item : items_) thick_[item.layer] = std::max(thick_[item.layer], item.depth);
+    for (std::vector<char>* flags : {&bends_below_, &bends_above_, &turns_below_, &turns_above_})
+        flags->assign(static_cast<std::size_t>(ranks_), 0);
+    title_way_.assign(static_cast<std::size_t>(cn_), -1);
+    title_at_.assign(static_cast<std::size_t>(cn_), 0.0);
+}
+
+/// A title that stands along the flow may be as long as its frame, and that is
+/// known before anything has a place across the flow. How many lines it has is
+/// then known too, and with them the room it takes there. Where in its strip it
+/// stands is decided when the lines are drawn (see finish).
+void Component::size_titles_beside() {
+    const auto beside = [&](int c) {
+        const Title& title = g_.clusters[c].title;
+        return title.side == Title::Side::Beside && !title.ways.empty();
+    };
+    bool any = false;
+    for (int c = 0; c < cn_; ++c) any = any || beside(c);
+    if (!any) return;
+
+    // A line across the flow to something in the frame may have to pass the
+    // title right before it ends.
+    std::vector<double> below(static_cast<std::size_t>(cn_), 0.0);
+    for (const int k : sideways_)
+        for (const bool from : {true, false}) {
+            const Edge& e = g_.edges[k];
+            const DagEnd here = from ? e.from : e.to, there = from ? e.to : e.from;
+            const int through = common(innermost(here), innermost(there));
+            for (int c = innermost(here); c >= 0 && c != through; c = g_.clusters[c].parent)
+                below[c] = std::max(below[c], kSeen + std::max(kHead, from ? e.from_mark : e.to_mark));
+        }
+
+    // The frames as long as they are without the room that bends need: they
+    // only get longer.
+    const std::vector<Insets> plain = inset_;
+    frame_lo_.assign(static_cast<std::size_t>(cn_), 0.0);
+    frame_hi_.assign(static_cast<std::size_t>(cn_), 0.0);
+    assign_depth();
+    const std::vector<Box> boxes = frames();
+    inset_ = plain;
+    for (int c = 0; c < cn_; ++c) {
+        if (!beside(c)) continue;
+        const Title& title = g_.clusters[c].title;
+        std::vector<double> lengths;
+        for (const Extent& way : title.ways) lengths.push_back(way.d);
+        title_way_[c] = place_title(lengths, {}, 0.0, boxes[c].d_hi - boxes[c].d_lo - 2.0 * title.pad).way;
+        inset_[c].b_lo = title.above + title.ways[title_way_[c]].b + std::max(title.below, below[c]);
+    }
+}
+
+/// A title across the flow stands where lines come into its frame or leave it.
+/// They cross its strip straight, so where they do is known now, and the title
+/// gets a place beside them. If there is none, it interrupts them, and the
+/// frame gets the room to show how they go on behind it.
+void Component::place_titles_across() {
+    struct Crossing {
+        double at = 0.0;
+        double below = 0.0;  ///< what has to be free behind the title if it is in the way
+    };
+    std::vector<std::vector<Crossing>> crossings(static_cast<std::size_t>(cn_));
+    const auto side_of = [&](int c) { return g_.clusters[c].title.side; };
+    // From the innermost frame around the end of the line outwards.
+    const auto cross = [&](int inner, int through, int rank, Title::Side side, double at, double below) {
+        for (int c = inner; c >= 0 && c != through; c = g_.clusters[c].parent) {
+            const bool low = side == Title::Side::Low;
+            if ((low ? first_[c] : last_[c]) != rank || side_of(c) != side) return;
+            if (g_.clusters[c].title.ways.empty()) {
+                below -= low ? inset_[c].d_lo : inset_[c].d_hi;
+                continue;
+            }
+            crossings[c].push_back({at, below});
+            below = kSeen - g_.clusters[c].title.above;
+        }
+    };
+    std::vector<double> tail_at(static_cast<std::size_t>(m_), 0.0), head_at(static_cast<std::size_t>(m_), 0.0);
+    std::vector<int> edge_of(items_.size(), -1);
+    for (int k = 0; k < m_; ++k) {
+        if (chain_[k].empty()) continue;
+        tail_at[k] = x_[chain_[k].front()] + tail_port_[k];
+        head_at[k] = x_[chain_[k].back()] + head_port_[k];
+        for (const int v : chain_[k])
+            if (v >= n_) edge_of[v] = k;
+    }
+    for (std::size_t i = 0; i < landings_.size(); ++i)
+        (landings_[i].below ? head_at : tail_at)[edge_of[landings_[i].item]] = landing_at_[i];
+    // A frame keeps its insets from the deepest of its nodes, so that there is
+    // more room before the others.
+    std::vector<double> deepest_first(static_cast<std::size_t>(cn_), 0.0), deepest_last = deepest_first;
+    for (const Item& item : items_) {
+        if (item.cluster < 0) continue;
+        const auto see = [&](const std::vector<int>& rank, std::vector<double>& deepest) {
+            if (item.layer == layer_of_[rank[item.cluster] * kSubs])
+                deepest[item.cluster] = std::max(deepest[item.cluster], item.depth);
+        };
+        see(first_, deepest_first);
+        see(last_, deepest_last);
+    }
+    for (int k = 0; k < m_; ++k) {
+        if (chain_[k].empty()) continue;
+        for (const bool at_tail : {true, false}) {
+            const DagEnd here = end(k, at_tail), there = end(k, !at_tail);
+            double below = kSeen + std::max(kHead, mark(k, at_tail));
+            if (const int c = innermost(here); !here.is_cluster && c >= 0)
+                below -= std::max(0.0, (at_tail ? deepest_last : deepest_first)[c] - g_.nodes[here.index].size.d) / 2.0;
+            cross(innermost(here), common(innermost(here), innermost(there)), rank_of(here, at_tail),
+                  at_tail ? Title::Side::High : Title::Side::Low, (at_tail ? tail_at : head_at)[k], below);
+        }
+    }
+    for (int i = 0; i < n_; ++i) {
+        if (!g_.nodes[i].gate) continue;
+        int c = g_.nodes[i].cluster;
+        while (c >= 0 && g_.clusters[c].title.ways.empty()) c = g_.clusters[c].parent;
+        if (c >= 0 && side_of(c) == Title::Side::Low) crossings[c].push_back({x_[i], 0.0});
+    }
+
+    for (int c = 0; c < cn_; ++c) {
+        const Title& title = g_.clusters[c].title;
+        if (title.ways.empty() || title.side == Title::Side::Beside) continue;
+        std::vector<double> lengths;
+        for (const Extent& way : title.ways) lengths.push_back(way.b);
+        std::vector<Stretch> lines;
+        for (const Crossing& crossing : crossings[c]) lines.push_back({crossing.at, crossing.at});
+        const TitleSpot spot = place_title(lengths, lines, frame_lo_[c] + title.pad, frame_hi_[c] - title.pad);
+        title_way_[c] = spot.way;
+        title_at_[c] = spot.at;
+        double below = title.below;
+        if (spot.crossed)
+            for (const Crossing& crossing : crossings[c])
+                if (crossing.at > spot.at - kBesideTitle && crossing.at < spot.at + lengths[spot.way] + kBesideTitle)
+                    below = std::max(below, crossing.below);
+        (title.side == Title::Side::Low ? inset_[c].d_lo : inset_[c].d_hi) =
+            title.above + title.ways[spot.way].d + below;
+    }
+}
+
+/// The room marks need beyond the frames of their rank.
+void Component::keep_for_marks() {
+    marks_below_.assign(static_cast<std::size_t>(ranks_), 0.0);
+    marks_above_.assign(static_cast<std::size_t>(ranks_), 0.0);
+    for (int k = 0; k < m_; ++k) {
+        if (chain_[k].empty()) continue;  // a loop, or a line across the flow
+        double& below = marks_below_[rank_of(end(k, true), true)];
+        double& above = marks_above_[rank_of(end(k, false), false)];
+        below = std::max(below, mark_beyond(k, true));
+        above = std::max(above, mark_beyond(k, false));
+    }
+}
+
 /// Put the layers after each other. Between two ranks lie the frames that
 /// close, the labels, and the frames that open, in this order.
 void Component::stack_layers() {
-    std::vector<double> close_at(static_cast<std::size_t>(ranks_), 0.0);
-    std::vector<double> open_at(static_cast<std::size_t>(ranks_), 0.0);
-    std::vector<double> closes(static_cast<std::size_t>(cn_), 0.0);
-    std::vector<double> opens(static_cast<std::size_t>(cn_), 0.0);
+    close_at_.assign(static_cast<std::size_t>(ranks_), 0.0);
+    open_at_.assign(static_cast<std::size_t>(ranks_), 0.0);
+    std::vector<double> opens(static_cast<std::size_t>(cn_), 0.0), closes = opens;
     for (int c = 0; c < cn_; ++c) {
         // A frame that opens where the one around it opens needs room for both.
         const int p = g_.clusters[c].parent;
         opens[c] = inset_[c].d_lo + (p >= 0 && first_[p] == first_[c] ? opens[p] : 0.0);
         closes[c] = inset_[c].d_hi + (p >= 0 && last_[p] == last_[c] ? closes[p] : 0.0);
-        open_at[first_[c]] = std::max(open_at[first_[c]], opens[c]);
-        close_at[last_[c]] = std::max(close_at[last_[c]], closes[c]);
+        open_at_[first_[c]] = std::max(open_at_[first_[c]], opens[c]);
+        close_at_[last_[c]] = std::max(close_at_[last_[c]], closes[c]);
     }
+    // The frame itself stands around what is there: a node that is less deep
+    // than its layer, or another frame with its own insets.
+    above_.assign(static_cast<std::size_t>(cn_), -kInf);
+    below_.assign(static_cast<std::size_t>(cn_), -kInf);
+    for (const Item& item : items_) {
+        double above = (item.depth - thick_[item.layer]) / 2.0, below = above;
+        for (int c = item.cluster; c >= 0; c = g_.clusters[c].parent) {
+            if (item.layer == layer_of_[first_[c] * kSubs]) above_[c] = std::max(above_[c], above += inset_[c].d_lo);
+            if (item.layer == layer_of_[last_[c] * kSubs]) below_[c] = std::max(below_[c], below += inset_[c].d_hi);
+        }
+    }
+    keep_for_marks();
     center_.assign(layers_.size(), 0.0);
-    double at = open_at[0];
+    double at = open_at_[0];
     center_[0] = at + thick_[0] / 2.0;
     at += thick_[0];
     for (std::size_t l = 0; l + 1 < layers_.size();) {
@@ -1424,18 +1903,30 @@ void Component::stack_layers() {
         std::vector<double> gap;
         std::vector<char> elastic;
         double needed = 0.0;
+        // What marks take of the first gap and of the last.
+        const double below = marks_below_[sub_of_[l] / kSubs], above = marks_above_[sub_of_[next] / kSubs];
         for (std::size_t i = l; i < next; ++i) {
             const int s = sub_of_[i] % kSubs, t = sub_of_[i + 1] % kSubs;
             double sep = 0.0;
             bool stretch = true;
-            if (s == kNodes && t == kStartLabels) { sep = 4.0; stretch = false; }
-            else if (s == kEndLabels) { sep = 4.0; stretch = false; }
-            else if (s == kNodes || t == kNodes) {
+            if (s == kNodes && t == kStartLabels) {
+                sep = (bends_below_[sub_of_[l] / kSubs] ? 4.0 + kBendRoom : 4.0) + below;
+                stretch = false;
+            } else if (s == kEndLabels) {
+                sep = (bends_above_[sub_of_[next] / kSubs] ? 4.0 + kBendRoom : 4.0) + above;
+                stretch = false;
+            } else if (s == kNodes || t == kNodes) {
                 const double thick = thick_[s == kNodes ? i + 1 : i];
                 sep = t == kNodes && s == kNodes ? 0.0 : (thick > 0.0 ? s_.label : 0.0);
+                const double marks = (s == kNodes ? below : 0.0) + (t == kNodes ? above : 0.0);
+                if (marks > 0.0) sep = std::max(sep, marks + (thick > 0.0 ? kLabelRoom : kBendRoom));
             } else {
                 sep = 8.0;
             }
+            // Behind a label at an end is where the line goes across.
+            if ((s == kStartLabels && turns_below_[sub_of_[l] / kSubs]) ||
+                (t == kEndLabels && turns_above_[sub_of_[next] / kSubs]))
+                sep = std::max(sep, kPast + kLabelRoom);
             gap.push_back(sep);
             elastic.push_back(stretch ? 1 : 0);
             needed += sep + (i > l ? thick_[i] : 0.0);
@@ -1447,8 +1938,8 @@ void Component::stack_layers() {
                 gap[i] += (s_.rank - needed) / (free > 0.0 ? free : static_cast<double>(gap.size()));
             }
         const int r = sub_of_[l] / kSubs;
-        gap.front() += close_at[r];
-        gap.back() += open_at[r + 1];
+        gap.front() += close_at_[r];
+        gap.back() += open_at_[r + 1];
         for (std::size_t i = l; i < next; ++i) {
             at += gap[i - l];
             center_[i + 1] = at + thick_[i + 1] / 2.0;
@@ -1456,7 +1947,7 @@ void Component::stack_layers() {
         }
         l = next;
     }
-    depth_ = at + close_at[ranks_ - 1];
+    depth_ = at + close_at_[ranks_ - 1];
 }
 
 /// A cluster's frame, from the items and the frames inside it.
@@ -1475,8 +1966,6 @@ std::vector<Box> Component::frames() const {
 }
 
 void Component::assign_depth() {
-    thick_.assign(layers_.size(), 0.0);
-    for (const Item& item : items_) thick_[item.layer] = std::max(thick_[item.layer], item.depth);
     stack_layers();
     // A frame that has to be longer than what it holds gets the difference as
     // margin, and everything after it moves out of the way.
@@ -1503,9 +1992,11 @@ bool Component::clear(int item, Spot from, Spot to) const {
     const auto free = [&](int v) {
         const Item& other = items_[v];
         if (other.depth <= 0.0) return true;
-        return !touches(from, to, x_[v] - other.lo - kClearance, x_[v] + other.hi + kClearance,
-                        middle - other.depth / 2.0 - kClearance,
-                        middle + other.depth / 2.0 + kClearance);
+        double t0 = 0.0, t1 = 0.0;
+        return !part_inside(from, to,
+                            {x_[v] - other.lo - kClearance, x_[v] + other.hi + kClearance,
+                             middle - other.depth / 2.0 - kClearance, middle + other.depth / 2.0 + kClearance, true},
+                            t0, t1);
     };
     for (std::size_t i = static_cast<std::size_t>(pos_[item]) + 1; i < layer.size(); ++i) {
         if (x_[layer[i]] - items_[layer[i]].lo > hi) break;
@@ -1523,14 +2014,22 @@ void Component::draw_loops(Layout& out) const {
         for (const Loop& loop : set.loops) {
             const double far = side + loop.reach;
             out.routes[loop.edge] = trace({{{inner, middle - loop.half}},
-                                           {{far, middle - loop.half}, 10.0},
-                                           {{far, middle + loop.half}, 10.0},
+                                           {{far, middle - loop.half}, kLoopCorner},
+                                           {{far, middle + loop.half}, kLoopCorner},
                                            {{inner, middle + loop.half}}},
                                           DagCurve::Smooth);
             const Extent label = g_.edges[loop.edge].label;
             if (!label.empty())
                 out.labels[loop.edge].add(side + loop.label_lo, side + loop.label_lo + label.b,
                                           middle - label.d / 2.0, middle + label.d / 2.0);
+            const Extent first = g_.edges[loop.edge].from_label, last = g_.edges[loop.edge].to_label;
+            const double lo = side + loop.ends_lo;
+            if (!first.empty())
+                out.from_labels[loop.edge].add(lo, lo + first.b, middle - loop.ends_half - first.d,
+                                               middle - loop.ends_half);
+            if (!last.empty())
+                out.to_labels[loop.edge].add(lo, lo + last.b, middle + loop.ends_half,
+                                             middle + loop.ends_half + last.d);
         }
     };
     for (int i = 0; i < n_; ++i)
@@ -1539,6 +2038,74 @@ void Component::draw_loops(Layout& out) const {
         const Box& frame = out.frames[c];
         draw(cluster_loops_[c], frame.b_hi, frame.b_hi, (frame.d_lo + frame.d_hi) / 2.0);
     }
+}
+
+/// The strip in which a title along the flow stands.
+Box Component::beside_strip(int c, const Box& frame) const {
+    const Title& title = g_.clusters[c].title;
+    const double lo = frame.b_lo + title.above;
+    Box strip;
+    strip.add(lo, lo + title.ways[title_way_[c]].b, frame.d_lo + title.pad, frame.d_hi - title.pad);
+    return strip;
+}
+
+/// A line that comes into a frame between two ranks crosses the strip of a
+/// title along the flow. A turn on either side of the strip keeps the curves of
+/// its bends out of it: the title may interrupt the line there, and what is
+/// seen of it before and behind has to be in line.
+std::vector<Turn> Component::straight_past_titles(std::vector<Turn> turns, const std::vector<Box>& frames) const {
+    for (int c = 0; c < cn_; ++c) {
+        if (title_way_[c] < 0 || g_.clusters[c].title.side != Title::Side::Beside) continue;
+        const Box strip = beside_strip(c, frames[c]);
+        for (std::size_t i = 0; i + 1 < turns.size(); ++i) {
+            const Spot p = turns[i].at, q = turns[i + 1].at;
+            if (std::min(p.b, q.b) >= strip.b_lo || std::max(p.b, q.b) <= strip.b_hi) continue;
+            if (std::max(p.d, q.d) <= strip.d_lo || std::min(p.d, q.d) >= strip.d_hi) continue;
+            const auto at = [&](double b) {
+                return Turn{{b, p.d + (q.d - p.d) * (b - p.b) / (q.b - p.b)}};
+            };
+            const bool up = p.b < q.b;
+            const std::array<Turn, 2> both{at(up ? strip.b_lo : strip.b_hi), at(up ? strip.b_hi : strip.b_lo)};
+            turns.insert(turns.begin() + static_cast<std::ptrdiff_t>(i) + 1, both.begin(), both.end());
+            i += 2;
+        }
+    }
+    return turns;
+}
+
+/// Where the titles stand, now that all lines are drawn.
+std::vector<PlacedTitle> Component::finish_titles(const Layout& out) const {
+    std::vector<PlacedTitle> titles(static_cast<std::size_t>(cn_));
+    for (int c = 0; c < cn_; ++c) {
+        if (title_way_[c] < 0) continue;
+        const Title& title = g_.clusters[c].title;
+        const Extent size = title.ways[title_way_[c]];
+        const Box& frame = out.frames[c];
+        titles[c].way = title_way_[c];
+        if (title.side != Title::Side::Beside) {
+            const double d = title.side == Title::Side::Low ? frame.d_lo + title.above
+                                                            : frame.d_hi - title.above - size.d;
+            titles[c].box.add(title_at_[c], title_at_[c] + size.b, d, d + size.d);
+            continue;
+        }
+        const Box strip = beside_strip(c, frame);
+        const double sign = title.from_high ? -1.0 : 1.0;  // the strip as it is read
+        std::vector<Stretch> lines;
+        for (const std::vector<Spot>& route : out.routes)
+            for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+                const Spot p = route[i], q = route[i + 1];
+                double t0 = 0.0, t1 = 1.0;
+                if (!part_inside(p, q, strip, t0, t1)) continue;
+                const double a = sign * (p.d + (q.d - p.d) * t0), b = sign * (p.d + (q.d - p.d) * t1);
+                lines.push_back({std::min(a, b), std::max(a, b)});
+            }
+        const double lo = std::min(sign * strip.d_lo, sign * strip.d_hi);
+        const double hi = std::max(sign * strip.d_lo, sign * strip.d_hi);
+        const double at = place_title({size.d}, lines, lo, hi).at;
+        titles[c].box.add(strip.b_lo, strip.b_hi, std::min(sign * at, sign * (at + size.d)),
+                          std::max(sign * at, sign * (at + size.d)));
+    }
+    return titles;
 }
 
 Layout Component::finish() {
@@ -1552,8 +2119,18 @@ Layout Component::finish() {
     out.frames = frames();
     draw_loops(out);
 
-    const auto top = [&](int l) { return center_[l] - thick_[l] / 2.0; };
-    const auto bottom = [&](int l) { return center_[l] + thick_[l] / 2.0; };
+    // Where the layer of an item begins and ends for a line. The frames of a
+    // rank belong to its layer: lines go straight through them and bend only
+    // in the open space beyond, so that they cross each frame, and pass each
+    // title, in line with where they come from or go to inside.
+    const auto top = [&](int l) {
+        const int s = sub_of_[l];
+        return center_[l] - thick_[l] / 2.0 - (s % kSubs == kNodes ? open_at_[s / kSubs] : 0.0);
+    };
+    const auto bottom = [&](int l) {
+        const int s = sub_of_[l];
+        return center_[l] + thick_[l] / 2.0 + (s % kSubs == kNodes ? close_at_[s / kSubs] : 0.0);
+    };
 
     // What a line passes on its way: `in` and `out` are where it enters and
     // leaves the layer, `x` is where it stands in it.
@@ -1563,83 +2140,63 @@ Layout Component::finish() {
         double in = 0.0;
         double out = 0.0;
         double port = 0.0;  ///< where on a node, from its middle
+        double mark = 0.0;  ///< how far a mark reaches beyond the layer
+        bool marked = false;
+        double end = 0.0;   ///< where in it a line begins or ends
+    };
+    const auto node_at = [&](const Stop& s) { return s.item >= 0 && s.item < n_; };
+    const auto ends_at = [&](const Stop& s) { return s.item < n_; };  // at a node or a frame
+    // How far a line goes on straight beyond a stop, and beyond a mark that was
+    // given its room: an arrowhead stands on it there, or its label interrupts
+    // it, and the two pieces a reader sees have to lie on one axis. The label of
+    // an end is no obstacle until the line turns towards it.
+    const auto straight = [&](const Stop& s) {
+        if (ends_at(s)) return s.marked ? 0.0 : kHead;
+        const Item::Kind kind = items_[s.item].kind;
+        return kind == Item::Kind::Label ? kUpright : kind == Item::Kind::EndLabel ? kPast : 0.0;
     };
     std::vector<std::vector<Stop>> ways(static_cast<std::size_t>(m_));
     for (int k = 0; k < m_; ++k) {
         for (const int v : chain_[k])
-            ways[k].push_back({v, x_[v], top(items_[v].layer), bottom(items_[v].layer), 0.0});
+            ways[k].push_back({v, x_[v], top(items_[v].layer), bottom(items_[v].layer)});
+        if (chain_[k].size() < 2) continue;
+        ways[k].front().port = tail_port_[k];
+        ways[k].back().port = head_port_[k];
+        for (const bool at_tail : {true, false}) {
+            Stop& end = at_tail ? ways[k].front() : ways[k].back();
+            if (!node_at(end)) continue;
+            end.end = center_[items_[end.item].layer];
+            end.mark = mark_beyond(k, at_tail);
+            end.marked = mark(k, at_tail) > 0.0;
+        }
     }
     {
         std::vector<int> edge_of(items_.size(), -1);
         for (int k = 0; k < m_; ++k)
             for (const int v : chain_[k])
                 if (v >= n_) edge_of[v] = k;
-        // A line meets the frame where it comes to it, or at the nearest
-        // place on that side. Those that would meet it at the same place, all
-        // coming from beyond a corner, meet it next to each other.
-        std::map<std::pair<int, bool>, std::vector<int>> sides;
-        for (const Landing& landing : landings_) sides[{landing.cluster, landing.below}].push_back(landing.item);
-        for (auto& [side, items] : sides) {
-            const Box& frame = out.frames[side.first];
-            const double middle = (frame.b_lo + frame.b_hi) / 2.0;
-            const double lo = std::min(frame.b_lo + kFrameCorner, middle);
-            const double hi = std::max(frame.b_hi - kFrameCorner, middle);
-            std::stable_sort(items.begin(), items.end(), [&](int a, int b) { return x_[a] < x_[b]; });
-            const std::size_t n = items.size();
-            const double step = n < 2 ? 0.0 : std::min(kPortStep, (hi - lo) / static_cast<double>(n - 1));
-            std::vector<double> at(n);
-            for (std::size_t i = 0; i < n; ++i)
-                at[i] = std::max(std::clamp(x_[items[i]], lo, hi), i == 0 ? lo : at[i - 1] + step);
-            for (std::size_t i = n; i-- > 0;)
-                at[i] = std::min(at[i], hi - step * static_cast<double>(n - 1 - i));
-            for (std::size_t i = 0; i < n; ++i) {
-                std::vector<Stop>& way = ways[edge_of[items[i]]];
-                if (side.second) way.push_back({-1, at[i], frame.d_lo, frame.d_lo, 0.0});
-                else way.insert(way.begin(), {-1, at[i], frame.d_hi, frame.d_hi, 0.0});
-            }
+        for (std::size_t i = 0; i < landings_.size(); ++i) {
+            const auto [item, cluster, below] = landings_[i];
+            const int k = edge_of[item];
+            const Box& frame = out.frames[cluster];
+            Stop side{-1, landing_at_[i]};
+            side.in = side.out = below ? top(layer_of_[first_[cluster] * kSubs])
+                                       : bottom(layer_of_[last_[cluster] * kSubs]);
+            side.end = below ? frame.d_lo : frame.d_hi;
+            side.mark = mark_beyond(k, !below);
+            side.marked = mark(k, !below) > 0.0;
+            ways[k].insert(below ? ways[k].end() : ways[k].begin(), side);
         }
     }
 
     // A line leaves a node, and arrives at one, along the flow. Between two
     // bends it goes straight where nothing is in the way and it is not too
     // flat, else out of the layer, across, and into the next.
-    const auto node_at = [&](const Stop& s) { return s.item >= 0 && s.item < n_; };
     const auto direct = [&](const Stop& a, const Stop& b) {
-        const Spot p{a.x, a.out}, q{b.x, b.in};
+        const Spot p{a.x, a.out + a.mark}, q{b.x, b.in - b.mark};
         if (std::abs(q.b - p.b) > kSteepest * (q.d - p.d)) return false;
         return (a.item < 0 || clear(a.item, p, q)) && (b.item < 0 || clear(b.item, p, q));
     };
-
-    // Where on a node its lines begin and end: next to each other, in the
-    // order of where they go, so that their arrowheads do not cover each
-    // other. One that goes straight on does so from the middle.
-    {
-        struct End { double toward; int edge; bool at_tail; };
-        std::map<std::pair<int, bool>, std::vector<End>> sides;
-        for (int k = 0; k < m_; ++k) {
-            const std::vector<Stop>& way = ways[k];
-            if (way.size() < 2) continue;
-            if (node_at(way.front())) sides[{way.front().item, true}].push_back({way[1].x, k, true});
-            if (node_at(way.back()))
-                sides[{way.back().item, false}].push_back({way[way.size() - 2].x, k, false});
-        }
-        for (auto& [side, ends] : sides) {
-            if (ends.size() < 2) continue;
-            std::stable_sort(ends.begin(), ends.end(),
-                             [](const End& a, const End& b) { return a.toward < b.toward; });
-            const double last = static_cast<double>(ends.size() - 1);
-            double middle = last / 2.0;
-            for (std::size_t i = 0; i < ends.size(); ++i)
-                if (std::abs(ends[i].toward - x_[side.first]) < 0.01) middle = static_cast<double>(i);
-            const double step = std::min(kPortStep, g_.nodes[side.first].size.b * 0.3 /
-                                                        std::max(middle, last - middle));
-            for (std::size_t i = 0; i < ends.size(); ++i) {
-                std::vector<Stop>& way = ways[ends[i].edge];
-                (ends[i].at_tail ? way.front() : way.back()).port =
-                    (static_cast<double>(i) - middle) * step;
-            }
-        }
-    }
 
     for (int k = 0; k < m_; ++k) {
         const std::vector<Stop>& way = ways[k];
@@ -1652,38 +2209,51 @@ Layout Component::finish() {
             const Stop& a = way[i];
             const Stop& b = way[i + 1];
             const double from = a.x + a.port, to = b.x + b.port;
-            const double lo = a.out, hi = b.in, gap = hi - lo;
+            const double lo = a.out + a.mark, hi = b.in - b.mark, gap = hi - lo;
             // The corner at the border of a layer may be cut only a little,
             // or the line gets too near to what is beside it there.
             const double cap_a = a.out > a.in ? 16.0 : kInf, cap_b = b.out > b.in ? 16.0 : kInf;
-            if (node_at(a)) turns.push_back({{from, center_[items_[a.item].layer]}});
-            else turns.push_back({{from, lo}, cap_a});
+            if (ends_at(a)) turns.push_back({{from, a.end}});
+            turns.push_back({{from, a.out}, ends_at(a) ? kInf : cap_a});
             if (from == to) {
-                // Straight on.
+                // Straight on. The curve of a bend before or behind this ends
+                // where a mark begins.
+                if (a.marked) turns.push_back({{from, lo}});
+                if (b.marked) turns.push_back({{to, hi}});
             } else if (stepped) {
                 // Across in the middle between two layers, or near the one
                 // the line comes from, or near the one it goes to.
                 double share = curve == DagCurve::Step ? 0.5
                                : curve == DagCurve::StepBefore ? 0.25 : 0.75;
                 if (flipped_[k]) share = 1.0 - share;
-                turns.push_back({{from, lo + gap * share}});
-                turns.push_back({{to, lo + gap * share}});
+                const double at = std::max(lo + straight(a), std::min(lo + gap * share, hi - straight(b)));
+                turns.push_back({{from, at}});
+                turns.push_back({{to, at}});
             } else if (curve == DagCurve::Linear && gap > 0.0) {
-                if (node_at(a)) turns.push_back({{from, lo}});
-                if (node_at(b)) turns.push_back({{to, hi}});
+                // From corner to corner, but upright where a label is.
+                turns.push_back({{from, lo + (ends_at(a) ? 0.0 : std::min(straight(a), gap * kStub))}});
+                turns.push_back({{to, hi - (ends_at(b) ? 0.0 : std::min(straight(b), gap * kStub))}});
             } else {
+                // Straight on, then the bend, and across what is left of the gap.
                 const bool flat = !direct(a, b);
-                const double stub_a = node_at(a) || flat ? gap * kStub : 0.0;
-                const double stub_b = node_at(b) || flat ? gap * kStub : 0.0;
-                // The first stretch from a node is straight, for a marker.
-                if (node_at(a)) turns.push_back({{from, lo + std::min(kMarker, stub_a / 2.0)}});
-                if (stub_a > 0.0) turns.push_back({{from, lo + stub_a}});
-                if (stub_b > 0.0) turns.push_back({{to, hi - stub_b}});
-                if (node_at(b)) turns.push_back({{to, hi - std::min(kMarker, stub_b / 2.0)}});
+                const auto stub = [&](const Stop& stop) {
+                    const double least = straight(stop) > 0.0 || stop.marked ? straight(stop) + kCorner : 0.0;
+                    return ends_at(stop) || flat ? std::max(gap * kStub, least) : least;
+                };
+                double stub_a = stub(a), stub_b = stub(b);
+                if (const double both = stub_a + stub_b; both > gap) {
+                    stub_a *= gap / both;
+                    stub_b *= gap / both;
+                }
+                turns.push_back({{from, lo + std::min(straight(a), stub_a * 0.7)}});
+                turns.push_back({{from, lo + stub_a}});
+                turns.push_back({{to, hi - stub_b}});
+                turns.push_back({{to, hi - std::min(straight(b), stub_b * 0.7)}});
             }
-            if (node_at(b)) turns.push_back({{to, center_[items_[b.item].layer]}});
-            else turns.push_back({{to, hi}, cap_b});
+            turns.push_back({{to, b.in}, ends_at(b) ? kInf : cap_b});
+            if (ends_at(b)) turns.push_back({{to, b.end}});
         }
+        turns = straight_past_titles(std::move(turns), out.frames);
         std::vector<Spot> route = trace(turns, curve);
         if (flipped_[k]) std::reverse(route.begin(), route.end());
         out.routes[k] = std::move(route);
@@ -1724,9 +2294,12 @@ Layout Component::finish() {
         // Beside the node, where room was kept for it, or beside the frame.
         const Box& near = e.from.is_cluster && !e.to.is_cluster ? b : a;
         const bool above = &near == &a ? after : !after;
-        const double at = above ? near.b_hi + s_.label : near.b_lo - s_.label - e.label.b;
+        const double gap = lead(&near == &a ? e.from_mark : e.to_mark);
+        const double at = above ? near.b_hi + gap : near.b_lo - gap - e.label.b;
         out.labels[k].add(at, at + e.label.b, d - e.label.d / 2.0, d + e.label.d / 2.0);
     }
+
+    out.titles = finish_titles(out);
 
     // Move everything to where it begins at zero.
     double lo = kInf, hi = -kInf;
@@ -1741,6 +2314,10 @@ Layout Component::finish() {
     for (Spot& p : out.centers) p.b -= lo;
     for (std::vector<Spot>& route : out.routes)
         for (Spot& p : route) p.b -= lo;
+    for (PlacedTitle& title : out.titles) {
+        title.box.b_lo -= lo;
+        title.box.b_hi -= lo;
+    }
     for (std::vector<Box>* boxes : {&out.frames, &out.labels, &out.from_labels, &out.to_labels})
         for (Box& box : *boxes) {
             box.b_lo -= lo;
@@ -1752,6 +2329,12 @@ Layout Component::finish() {
 
 } // namespace
 
+double loop_side(const std::vector<Edge>& loops) {
+    if (loops.empty()) return 0.0;
+    // Half a pixel to spare: nest_loops compares sums of the same numbers.
+    return 2.0 * (nested_openings(loops, kLoopHalf, any_marked(loops) ? kPortStep : kLoopHalf).back() + 2.5);
+}
+
 Layout lay_out(const Graph& graph, const Spacing& spacing) {
     const int n = static_cast<int>(graph.nodes.size());
     const int cn = static_cast<int>(graph.clusters.size());
@@ -1759,6 +2342,7 @@ Layout lay_out(const Graph& graph, const Spacing& spacing) {
     Layout out;
     out.centers.resize(graph.nodes.size());
     out.frames.resize(graph.clusters.size());
+    out.titles.resize(graph.clusters.size());
     out.routes.resize(graph.edges.size());
     out.labels.resize(graph.edges.size());
     out.from_labels.resize(graph.edges.size());
@@ -1856,8 +2440,10 @@ Layout lay_out(const Graph& graph, const Spacing& spacing) {
         };
         for (std::size_t i = 0; i < p.nodes.size(); ++i)
             out.centers[p.nodes[i]] = {done.centers[i].b + at, done.centers[i].d};
-        for (std::size_t c = 0; c < p.clusters.size(); ++c)
+        for (std::size_t c = 0; c < p.clusters.size(); ++c) {
             out.frames[p.clusters[c]] = shifted(done.frames[c]);
+            out.titles[p.clusters[c]] = {done.titles[c].way, shifted(done.titles[c].box)};
+        }
         for (std::size_t k = 0; k < p.edges.size(); ++k) {
             for (Spot& spot : done.routes[k]) spot.b += at;
             const int e = p.edges[k];

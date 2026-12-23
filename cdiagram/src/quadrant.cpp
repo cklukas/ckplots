@@ -174,19 +174,23 @@ cplot::Scene build_quadrant(const Document& source, const RenderOptions& options
         {"quadrant-2", &chart.quadrants.top_left},
         {"quadrant-3", &chart.quadrants.bottom_left},
         {"quadrant-4", &chart.quadrants.bottom_right}};
+    OncePerDiagram once;
     for_each_statement(source, options, known, [&](const SourceLine& statement) {
         const std::string& line = statement.text;
         const LabelSite site{&options, "quadrantChart", statement.number};
         if (starts_word(line, "x-axis")) {
+            once(options, "quadrantChart", statement.number, "x-axis");
             parse_endpoints(cworks::trim(line.substr(6)), chart.x_axis, site);
             return true;
         }
         if (starts_word(line, "y-axis")) {
+            once(options, "quadrantChart", statement.number, "y-axis");
             parse_endpoints(cworks::trim(line.substr(6)), chart.y_axis, site);
             return true;
         }
         for (const auto& [keyword, text] : texts)
             if (starts_word(line, keyword)) {
+                once(options, "quadrantChart", statement.number, keyword);
                 *text = plain_text(cworks::trim(line.substr(keyword.size())), site);
                 return true;
             }

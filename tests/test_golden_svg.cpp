@@ -8,6 +8,7 @@
 // Both guarantees, the reason the second is unix-only, and how to regenerate
 // are documented once in golden_check.hpp, which every suite here shares.
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <cplot/svg.hpp>
@@ -15,6 +16,7 @@
 
 #include "cdiagram/render.hpp"
 #include "golden_check.hpp"
+#include "scene_overlap.hpp"
 
 namespace {
 
@@ -46,6 +48,57 @@ const std::vector<GoldenCase>& cases() {
          "  Animal <|-- Dog\n"
          "  Animal : +String name\n"
          "  Dog : +fetch() void\n"},
+        // Every kind of member and mark, both texts at the ends, a loop, a
+        // namespace, a ring and a note.
+        {"class-shop",
+         "classDiagram\n"
+         "  direction LR\n"
+         "  class Order[\"Order & invoice\"] {\n"
+         "    <<aggregate root>>\n"
+         "    +List~Item~ items\n"
+         "    #Status status\n"
+         "    +total() Money\n"
+         "    +count()$ int\n"
+         "    +validate()*\n"
+         "  }\n"
+         "  namespace Shop.Catalogue {\n"
+         "    class Product~T~\n"
+         "    class Status:::hot {\n"
+         "      <<enumeration>>\n"
+         "      OPEN\n"
+         "      PAID\n"
+         "    }\n"
+         "  }\n"
+         "  Order \"1\" *-- \"1..*\" Item : contains\n"
+         "  Item \"*\" --> \"1\" Product : refers to\n"
+         "  Order o-- Status\n"
+         "  Payment <|.. Card\n"
+         "  Payment <|.. Transfer\n"
+         "  Order \"0..1\" ..> Payment\n"
+         "  Order \"previous\" --> \"next\" Order : follows\n"
+         "  Payment --() Audit\n"
+         "  note for Payment \"Two implementations,<br/>more to come\"\n"
+         "  classDef hot fill:#f96,stroke:#333\n"},
+        // All four cardinalities, both kinds of line, a subgraph and a loop.
+        {"er",
+         "erDiagram\n"
+         "  c[Customer] {\n"
+         "    int id PK\n"
+         "    string(99) name \"At most 99 characters\"\n"
+         "    string? phone UK\n"
+         "  }\n"
+         "  subgraph Sales\n"
+         "    ORDER ||--|{ LINE-ITEM : contains\n"
+         "    ORDER {\n"
+         "      int number PK\n"
+         "      int customer FK\n"
+         "    }\n"
+         "  end\n"
+         "  c ||--o{ ORDER : places\n"
+         "  c only one optionally to one or zero ADDRESS : \"lives at\"\n"
+         "  LINE-ITEM }o--|| PRODUCT : names\n"
+         "  PRODUCT |o--o{ PRODUCT : \"is part of\"\n"
+         "  style PRODUCT fill:#fc9\n"},
         {"pie",
          "pie title Pets\n"
          "  \"Dogs\" : 5\n"
@@ -336,5 +389,14 @@ TEST_CASE("SVG output is valid and deterministic (byte-exact vs golden on unix)"
         CHECK_EQ(actual, cplot::SvgRenderer().render(cdiagram::render(c.source)));
 
         CHECK_GOLDEN(c.name, actual);
+    }
+}
+
+TEST_CASE("in the golden graphs nothing covers anything, and every line can be followed") {
+    // Not in a chart, whose labels stand on its slices, bars and flows.
+    for (const GoldenCase& c : cases()) {
+        const std::string_view name = c.name;
+        for (const std::string_view graph : {"flowchart", "sequence", "class", "er"})
+            if (name.substr(0, graph.size()) == graph) CHECK_NO_OVERLAPS(c.source);
     }
 }

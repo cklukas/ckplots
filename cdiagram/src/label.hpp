@@ -132,6 +132,7 @@ struct LabelStyle {
     double wrap_width = 0.0;  ///< longest line in px; 0 = only the breaks in the text
     LongWords long_words = LongWords::Keep;
     double line_height = 0.0; ///< px from line to line; 0 = 1.35 × the font size
+    double longest_word = 0.0; ///< how wide Keep lets a word be; 0 = three times wrap_width
 };
 
 /// A measured label, ready to draw.

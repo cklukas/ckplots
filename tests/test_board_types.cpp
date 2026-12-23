@@ -259,6 +259,21 @@ TEST_CASE("mindmap: icons and classes are told and do not become nodes") {
     CHECK(picture.shows("B"));
 }
 
+TEST_CASE("mindmap: a second root is reported, and nothing of it is missing") {
+    const Drawing picture = drawn(
+        "mindmap\n    root((Garden))\n    Beds\n        Herbs\n    Tools\n  Shed\n");
+    CHECK(picture.reports("(line 3): a mindmap has one root, and 'Beds' is not indented under 'Garden'"));
+    CHECK(picture.reports("(line 5)"));
+    CHECK(picture.reports("(line 6)"));
+    CHECK(!picture.reports("(line 4)")); // it has a parent
+    CHECK_EQ(picture.regions.size(), 5u);
+    for (const char* text : {"Garden", "Beds", "Herbs", "Tools", "Shed"}) CHECK(picture.shows(text));
+
+    // Indentation counts against the lines above only: these have one root.
+    for (const char* source : {"mindmap\nRoot\n  A\n", "mindmap\n  Root\n      A\n    B\n   C\n"})
+        CHECK(drawn(source).diagnostics.empty());
+}
+
 TEST_CASE("mindmap: colours go by branch or by depth") {
     const std::string body = "mindmap\n  Root\n    A\n      A1\n    B\n";
     const auto color = [](const Drawing& picture, const char* text) {

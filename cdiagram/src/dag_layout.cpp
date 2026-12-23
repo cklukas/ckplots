@@ -14,6 +14,7 @@
 #include "cdiagram/error.hpp"
 #include "canvas.hpp"
 #include "dag_level.hpp"
+#include "title_place.hpp"
 
 namespace cdiagram::detail {
 
@@ -37,6 +38,20 @@ level::Insets to_axes(const DagInsets& m, FlowDir dir) {
     return {};
 }
 
+/// The title is at the top of the screen, whichever side of the level that is.
+level::Title to_axes(const DagTitle& t, FlowDir dir) {
+    level::Title title;
+    for (const DagNodeSize& way : t.ways) title.ways.push_back(to_axes(way, dir));
+    title.side = dir == FlowDir::Down ? level::Title::Side::Low
+                 : dir == FlowDir::Up ? level::Title::Side::High
+                                      : level::Title::Side::Beside;
+    title.from_high = dir == FlowDir::Left;
+    title.above = t.above;
+    title.below = t.below;
+    title.pad = t.pad;
+    return title;
+}
+
 /// d3's names for its step curves speak of x and y, a level of "across the
 /// flow first".
 DagCurve to_axes(DagCurve curve, FlowDir dir) {
@@ -44,6 +59,25 @@ DagCurve to_axes(DagCurve curve, FlowDir dir) {
     if (curve == DagCurve::StepBefore) return DagCurve::StepAfter;
     if (curve == DagCurve::StepAfter) return DagCurve::StepBefore;
     return curve;
+}
+
+/// See DagEdge::from_mark.
+double mark_length(double stated) {
+    constexpr double kLongest = 64.0;
+    return stated > 0.0 ? std::min(stated, kLongest) : 0.0;  // not a number: 0
+}
+
+/// All but its two ends, which every level numbers for itself.
+level::Edge to_axes(const DagEdge& e, FlowDir dir) {
+    level::Edge edge;
+    edge.label = to_axes(e.label, dir);
+    edge.from_label = to_axes(e.from_label, dir);
+    edge.to_label = to_axes(e.to_label, dir);
+    edge.from_mark = mark_length(e.from_mark);
+    edge.to_mark = mark_length(e.to_mark);
+    edge.min_length = e.min_length;
+    edge.curve = to_axes(e.curve, dir);
+    return edge;
 }
 
 /// How the clusters of a graph lie in each other.
@@ -140,6 +174,21 @@ std::vector<FlowDir> cluster_directions(const DagGraph& graph, FlowDir dir) {
     return directions(Nesting(graph), dir);
 }
 
+std::vector<double> loop_sides(const DagGraph& graph, FlowDir dir) {
+    const Nesting nesting(graph);
+    const std::vector<FlowDir> dir_of = directions(nesting, dir);
+    std::vector<std::vector<level::Edge>> loops(graph.nodes.size());
+    for (const DagEdge& e : graph.edges) {
+        if (!(e.from == e.to) || e.from.is_cluster || !nesting.exists(e.from)) continue;
+        const int c = nesting.around(e.from);
+        loops[static_cast<std::size_t>(e.from.index)].push_back(
+            to_axes(e, c >= 0 ? dir_of[static_cast<std::size_t>(c)] : dir));
+    }
+    std::vector<double> out;
+    for (const std::vector<level::Edge>& own : loops) out.push_back(level::loop_side(own));
+    return out;
+}
+
 DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     if (graph.nodes.size() > 1024 || graph.edges.size() > 4096 || graph.clusters.size() > 128)
         throw Error(cworks::validation_failed("graph exceeds 1024 nodes, 4096 edges, or 128 clusters"));
@@ -183,6 +232,7 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         const int p = parent[c];
         cluster.parent = p >= 0 && !is_level[p] ? local_cluster[p] : -1;
         cluster.inset = to_axes(graph.clusters[c].margin, level.dir);
+        cluster.title = to_axes(graph.clusters[c].title, level.dir);
         cluster.min_size =
             to_axes(DagNodeSize{graph.clusters[c].min_width, graph.clusters[c].min_height}, level.dir);
         local_cluster[c] = static_cast<int>(level.graph.clusters.size());
@@ -208,6 +258,11 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
         level.graph.nodes.push_back({to_axes(graph.nodes[i], level.dir), frame_in_level(c)});
         level.node_of.push_back(i);
     }
+    for (const int g : graph.gates)
+        if (g >= 0 && g < n) {
+            const int c = nesting.cluster_of(g);
+            levels[c >= 0 ? level_of[c] : 0].graph.nodes[local_node[g]].gate = true;
+        }
     for (int k = 0; k < m; ++k) {
         const DagEdge& e = graph.edges[k];
         if (!nesting.exists(e.from) || !nesting.exists(e.to)) continue;
@@ -223,14 +278,9 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
             if (is_level[end.index]) return DagEnd(local_cluster[end.index]);
             return DagEnd::on_cluster(local_cluster[end.index]);
         };
-        level::Edge edge;
+        level::Edge edge = to_axes(e, level.dir);
         edge.from = end_in_level(e.from);
         edge.to = end_in_level(e.to);
-        edge.label = to_axes(e.label, level.dir);
-        edge.from_label = to_axes(e.from_label, level.dir);
-        edge.to_label = to_axes(e.to_label, level.dir);
-        edge.min_length = e.min_length;
-        edge.curve = to_axes(e.curve, level.dir);
         level.graph.edges.push_back(edge);
         level.edge_of.push_back(k);
     }
@@ -242,18 +292,50 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     spacing.rank = params.rank_sep;
     spacing.edge = params.edge_sep;
     spacing.label = params.label_sep;
-    const auto frame_size = [&](int c) {
+    /// The frame of a cluster that is a level, around its contents.
+    struct Frame {
+        DagNodeSize size{};
+        double top = 0.0;  ///< above the contents: the margin, or the title
+        TitleSpot title{};
+    };
+    std::vector<Frame> frames(graph.clusters.size());
+    const auto frame_around = [&](int c) {
         const DagCluster& cluster = graph.clusters[c];
-        const DagNodeSize inner = levels[level_of[c]].size();
-        return DagNodeSize{
-            std::max(cluster.min_width, inner.w + cluster.margin.left + cluster.margin.right),
-            std::max(cluster.min_height, inner.h + cluster.margin.top + cluster.margin.bottom)};
+        const Level& level = levels[level_of[c]];
+        const DagNodeSize inner = level.size();
+        const double sides = cluster.margin.left + cluster.margin.right;
+        Frame frame;
+        frame.size.w = std::max(cluster.min_width, inner.w + sides);
+        frame.top = cluster.margin.top;
+        if (const DagTitle& title = cluster.title; !title.ways.empty()) {
+            // No edge joins what is in a level to anything around it, so only
+            // the lines from gates can cross the title.
+            std::vector<Stretch> lines;
+            if (level.dir == FlowDir::Down)
+                for (std::size_t i = 0; i < level.node_of.size(); ++i) {
+                    if (!level.graph.nodes[i].gate) continue;
+                    int around = nesting.cluster_of(level.node_of[i]);
+                    while (around != c && graph.clusters[around].title.ways.empty()) around = parent[around];
+                    if (around != c) continue;
+                    const double x =
+                        cluster.margin.left + (frame.size.w - sides - inner.w) / 2.0 + level.layout.centers[i].b;
+                    lines.push_back({x, x});
+                }
+            std::vector<double> widths;
+            for (const DagNodeSize& way : title.ways) widths.push_back(way.w);
+            frame.title = place_title(widths, lines, title.pad, frame.size.w - title.pad);
+            frame.top = title.above + title.ways[frame.title.way].h + title.below;
+        }
+        frame.size.h = std::max(cluster.min_height, inner.h + frame.top + cluster.margin.bottom);
+        return frame;
     };
     for (std::size_t l = levels.size(); l-- > 0;) {
         Level& level = levels[l];
         for (std::size_t i = 0; i < level.node_of.size(); ++i)
-            if (level.node_of[i] < 0)
-                level.graph.nodes[i].size = to_axes(frame_size(-1 - level.node_of[i]), level.dir);
+            if (const int c = -1 - level.node_of[i]; c >= 0) {
+                frames[c] = frame_around(c);
+                level.graph.nodes[i].size = to_axes(frames[c].size, level.dir);
+            }
         level.layout = level::lay_out(level.graph, spacing);
     }
 
@@ -264,6 +346,8 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
     result.from_label_rects.resize(graph.edges.size());
     result.to_label_rects.resize(graph.edges.size());
     result.cluster_rects.resize(graph.clusters.size());
+    result.title_rects.resize(graph.clusters.size());
+    result.title_ways.assign(graph.clusters.size(), -1);
     for (Level& level : levels) {
         for (std::size_t i = 0; i < level.node_of.size(); ++i) {
             const Point center = level.to_screen(level.layout.centers[i]);
@@ -273,16 +357,25 @@ DagResult layout_dag(const DagGraph& graph, const DagParams& params) {
             }
             const int c = -1 - level.node_of[i];
             const DagInsets& margin = graph.clusters[c].margin;
-            const DagNodeSize size = frame_size(c);
+            const auto& [size, top, title] = frames[c];
             const RectF rect{center.x - size.w / 2.0, center.y - size.h / 2.0, size.w, size.h};
             result.cluster_rects[c] = rect;
+            if (title.way >= 0) {
+                const DagTitle& all = graph.clusters[c].title;
+                const DagNodeSize& way = all.ways[title.way];
+                result.title_rects[c] = {rect.x + title.at, rect.y + all.above, way.w, way.h};
+                result.title_ways[c] = title.way;
+            }
             Level& inner = levels[level_of[c]];
             inner.origin = {
                 rect.x + margin.left + (rect.w - margin.left - margin.right - inner.size().w) / 2.0,
-                rect.y + margin.top + (rect.h - margin.top - margin.bottom - inner.size().h) / 2.0};
+                rect.y + top + (rect.h - top - margin.bottom - inner.size().h) / 2.0};
         }
-        for (std::size_t c = 0; c < level.cluster_of.size(); ++c)
+        for (std::size_t c = 0; c < level.cluster_of.size(); ++c) {
             result.cluster_rects[level.cluster_of[c]] = level.to_screen(level.layout.frames[c]);
+            result.title_rects[level.cluster_of[c]] = level.to_screen(level.layout.titles[c].box);
+            result.title_ways[level.cluster_of[c]] = level.layout.titles[c].way;
+        }
         for (std::size_t k = 0; k < level.edge_of.size(); ++k) {
             const int e = level.edge_of[k];
             std::vector<Point> route;

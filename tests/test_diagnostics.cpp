@@ -17,6 +17,7 @@
 #include <cworks/microtest.hpp>
 
 #include "cdiagram/render.hpp"
+#include "scene_probe.hpp"
 
 namespace {
 
@@ -31,11 +32,11 @@ const std::vector<Case>& cases() {
         {"architecture",
          "architecture-beta\nservice db(database)[DB]\ngrop api\n", "grop"},
         {"block",
-         "block-beta\n  columns 2\n  A[\"S\"]\n  A --> B\n", "edges"},
+         "block-beta\n  columns 2\n  A[\"S\"]\n  A - B\n", "- B"},
         {"c4",
          "C4Context\nPerson(user, \"User\")\nPrson(bad, \"Typo\")\n", "Prson"},
         {"class",
-         "classDiagram\n  Animal <|-- Dog\n  note \"free text\"\n", "note"},
+         "classDiagram\n  Animal <|-- Dog\n  clas Duck\n", "clas Duck"},
         {"er",
          "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  @@@\n", "@@@"},
         {"gantt",
@@ -61,7 +62,7 @@ const std::vector<Case>& cases() {
         {"sankey",
          "sankey-beta\nA,B,5\nbad,row\n", "bad"},
         {"state",
-         "stateDiagram-v2\n  [*] --> A\n  note left of A : x\n", "note"},
+         "stateDiagram-v2\n  [*] --> A\n  scale 350 width\n", "scale"},
         {"timeline",
          "timeline\n  title X\n  section S\n  classDef bad fill:#f00\n", "classDef"},
         {"treemap",
@@ -91,7 +92,7 @@ const std::vector<Case>& cases() {
         {"quadrant point style tail",
          "quadrantChart\n  A: [0.2, 0.4] glow: 5\n", "glow"},
         {"architecture icon",
-         "architecture-beta\n  service db(database)[DB]\n", "database"},
+         "architecture-beta\n  service db(logos:postgresql)[DB]\n", "logos:postgresql"},
     };
     return all;
 }
@@ -124,4 +125,56 @@ TEST_CASE("every parser reports its offending line rather than dropping it") {
             CHECK(true);
         }
     }
+}
+
+TEST_CASE("a statement for the whole diagram that is written twice is reported") {
+    const struct {
+        const char* source;
+        const char* says; // the second one's line and the word
+    } cases[] = {
+        {"pie\ntitle One\ntitle Two\n\"a\": 1\n", "(line 3): 'title' stands in line 2 already"},
+        {"pie title One\ntitle Two\n\"a\": 1\n", "(line 2): 'title' stands in line 1 already"},
+        {"pie\naccTitle: x\naccTitle: y\n\"a\": 1\n", "(line 3): 'accTitle'"},
+        {"pie\naccDescr: x\naccDescr {\ny\n}\n\"a\": 1\n", "(line 3): 'accDescr'"},
+        {"xychart\nx-axis [a, b]\nx-axis [c, d]\nline [1, 2]\n", "(line 3): 'x-axis'"},
+        {"xychart\ny-axis 0 --> 3\ny-axis 0 --> 9\nline [1, 2]\n", "(line 3): 'y-axis'"},
+        {"heatmap-beta\nsubtitle A\nsubtitle B\ncolumns [a]\nrow r [1]\n", "(line 3): 'subtitle'"},
+        {"quadrantChart\nx-axis a --> b\nx-axis c --> d\n", "(line 3): 'x-axis'"},
+        {"quadrantChart\nquadrant-1 A\nquadrant-2 B\nquadrant-1 C\n", "(line 4): 'quadrant-1'"},
+        {"radar-beta\naxis a, b, c\ncurve x{1, 2, 3}\nmax 5\nmax 6\n", "(line 5): 'max'"},
+        {"requirementDiagram\ndirection LR\ndirection TB\nrequirement a { id: 1 }\n", "(line 3): 'direction'"},
+        {"sequenceDiagram\nparticipant A as Ann\nparticipant A as Amy\nA->>A: hi\n",
+         "(line 3): participant 'A' is called 'Ann' in line 2; this name counts"}};
+    for (const auto& c : cases) {
+        const probe::Drawing picture = probe::drawn(c.source);
+        CHECK(picture.reports(c.says));
+        CHECK_EQ(picture.diagnostics.size(), 1u);
+    }
+    // Different ones side by side, and a name repeated as it was, are nothing to report.
+    for (const char* source :
+         {"quadrantChart\nx-axis a --> b\ny-axis c --> d\nquadrant-1 A\nquadrant-2 B\n",
+          "sequenceDiagram\nparticipant A as Ann\nparticipant A\nactor B\nA->>B: hi\n"})
+        CHECK(probe::drawn(source).diagnostics.empty());
+}
+
+TEST_CASE("what Mermaid refuses is drawn, and reported with its line") {
+    const struct {
+        const char* source;
+        const char* says;
+        const char* shows;
+    } cases[] = {
+        {"packet\n0-7: \"a\"\n10-15: \"b\"\n",
+         "(line 3): '10-15: \"b\"' begins at bit 10, not at bit 8, behind the field above", "b"},
+        {"packet\n8-15: \"a\"\n", "(line 2): '8-15: \"a\"' begins at bit 8, not at bit 0", "a"},
+        {"packet\n0-7: \"a\"\n9-8: \"b\"\n", "(line 3): '9-8' names no bits", "a"},
+        {"kanban\n    a[Todo]\n        b[x]\n  c[Left]\n",
+         "(line 4): 'Left' stands left of the first column", "Left"},
+        {"pie\n\"a\": 1\n\"b\": 1\n\"a\": 2\n", "(line 4): the label 'a' is used twice", "50%"}};
+    for (const auto& c : cases) {
+        const probe::Drawing picture = probe::drawn(c.source);
+        CHECK(picture.reports(c.says));
+        CHECK(picture.shows(c.shows));
+        CHECK_EQ(picture.diagnostics.size(), 1u);
+    }
+    CHECK(probe::drawn("packet\n0-7: \"a\"\n+8: \"b\"\n16-31: \"c\"\n").diagnostics.empty());
 }

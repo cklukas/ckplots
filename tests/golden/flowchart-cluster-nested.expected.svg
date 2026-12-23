@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="164.68" height="529.4" viewBox="0 0 164.68 529.4" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
+<svg xmlns="http://www.w3.org/2000/svg" width="164.68" height="544.4" viewBox="0 0 164.68 544.4" role="img" aria-roledescription="Flowchart" aria-label="Flowchart">
   <metadata>cdiagram</metadata>
-  <path d="M 28 110.2 L 136.68 110.2 C 140 110.2 142.68 112.89 142.68 116.2 L 142.68 413.2 C 142.68 416.51 140 419.2 136.68 419.2 L 28 419.2 C 24.69 419.2 22 416.51 22 413.2 L 22 116.2 C 22 112.89 24.69 110.2 28 110.2 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
+  <path d="M 28 110.2 L 136.68 110.2 C 140 110.2 142.68 112.89 142.68 116.2 L 142.68 428.2 C 142.68 431.51 140 434.2 136.68 434.2 L 28 434.2 C 24.69 434.2 22 431.51 22 428.2 L 22 116.2 C 22 112.89 24.69 110.2 28 110.2 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
   <text x="56.34" y="125.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Platform</text>
-  <path d="M 40 140.4 L 124.68 140.4 C 128 140.4 130.68 143.09 130.68 146.4 L 130.68 299 C 130.68 302.31 128 305 124.68 305 L 40 305 C 36.69 305 34 302.31 34 299 L 34 146.4 C 34 143.09 36.69 140.4 40 140.4 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
-  <text x="82.34" y="155.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Service Mesh</text>
-  <polyline points="82.34,56.2 82.34,131.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="82.34,140.4 78.34,130.4 86.34,130.4" fill="#33333A"/>
-  <polyline points="82.34,204.8 82.34,249.8" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="82.34,258.8 78.34,248.8 86.34,248.8" fill="#33333A"/>
-  <polyline points="82.34,293 82.34,350" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="82.34,359 78.34,349 86.34,349" fill="#33333A"/>
-  <polyline points="82.34,419.2 82.34,464.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
-  <polygon points="82.34,473.2 78.34,463.2 86.34,463.2" fill="#33333A"/>
+  <path d="M 40 155.4 L 124.68 155.4 C 128 155.4 130.68 158.09 130.68 161.4 L 130.68 314 C 130.68 317.31 128 320 124.68 320 L 40 320 C 36.69 320 34 317.31 34 314 L 34 161.4 C 34 158.09 36.69 155.4 40 155.4 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1.2"/>
+  <text x="82.34" y="170.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">Service Mesh</text>
+  <polyline points="82.34,56.2 82.34,146.4" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="82.34,155.4 78.34,145.4 86.34,145.4" fill="#33333A"/>
+  <polyline points="82.34,219.8 82.34,264.8" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="82.34,273.8 78.34,263.8 86.34,263.8" fill="#33333A"/>
+  <polyline points="82.34,308 82.34,365" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="82.34,374 78.34,364 86.34,364" fill="#33333A"/>
+  <polyline points="82.34,434.2 82.34,479.2" fill="none" stroke="#33333A" stroke-width="1.5"/>
+  <polygon points="82.34,488.2 78.34,478.2 86.34,478.2" fill="#33333A"/>
   <rect x="32.66" y="22" width="99.37" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
   <text x="82.34" y="41.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Edge Router</text>
-  <rect x="51.01" y="170.6" width="62.67" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="82.34" y="190.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Proxy</text>
-  <rect x="50.33" y="258.8" width="64.02" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="82.34" y="278.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Route</text>
-  <path d="M 49 366 C 49 362.13 63.93 359 82.34 359 C 100.76 359 115.68 362.13 115.68 366 L 115.68 400.2 C 115.68 404.07 100.76 407.2 82.34 407.2 C 63.93 407.2 49 404.07 49 400.2 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <path d="M 49 366 C 49 369.87 63.93 373 82.34 373 C 100.76 373 115.68 369.87 115.68 366" fill="none" stroke="#9370DB" stroke-width="1"/>
-  <text x="82.34" y="389.48" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Cache</text>
-  <rect x="31.67" y="473.2" width="101.35" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
-  <text x="82.34" y="493.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Observability</text>
+  <rect x="51.01" y="185.6" width="62.67" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="82.34" y="205.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Proxy</text>
+  <rect x="50.33" y="273.8" width="64.02" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="82.34" y="293.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Route</text>
+  <path d="M 49 381 C 49 377.13 63.93 374 82.34 374 C 100.76 374 115.68 377.13 115.68 381 L 115.68 415.2 C 115.68 419.07 100.76 422.2 82.34 422.2 C 63.93 422.2 49 419.07 49 415.2 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <path d="M 49 381 C 49 384.87 63.93 388 82.34 388 C 100.76 388 115.68 384.87 115.68 381" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="82.34" y="404.48" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Cache</text>
+  <rect x="31.67" y="488.2" width="101.35" height="34.2" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="82.34" y="508.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Observability</text>
 </svg>

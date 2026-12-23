@@ -28,6 +28,7 @@
 #include "diagnostics.hpp"
 #include "flow_model.hpp"
 #include "flow_shapes.hpp"
+#include "frame_title.hpp"
 #include "frontmatter.hpp"
 #include "label.hpp"
 #include "placement_layout.hpp"
@@ -281,41 +282,23 @@ private:
         }
     }
 
-    /// Titles as wide as `widths` allow, and the room the frames need for them.
-    void set_titles(const std::vector<double>& widths) {
-        titles_.clear();
+    /// The titles of the subgraphs, and the room their frames need.
+    void set_titles() {
         for (std::size_t c = 0; c < model_.clusters.size(); ++c) {
             const flow::Cluster& cluster = model_.clusters[c];
-            // Reported once, not once for every pass.
-            const LabelSite site{titles_told_ ? nullptr : &options_, "flowchart", cluster.line};
-            titles_.push_back(make_label(cluster.text, site, {styled(font_, cluster_styles_[c]), widths[c]}));
-            const Label& title = titles_.back();
+            const LabelSite site{&options_, "flowchart", cluster.line};
+            titles_.push_back(FrameTitle(parse_label(cluster.text, site),
+                                         {styled(font_, cluster_styles_[c]), settings_.wrap}));
             DagCluster& frame = graph_.clusters[c];
             frame.margin = {kClusterPad, kClusterPad, kClusterPad, kClusterPad};
-            frame.min_width = title.width() + 2.0 * kClusterPad;
-            if (title.empty()) continue;
-            frame.margin.top = title.height() + 2.0 * kTitleGap + settings_.title_top + settings_.title_bottom + 6.0;
+            titles_.back().ask_room(frame, kTitleGap + settings_.title_top,
+                                    kTitleGap + settings_.title_bottom + 6.0, kClusterPad);
         }
-        titles_told_ = true;
     }
 
     void lay_out() {
-        std::vector<double> widths(model_.clusters.size(), settings_.wrap);
-        set_titles(widths);
+        set_titles();
         layout_ = layout_dag(graph_, settings_.layout);
-        // A title is wrapped so that it does not make its frame wide. Where
-        // the contents make it wide anyway, the title may use that.
-        bool wider = false;
-        for (std::size_t c = 0; c < titles_.size(); ++c) {
-            const double inside = layout_.cluster_rects[c].w - 2.0 * kClusterPad;
-            if (titles_[c].line_count() < 2 || inside <= widths[c]) continue;
-            widths[c] = inside;
-            wider = true;
-        }
-        if (wider) {
-            set_titles(widths);
-            layout_ = layout_dag(graph_, settings_.layout);
-        }
 
         // Authored placement (the documented front-matter extension) corrects
         // the computed layout; it never replaces it. A diagram with no block,
@@ -364,17 +347,14 @@ private:
             fs.fill = style.fill.value_or(style_.grid.with_alpha(cluster_tint_alpha(depth[c])));
             if (style.dash) fs.dash = *style.dash;
             canvas_.rounded_rect(frame, 6.0, fs);
-            if (titles_[c].empty()) continue;
-            // The title band is the frame's own: an edge that enters there
-            // passes beside the title if there is room for both.
-            const RectF band{frame.x + kClusterPad, frame.y + kTitleGap + settings_.title_top,
-                             frame.w - 2.0 * kClusterPad, titles_[c].height()};
-            const RectF place = title_place(band, titles_[c].width(), routes_);
+            if (titles_[c].empty() || frame.w <= 0.0) continue;
+            const RectF place = shift(layout_.title_rects[c]);
             title_rects_.push_back(place);
             const Color color = style.text   ? *style.text
                                 : style.fill ? text_on(*style.fill, style_)
                                              : style_.muted;
-            titles_[c].draw(canvas_, {place.x + place.w / 2.0, place.y + place.h / 2.0}, color);
+            titles_[c].way(layout_.title_ways[c])
+                .draw(canvas_, {place.x + place.w / 2.0, place.y + place.h / 2.0}, color);
         }
     }
 
@@ -475,9 +455,8 @@ private:
     std::vector<StyleProps> cluster_styles_{};
     std::vector<Label> node_labels_{};
     std::vector<Label> edge_labels_{};
-    std::vector<Label> titles_{};
+    std::vector<FrameTitle> titles_{};
     std::vector<Figure> figures_{};
-    bool titles_told_ = false;
 
     DagGraph graph_{};
     DagResult layout_{};

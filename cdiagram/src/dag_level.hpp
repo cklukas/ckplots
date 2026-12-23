@@ -63,12 +63,30 @@ struct Insets {
 struct Node {
     Extent size{};
     int cluster = -1; ///< innermost cluster, -1 = none
+    /// The caller draws a line from here against the flow to the frame of the
+    /// cluster with a title around it: that title stands beside the line.
+    bool gate = false;
+};
+
+/// The title of a frame, in the ways it can be broken into lines.
+struct Title {
+    /// Low and High are the sides where the flow comes into the frame and where
+    /// it leaves; with Beside the title stands along the flow, at the low side
+    /// across it.
+    enum class Side : unsigned char { Low, High, Beside };
+    std::vector<Extent> ways{};  ///< fewest lines first; none = no title
+    Side side = Side::Low;
+    bool from_high = false;      ///< with Beside: it is read against the flow
+    double above = 0.0;          ///< between the frame's line and the title
+    double below = 0.0;          ///< between it and what the frame holds
+    double pad = 0.0;            ///< between it and the frame's other two sides
 };
 
 struct Cluster {
     int parent = -1; ///< lower index than its own, -1 = none
-    Insets inset{};
+    Insets inset{};  ///< what it says about the title's side is for a frame without one
     Extent min_size{};
+    Title title{};
 };
 
 struct Edge {
@@ -77,6 +95,10 @@ struct Edge {
     Extent label{};
     Extent from_label{};
     Extent to_label{};
+    /// How far the marks at its two ends reach along it, 0 = nothing to keep
+    /// the line straight for.
+    double from_mark = 0.0;
+    double to_mark = 0.0;
     int min_length = 1;
     /// StepBefore goes across the flow first and along it then, StepAfter the
     /// other way round.
@@ -96,10 +118,17 @@ struct Spacing {
     double label = 0.0;    ///< between a label and the node its line comes from
 };
 
+/// Where a title stands: which way it is broken into lines, and the box of it.
+struct PlacedTitle {
+    int way = -1;  ///< -1 = there is none
+    Box box{};
+};
+
 /// The finished level, its content between 0 and `size` on both axes.
 struct Layout {
     std::vector<Spot> centers{};              ///< per node
     std::vector<Box> frames{};                ///< per cluster; none for an empty one
+    std::vector<PlacedTitle> titles{};        ///< per cluster
     std::vector<std::vector<Spot>> routes{};  ///< per edge; empty = not drawn
     std::vector<Box> labels{};                ///< per edge
     std::vector<Box> from_labels{};
@@ -110,5 +139,9 @@ struct Layout {
 /// Lay out `graph`. Edges with an end in an empty cluster, or that join a
 /// cluster with its own contents, get no route.
 Layout lay_out(const Graph& graph, const Spacing& spacing);
+
+/// How long the side of a node has to be along the flow for these self-loops,
+/// from the innermost out, to pass around each other's labels.
+double loop_side(const std::vector<Edge>& loops);
 
 } // namespace cdiagram::detail::level

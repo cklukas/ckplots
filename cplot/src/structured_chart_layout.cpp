@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -544,10 +545,14 @@ void draw_treemap_node(const TreemapNode& node, RectF rect, std::size_t color_in
 }
 
 void validate_quadrant(const QuadrantChart& chart) {
-    if (chart.points.empty() && chart.quadrants.top_right.empty() &&
-        chart.quadrants.top_left.empty() && chart.quadrants.bottom_left.empty() &&
-        chart.quadrants.bottom_right.empty())
-        throw Error(cworks::validation_failed("quadrant chart has no points"));
+    // The axes and the quadrants with their texts are a picture of their own.
+    const std::string* const texts[] = {
+        &chart.quadrants.top_right,    &chart.quadrants.top_left, &chart.quadrants.bottom_left,
+        &chart.quadrants.bottom_right, &chart.x_axis.lower,       &chart.x_axis.upper,
+        &chart.y_axis.lower,           &chart.y_axis.upper};
+    if (chart.points.empty() &&
+        std::all_of(std::begin(texts), std::end(texts), [](const auto* text) { return text->empty(); }))
+        throw Error(cworks::validation_failed("quadrant chart has no points and no texts"));
     std::set<std::string> ids;
     for (const QuadrantPoint& point : chart.points) {
         if (point.id.empty()) throw Error(cworks::validation_failed(

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="360.7" height="749.8" viewBox="0 0 360.7 749.8" role="img" aria-roledescription="State diagram" aria-label="State diagram">
+  <metadata>cdiagram</metadata>
+  <path d="M 30 186.4 L 149.34 186.4 C 153.76 186.4 157.34 189.98 157.34 194.4 L 157.34 640.7 C 157.34 645.12 153.76 648.7 149.34 648.7 L 30 648.7 C 25.58 648.7 22 645.12 22 640.7 L 22 194.4 C 22 189.98 25.58 186.4 30 186.4 Z" fill="#ECECFF"/>
+  <path d="M 22 212.6 L 157.34 212.6 L 157.34 640.7 C 157.34 645.12 153.76 648.7 149.34 648.7 L 30 648.7 C 25.58 648.7 22 645.12 22 640.7 Z" fill="#FFFFFF"/>
+  <line x1="22" y1="212.6" x2="157.34" y2="212.6" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <path d="M 30 186.4 L 149.34 186.4 C 153.76 186.4 157.34 189.98 157.34 194.4 L 157.34 640.7 C 157.34 645.12 153.76 648.7 149.34 648.7 L 30 648.7 C 25.58 648.7 22 645.12 22 640.7 L 22 194.4 C 22 189.98 25.58 186.4 30 186.4 Z" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="70.35" y="202.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">On the move</text>
+  <path d="M 55.66 391 L 127.01 391 C 131.43 391 135.01 394.58 135.01 399 L 135.01 626.7 C 135.01 631.12 131.43 634.7 127.01 634.7 L 55.66 634.7 C 51.24 634.7 47.66 631.12 47.66 626.7 L 47.66 399 C 47.66 394.58 51.24 391 55.66 391 Z" fill="#ECECFF"/>
+  <path d="M 47.66 417.2 L 135.01 417.2 L 135.01 626.7 C 135.01 631.12 131.43 634.7 127.01 634.7 L 55.66 634.7 C 51.24 634.7 47.66 631.12 47.66 626.7 Z" fill="#FFFFFF"/>
+  <line x1="47.66" y1="417.2" x2="135.01" y2="417.2" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <path d="M 55.66 391 L 127.01 391 C 131.43 391 135.01 394.58 135.01 399 L 135.01 626.7 C 135.01 631.12 131.43 634.7 127.01 634.7 L 55.66 634.7 C 51.24 634.7 47.66 631.12 47.66 626.7 L 47.66 399 C 47.66 394.58 51.24 391 55.66 391 Z" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="73.33" y="406.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Fast</text>
+  <polyline points="54.33,36 54.33,82" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="54.33,90 50.33,81 58.33,81" fill="#33333A"/>
+  <polyline points="54.33,122.2 54.33,143.2" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="54.33,165.4 54.33,178.4" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="54.33,186.4 50.33,177.4 58.33,177.4" fill="#33333A"/>
+  <text x="54.33" y="157.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">push</text>
+  <polyline points="98.68,186.4 98.68,165.4" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="98.68,143.2 98.68,140.2 98.49,139.26 97.93,138.45 96.99,137.76 95.68,137.2 93.99,136.76 91.93,136.45 89.49,136.26 86.68,136.2 81.13,136.2 78.18,136.13 75.62,135.94 73.46,135.61 71.68,135.15 70.31,134.56 69.32,133.84 68.73,132.98 68.53,132 68.53,130.2" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="68.53,122.2 72.53,131.2 64.53,131.2" fill="#33333A"/>
+  <text x="98.68" y="157.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">stop</text>
+  <polyline points="157.34,409.55 171.34,409.55 173.69,409.68 175.72,410.05 177.44,410.68 178.84,411.55 179.94,412.68 180.72,414.05 181.19,415.68 181.34,417.55 181.19,419.43 180.72,421.05 179.94,422.43 178.84,423.55 177.44,424.43 175.72,425.05 173.69,425.43 171.34,425.55 165.34,425.55" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="157.34,425.55 166.34,421.55 166.34,429.55" fill="#33333A"/>
+  <text x="215.02" y="420.43" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">accelerate</text>
+  <polyline points="63,240.6 63,286.6" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="63,294.6 59,285.6 67,285.6" fill="#33333A"/>
+  <polyline points="63,326.8 63,383" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="63,391 59,382 67,382" fill="#33333A"/>
+  <polyline points="123.01,391 123.01,381.2 123.06,380.22 123.23,379.36 123.5,378.64 123.88,378.05 124.37,377.59 124.97,377.26 125.69,377.07 126.51,377 127.33,376.94 128.04,376.75 128.64,376.44 129.13,376 129.51,375.44 129.79,374.75 129.95,373.94 130,373 130,370" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="130,347.8 130,310.7 130,194.4" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="130,186.4 134,195.4 126,195.4" fill="#33333A"/>
+  <text x="130" y="361.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">reset</text>
+  <polyline points="91.34,445.2 91.34,491.2" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="91.34,499.2 87.34,490.2 95.34,490.2" fill="#33333A"/>
+  <polyline points="91.34,531.4 91.34,594.7" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="91.34,602.7 87.34,593.7 95.34,593.7" fill="#33333A"/>
+  <polyline points="106.34,531.4 106.34,541.2 106.53,542.18 107.12,543.04 108.11,543.76 109.48,544.35 111.26,544.81 113.42,545.14 115.98,545.33 118.93,545.4 296.7,545.4 299.51,545.46 301.95,545.65 304.01,545.96 305.7,546.4 307.01,546.96 307.95,547.65 308.51,548.46 308.7,549.4 308.7,552.4" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="308.7,574.6 308.7,587.6" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="308.7,595.6 304.7,586.6 312.7,586.6" fill="#33333A"/>
+  <text x="308.7" y="566.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959" text-anchor="middle">too fast</text>
+  <polyline points="308.7,627.8 308.7,701.8" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="308.7,709.8 304.7,700.8 312.7,700.8" fill="#33333A"/>
+  <circle cx="54.33" cy="29" r="7" fill="#33333A"/>
+  <path d="M 38.67 90 L 70 90 C 74.42 90 78 93.58 78 98 L 78 114.2 C 78 118.62 74.42 122.2 70 122.2 L 38.67 122.2 C 34.25 122.2 30.67 118.62 30.67 114.2 L 30.67 98 C 30.67 93.58 34.25 90 38.67 90 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="54.33" y="108.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Still</text>
+  <circle cx="63" cy="233.6" r="7" fill="#33333A"/>
+  <path d="M 44 294.6 L 82 294.6 C 86.42 294.6 90 298.18 90 302.6 L 90 318.8 C 90 323.22 86.42 326.8 82 326.8 L 44 326.8 C 39.58 326.8 36 323.22 36 318.8 L 36 302.6 C 36 298.18 39.58 294.6 44 294.6 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="63" y="313.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Slow</text>
+  <circle cx="91.34" cy="438.2" r="7" fill="#33333A"/>
+  <path d="M 69.66 499.2 L 113.01 499.2 C 117.43 499.2 121.01 502.78 121.01 507.2 L 121.01 523.4 C 121.01 527.82 117.43 531.4 113.01 531.4 L 69.66 531.4 C 65.24 531.4 61.66 527.82 61.66 523.4 L 61.66 507.2 C 61.66 502.78 65.24 499.2 69.66 499.2 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="91.34" y="518.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Turbo</text>
+  <circle cx="91.34" cy="611.7" r="9" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <circle cx="91.34" cy="611.7" r="4.5" fill="#33333A"/>
+  <path d="M 286.7 595.6 L 330.7 595.6 C 335.12 595.6 338.7 599.18 338.7 603.6 L 338.7 619.8 C 338.7 624.22 335.12 627.8 330.7 627.8 L 286.7 627.8 C 282.28 627.8 278.7 624.22 278.7 619.8 L 278.7 603.6 C 278.7 599.18 282.28 595.6 286.7 595.6 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="308.7" y="614.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Crash</text>
+  <circle cx="308.7" cy="718.8" r="9" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <circle cx="308.7" cy="718.8" r="4.5" fill="#33333A"/>
+</svg>

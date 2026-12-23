@@ -242,28 +242,6 @@ std::vector<std::vector<Point>> split_route(const std::vector<Point>& route,
     return pieces;
 }
 
-RectF title_place(const RectF& band, double width, const std::vector<std::vector<Point>>& routes) {
-    constexpr double kGap = 6.0;  // between the title and a line beside it
-    // The stretches of the band the lines take, from left to right.
-    std::vector<std::pair<double, double>> taken;
-    for (const std::vector<Point>& route : routes)
-        for (std::size_t i = 0; i + 1 < route.size(); ++i) {
-            double t0 = 0.0, t1 = 1.0;
-            const Point p = route[i], q = route[i + 1];
-            if (!stretch_inside(p, q, band, t0, t1)) continue;
-            const double a = p.x + (q.x - p.x) * t0, b = p.x + (q.x - p.x) * t1;
-            taken.push_back({std::min(a, b) - kGap, std::max(a, b) + kGap});
-        }
-    std::sort(taken.begin(), taken.end());
-    double x = band.x;
-    for (const auto& [lo, hi] : taken) {
-        if (x + width <= lo) break;
-        x = std::max(x, hi);
-    }
-    if (x + width > band.x + band.w) x = band.x;
-    return {x, band.y, width, band.h};
-}
-
 void Canvas::line(Point a, Point b, ShapeStyle style) {
     items_.emplace_back(std::in_place_type<cplot::LineItem>, cplot::LineItem{a, b, std::move(style)});
 }
