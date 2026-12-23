@@ -11,11 +11,14 @@
 #include <cplot/structured_charts.hpp>
 
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace chart_test {
@@ -191,6 +194,54 @@ inline std::vector<Kind> kinds() {
         f.table_heatmap(c);
     });
     return out;
+}
+
+/// The kind of the first mark whose place or size is no finite number; empty
+/// when there is none. An SVG file does not show it: the writer puts 0 there,
+/// and the mark in the corner of the picture.
+inline std::string lost_mark(const Scene& scene) {
+    const auto sound = [](std::initializer_list<double> numbers) {
+        for (const double v : numbers)
+            if (!std::isfinite(v)) return false;
+        return true;
+    };
+    const auto at = [&](const Point& p) { return sound({p.x, p.y}); };
+    const auto box = [&](const RectF& r) { return sound({r.x, r.y, r.w, r.h}); };
+    for (const PlacedItem& placed : collect_items(scene.root)) {
+        const std::string bad = std::visit([&](const auto& mark) -> std::string {
+            using T = std::decay_t<decltype(mark)>;
+            if constexpr (std::is_same_v<T, LineItem>) {
+                return at(mark.a) && at(mark.b) ? "" : "line";
+            } else if constexpr (std::is_same_v<T, PolylineItem> || std::is_same_v<T, PolygonItem>) {
+                for (const Point& p : mark.points)
+                    if (!at(p)) return "outline";
+                return "";
+            } else if constexpr (std::is_same_v<T, RectItem>) {
+                return box(mark.rect) ? "" : "box";
+            } else if constexpr (std::is_same_v<T, CircleItem>) {
+                return at(mark.center) && sound({mark.radius}) ? "" : "circle";
+            } else if constexpr (std::is_same_v<T, PathItem>) {
+                for (const SubPath& run : mark.subpaths) {
+                    if (!at(run.start)) return "path";
+                    for (const PathSegment& step : run.segments)
+                        if (!at(step.to) || !at(step.c1) || !at(step.c2)) return "path";
+                }
+                return "";
+            } else if constexpr (std::is_same_v<T, TextItem>) {
+                return at(mark.pos) && sound({mark.font.size}) ? "" : "text '" + mark.text + "'";
+            } else if constexpr (std::is_same_v<T, SectorItem>) {
+                return at(mark.center) && sound({mark.radius_inner, mark.radius_outer,
+                                                 mark.start_angle, mark.end_angle})
+                           ? "" : "sector";
+            } else {
+                return box(mark.dest) ? "" : "image";
+            }
+        }, *placed.item);
+        if (!bad.empty()) return bad;
+    }
+    for (const HitRegion& region : collect_hit_regions(scene))
+        if (!box(region.bbox)) return "hit region";
+    return {};
 }
 
 /// The first number of the drawing that is not finite or not within reach,

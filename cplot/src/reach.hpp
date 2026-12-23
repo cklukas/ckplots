@@ -29,6 +29,14 @@ inline constexpr double kNegligible = 1e-300;
 /// kMaxMagnitude.
 void check_drawable(std::span<const double> values, const char* what);
 
+/// Throws cplot::Error naming `what` when the value that fills the chart is
+/// below kNegligible: the pixels for one unit are then no finite number.
+void check_measurable(double largest, const char* what);
+
+/// Throws cplot::Error naming `what` when a range is none to a double: its
+/// ends are too large, or closer together than rounding error.
+void check_range(double lo, double hi, const char* what);
+
 /// [lo, hi], or for data that is constant to within rounding error an interval
 /// around it: half a unit to each side for ordinary numbers, a tenth of the
 /// value's own size for those half a unit is nothing or everything to.

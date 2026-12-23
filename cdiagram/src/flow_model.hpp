@@ -48,16 +48,22 @@ struct Node {
 enum class Stroke { Normal, Thick, Dotted, Invisible };
 enum class Marker { None, Arrow, Circle, Cross };
 
+/// What a link says once for all the edges it makes: `a & b --> c & d` is one
+/// link and four edges. Copied into each of them, a text of 20 KB would be 80 MB.
+struct LinkWords {
+    std::string id;   ///< `e1@-->`, empty for most
+    std::string text; ///< source text of its label
+    std::size_t line = 0;
+};
+
 struct Edge {
-    std::string id; ///< `e1@-->`, empty for most
+    std::size_t words = 0; ///< in Model::link_words
     DagEnd from{};
     DagEnd to{};
     Stroke stroke = Stroke::Normal;
     Marker start = Marker::None;
     Marker end = Marker::None;
     int length = 1; ///< ranks it spans: one more for every extra dash
-    std::string text;
-    std::size_t line = 0;
     std::optional<DagCurve> curve{};
     StyleProps style{};
 };
@@ -73,6 +79,7 @@ struct Cluster {
 struct Model {
     FlowDir dir = FlowDir::Down;
     std::vector<Node> nodes{};
+    std::vector<LinkWords> link_words{}; ///< in the order of the source
     std::vector<Edge> edges{};
     std::vector<Cluster> clusters{}; ///< every one has members; parents first
     StyleSheet sheet{};              ///< by node, subgraph and edge id

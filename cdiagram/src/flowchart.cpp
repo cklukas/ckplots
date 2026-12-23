@@ -14,14 +14,18 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <ckplots/math.hpp>
+#include <cworks/app_error.hpp>
 
+#include "cdiagram/error.hpp"
 #include "builders.hpp"
 #include "canvas.hpp"
 #include "dag_layout.hpp"
@@ -253,10 +257,12 @@ private:
             cluster_styles_.push_back(layered(colors_.cluster, model_.sheet.resolve(cluster.id, false)));
         }
         for (const flow::Node& node : model_.nodes) graph_.node_cluster.push_back(node.cluster);
-        for (const flow::Edge& e : model_.edges) {
-            edge_labels_.push_back(label(e.text, e.line, e.style, settings_.wrap));
+        read_edge_labels();
+        for (std::size_t k = 0; k < model_.edges.size(); ++k) {
+            const flow::Edge& e = model_.edges[k];
             DagEdge edge{e.from, e.to};
-            edge.label = {edge_labels_.back().width(), edge_labels_.back().height()};
+            edge.line = model_.link_words[e.words].line;
+            edge.label = {edge_label(k).width(), edge_label(k).height()};
             edge.min_length = e.length;
             edge.curve = e.curve.value_or(settings_.curve);
             graph_.edges.push_back(edge);
@@ -264,6 +270,7 @@ private:
         // A bar lies across the flow, so its shape depends on which way the
         // subgraph it stands in reads.
         settings_.layout.dir = model_.dir;
+        settings_.layout.type = "flowchart";
         graph_.nodes.resize(model_.nodes.size());
         directions_ = cluster_directions(graph_, model_.dir);
         for (std::size_t i = 0; i < model_.nodes.size(); ++i) {
@@ -278,6 +285,41 @@ private:
             graph_.nodes[i] = figures_.back().size;
         }
     }
+
+    /// Set the texts of the links: a text once for all the edges of its link
+    /// that have it in the same font. Each of them draws it again, though, and
+    /// `a & b & … -->|text| c & d & …` is a few bytes more for as many copies
+    /// as there may be edges, so how much text they make is limited before any
+    /// of it is drawn. A text that is drawn once is as long as the source.
+    void read_edge_labels() {
+        constexpr std::size_t kMostLines = 40000;
+        constexpr std::size_t kLineLength = 50;
+        std::map<std::tuple<std::size_t, double, bool, bool>, std::size_t> known;
+        std::vector<std::size_t> edges_of(model_.link_words.size(), 0);
+        std::size_t lines = 0;
+        for (const flow::Edge& e : model_.edges) {
+            const flow::LinkWords& words = model_.link_words[e.words];
+            const Font font = styled(font_, e.style);
+            const auto [it, fresh] = known.emplace(
+                std::tuple(e.words, font.size, font.weight == cplot::FontWeight::Bold,
+                           font.style == cplot::FontStyle::Italic), edge_labels_.size());
+            if (fresh) edge_labels_.push_back(label(words.text, words.line, e.style, settings_.wrap));
+            edge_label_of_.push_back(it->second);
+            if (++edges_of[e.words] > 1)
+                lines += edge_labels_[it->second].run_count() + words.text.size() / kLineLength;
+            if (lines > kMostLines) refuse_copies(e.words);
+        }
+    }
+    [[noreturn]] void refuse_copies(std::size_t words) const {
+        const auto times = std::count_if(model_.edges.begin(), model_.edges.end(),
+                                         [&](const flow::Edge& e) { return e.words == words; });
+        throw Error(cworks::validation_failed(
+            at_line("flowchart", model_.link_words[words].line,
+                    "the text of this link would be drawn " + std::to_string(times) +
+                        " times, once on each of its edges, and all such texts together have more than 40000 lines: "
+                        "shorten the text, or join fewer nodes with one link")));
+    }
+    const Label& edge_label(std::size_t k) const { return edge_labels_[edge_label_of_[k]]; }
 
     /// The figure of a node, with `more` room inside than its text needs.
     flow::Figure figure(std::size_t i, DagNodeSize more) const {
@@ -383,7 +425,7 @@ private:
             if (e.stroke == flow::Stroke::Invisible) continue; // it only shapes the layout
             const std::vector<Point>& route = routes_[k];
             if (route.size() < 2) {
-                report(cworks::Diagnostic::Severity::Warning, e.line,
+                report(cworks::Diagnostic::Severity::Warning, model_.link_words[e.words].line,
                        "this link joins a subgraph to something inside it and was not drawn");
                 continue;
             }
@@ -409,8 +451,8 @@ private:
             draw_marker(canvas_, e.end, route.back(), route[route.size() - 2], color);
             draw_marker(canvas_, e.start, route.front(), route[1], color);
             if (options_.regions != nullptr) add_region(route, ordinal++);
-            edge_labels_[k].draw(canvas_, {label_rect.x + label_rect.w / 2.0, label_rect.y + label_rect.h / 2.0},
-                                 style.text.value_or(style_.muted));
+            edge_label(k).draw(canvas_, {label_rect.x + label_rect.w / 2.0, label_rect.y + label_rect.h / 2.0},
+                               style.text.value_or(style_.muted));
         }
     }
 
@@ -473,6 +515,7 @@ private:
     std::vector<StyleProps> cluster_styles_{};
     std::vector<Label> node_labels_{};
     std::vector<Label> edge_labels_{};
+    std::vector<std::size_t> edge_label_of_{}; ///< by edge
     std::vector<FrameTitle> titles_{};
     std::vector<Figure> figures_{};
 

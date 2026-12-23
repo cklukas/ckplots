@@ -216,6 +216,8 @@ Layout lay_out(const TableHeatmapChart& chart, const Theme& theme) {
     detail::check_drawable(ends, "table heatmap");
     layout.domain_min = chart.color_scale.minimum.value_or(lo);
     layout.domain_max = chart.color_scale.maximum.value_or(hi);
+    const double domain[] = {layout.domain_min, layout.domain_max};
+    detail::check_drawable(domain, "table heatmap");
     if (!(layout.domain_min < layout.domain_max)) layout.domain_max = layout.domain_min + 1.0;
 
     // Cells are as wide as the widest value written in them.

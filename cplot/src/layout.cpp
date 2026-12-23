@@ -199,9 +199,10 @@ Scale make_numeric(const Axis& axis, const AxisData& data) {
                            data.all.valid ? data.all.hi : 0.0})
         check_drawable({&v, 1}, "axis");
     if (is_logarithmic(axis.scale_kind())) return make_logarithmic(axis, data);
-    // A range() whose ends are one number to a double is no range.
-    const bool ranged = range && widened_when_constant(std::min(lo, hi), std::max(lo, hi)) ==
-                                     std::pair{std::min(lo, hi), std::max(lo, hi)};
+    // A range() whose ends are one number is a wish for that value in the
+    // middle, and is widened like data that is constant.
+    const bool ranged = range && lo != hi;
+    if (ranged) check_range(lo, hi, "axis");
     switch (axis.scale_kind()) {
     case ScaleKind::Symlog: {
         // Symlog admits negatives and zero; do NOT clamp lo > 0.
@@ -2997,6 +2998,8 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
                            const Theme& theme) {
     const double lo = scale.minimum.value_or(data_min);
     const double hi = scale.maximum.value_or(data_max);
+    const double range[] = {lo, hi};
+    check_drawable(range, "colour bar");
     const double x = plot.x + plot.w + 14.0;
     const double y = plot.y + plot.h * 0.12;
     const double w = 12.0;

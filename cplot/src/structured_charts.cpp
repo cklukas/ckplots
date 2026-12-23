@@ -19,9 +19,12 @@
 namespace cplot {
 namespace {
 
-std::size_t tree_count(const TreemapNode& node) {
+/// Levels below the deepest one allowed are not counted: this runs before
+/// the depth is checked, and such a tree is refused then.
+std::size_t tree_count(const TreemapNode& node, int level = 1) {
     std::size_t count = 1;
-    for (const TreemapNode& child : node.children) count += tree_count(child);
+    if (level <= kMaxTreemapLevels)
+        for (const TreemapNode& child : node.children) count += tree_count(child, level + 1);
     return count;
 }
 

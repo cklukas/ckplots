@@ -1700,6 +1700,7 @@ ScatterSeries& ScatterSeries::color_by(std::span<const double> values) {
     if (!x_.empty() && values.size() != x_.size())
         throw Error(cworks::validation_failed("scatter color_by: values must match x/y length (" +
             std::to_string(values.size()) + " vs " + std::to_string(x_.size()) + ")"));
+    detail::check_drawable(values, "scatter color_by");
     color_.values.assign(values.begin(), values.end());
     return *this;
 }
@@ -4047,6 +4048,7 @@ HeatmapSeries& HeatmapSeries::set_data(std::vector<std::string> x_labels,
         throw Error(cworks::validation_failed("heatmap: values must contain rows * cols entries (" +
             std::to_string(values.size()) + " vs " + std::to_string(rows * cols) + ")"));
     }
+    detail::check_drawable(values, "heatmap");
     x_labels_ = std::move(x_labels);
     y_labels_ = std::move(y_labels);
     values_.assign(values.begin(), values.end());
@@ -4324,6 +4326,7 @@ PieSeries& PieSeries::set_data(std::vector<std::string> labels,
     }
     if (values.empty()) throw Error(cworks::validation_failed(
         "pie series: needs at least one value"));
+    detail::check_drawable(values, "pie series");
     double total = 0.0;
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (!std::isfinite(values[i]) || values[i] < 0.0) {
@@ -4682,6 +4685,7 @@ BubbleSeries& BubbleSeries::set_data(std::span<const double> x, std::span<const 
                 " is negative)"));
         }
     }
+    detail::check_drawable(size, "bubble series");
     x_.assign(x.begin(), x.end());
     y_.assign(y.begin(), y.end());
     size_.assign(size.begin(), size.end());
@@ -4741,6 +4745,7 @@ BubbleSeries& BubbleSeries::color_by(std::span<const double> values) {
     if (!x_.empty() && values.size() != x_.size())
         throw Error(cworks::validation_failed("bubble color_by: values must match x/y length (" +
             std::to_string(values.size()) + " vs " + std::to_string(x_.size()) + ")"));
+    detail::check_drawable(values, "bubble color_by");
     color_.values.assign(values.begin(), values.end());
     return *this;
 }
@@ -5056,6 +5061,7 @@ RadarSeries& RadarSeries::set_data(std::vector<std::string> categories,
                 " is missing)"));
         }
     }
+    detail::check_drawable(values, "radar series");
     categories_ = std::move(categories);
     values_.assign(values.begin(), values.end());
     return *this;
@@ -5074,6 +5080,7 @@ RadarSeries& RadarSeries::markers(bool value) {
 RadarSeries& RadarSeries::range(double minimum, double maximum) {
     if (!(minimum < maximum)) throw Error(cworks::validation_failed(
         "radar series: range needs min < max"));
+    detail::check_range(minimum, maximum, "radar series");
     range_ = {minimum, maximum};
     return *this;
 }
@@ -5729,6 +5736,8 @@ PolarSeries& PolarSeries::set_data(std::span<const double> theta,
         throw Error(cworks::validation_failed("polar: theta and r must have the same length (got " +
             std::to_string(theta.size()) + " and " + std::to_string(r.size()) + ")"));
     }
+    detail::check_drawable(theta, "polar series");
+    detail::check_drawable(r, "polar series");
     theta_.assign(theta.begin(), theta.end());
     r_.assign(r.begin(), r.end());
     return *this;
@@ -5769,6 +5778,7 @@ PolarSeries& PolarSeries::dash(std::string svg_dash_array) {
 PolarSeries& PolarSeries::range(double minimum, double maximum) {
     if (!(maximum > minimum))
         throw Error(cworks::validation_failed("polar: range maximum must exceed the minimum"));
+    detail::check_range(minimum, maximum, "polar series");
     range_ = std::pair<double, double>{minimum, maximum};
     return *this;
 }

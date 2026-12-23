@@ -390,8 +390,9 @@ TEST_CASE("point labels keep their rules at every density") {
         state = state * 1664525u + 1013904223u;
         return lo + (hi - lo) * (static_cast<double>(state >> 8) / 16777216.0);
     };
+    // The largest is more than ever look for a place.
     for (const std::size_t count : {std::size_t{20}, std::size_t{60}, std::size_t{120},
-                                    std::size_t{400}}) {
+                                    std::size_t{400}, std::size_t{1500}}) {
         std::vector<double> xs, ys;
         std::vector<std::string> names;
         for (std::size_t i = 0; i < count; ++i) {
@@ -410,7 +411,8 @@ TEST_CASE("point labels keep their rules at every density") {
         ax.scatter(xs, ys).point_labels(names);
         const std::size_t drawn = check_label_rules(fig.build_scene(), names, 0.77);
         if (count <= 60) CHECK_EQ(drawn, count);
-        CHECK(drawn >= 60u || count < 60);
+        if (count >= 60 && count <= 400) CHECK(drawn >= 60u);
+        CHECK(drawn > 0u); // between 1500 points hardly any text has room
     }
 }
 

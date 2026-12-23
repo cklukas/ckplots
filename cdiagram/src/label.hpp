@@ -150,6 +150,9 @@ public:
     }
     double line_height() const { return line_height_; }
     std::size_t line_count() const { return lines_.size(); }
+    /// How many pieces of text it is drawn as: in every line, one for each
+    /// change of the font or the colour.
+    std::size_t run_count() const;
     /// The text as it is set, one string per line.
     std::vector<std::string> line_texts() const;
     /// The characters of the label with its lines joined by a space.

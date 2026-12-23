@@ -467,6 +467,7 @@ private:
     void add_transition(std::size_t k) {
         const state::Transition& t = model_.transitions[k];
         DagEdge edge{end_of(t.from), end_of(t.to)};
+        edge.line = t.line;
         edge.label = {transition_labels_[k].width(), transition_labels_[k].height()};
         ports_.emplace_back();
         if (const bool out = encloses(t.from, t.to); out || encloses(t.to, t.from)) {
@@ -556,6 +557,7 @@ private:
 
     void lay_out() {
         params_.dir = model_.dir;
+        params_.type = name_;
         set_titles();
         layout_ = layout_dag(graph_, params_);
         // A state at which many transitions end is as long as they need. The
