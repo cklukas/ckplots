@@ -120,7 +120,8 @@ public:
         absolute_labels_ = enabled;
         return *this;
     }
-    /// Fixed tick positions (empty = automatic).
+    /// Fixed tick positions (empty = automatic). One outside the axis' range is
+    /// left out.
     Axis& ticks(std::vector<double> positions) {
         fixed_ticks_ = std::move(positions);
         return *this;

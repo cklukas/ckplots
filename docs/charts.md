@@ -82,7 +82,8 @@ ax.line(dose, std::vector<double>{1.0, 1.9, 2.8, 3.7, 4.6})
 
 `y_error` and `x_error` take one amount per point, a lower and an upper one, or
 a rule such as `ErrorData::percentage(5)`. `error_display(ErrorDisplay::Band)`
-shows the same amounts as a band.
+shows the same amounts as a band. Whiskers have the colour of the series, on
+bars that of the text, and `error_color` sets another.
 
 ### Areas
 

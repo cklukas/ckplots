@@ -63,4 +63,5 @@ one place to another, and `sig_bracket` marks a comparison between two bars.
 
 An annotation belongs to its place on the axes. When a `range()` leaves that
 place out, the annotation is not drawn; shaded bands and arrows are cut to the
-plot.
+plot. Its text stays inside the panel: at the edge a callout turns to the other
+side of its point, and other texts move inwards.

@@ -15,11 +15,11 @@ bars.
 
 ## Ticks
 
-`target_tick_count` asks for about so many ticks, `ticks` for exact places,
-`minor_ticks` for small ones between them. Labels have as many digits as it
-takes to tell neighbouring ticks apart. Where that would be a long row of
-digits, as from 1,000,001 to 1,000,003, all digits are written; very large and
-very small numbers use the short form `2e-13`.
+`target_tick_count` asks for about so many ticks, `ticks` for exact places (one
+outside the axis' range is left out), `minor_ticks` for small ones between them.
+Labels have as many digits as it takes to tell neighbouring ticks apart: `2e+06`
+stands for two million where the ticks are a million apart, and `1000001`,
+`1000002` are written out where they are one apart.
 
 ### Number formats
 

@@ -152,10 +152,10 @@ bool within_reach(const std::vector<Point>& points) {
 
 void keep_within_reach(std::vector<SceneItem>& marks, std::size_t first) {
     const auto begin = marks.begin() + static_cast<std::ptrdiff_t>(first);
-    const auto far = std::find_if_not(begin, marks.end(), item_within_reach);
-    if (far == marks.end()) return;
-    std::vector<SceneItem> kept(std::make_move_iterator(marks.begin()), std::make_move_iterator(far));
-    for (auto it = far; it != marks.end(); ++it) {
+    const auto outlier = std::find_if_not(begin, marks.end(), item_within_reach);
+    if (outlier == marks.end()) return;
+    std::vector<SceneItem> kept(std::make_move_iterator(marks.begin()), std::make_move_iterator(outlier));
+    for (auto it = outlier; it != marks.end(); ++it) {
         if (item_within_reach(*it))
             kept.push_back(std::move(*it));
         else
