@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="395.27" height="464.98" viewBox="0 0 395.27 464.98" role="img" aria-roledescription="Block diagram" aria-label="Block diagram">
+  <metadata>cdiagram</metadata>
+  <path d="M 20 187.9 L 375.27 187.9 C 377.48 187.9 379.27 189.69 379.27 191.9 L 379.27 350.1 C 379.27 352.31 377.48 354.1 375.27 354.1 L 20 354.1 C 17.79 354.1 16 352.31 16 350.1 L 16 191.9 C 16 189.69 17.79 187.9 20 187.9 Z" fill="#9370DB" fill-opacity="0.06" stroke="#9370DB" stroke-opacity="0.75" stroke-width="1"/>
+  <polyline points="59.98,74.08 59.98,99.7" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="59.98,107.7 55.98,98.7 63.98,98.7" fill="#33333A"/>
+  <polyline points="156.93,251.1 183.93,251.1" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polyline points="211.34,251.1 223.34,251.1" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="231.34,251.1 222.34,255.1 222.34,247.1" fill="#33333A"/>
+  <text x="197.64" y="253.74" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">then</text>
+  <polyline points="275.32,270.1 275.32,294.1" fill="none" stroke="#33333A" stroke-width="3"/>
+  <polygon points="275.32,302.1 270.52,291.5 280.12,291.5" fill="#33333A"/>
+  <polyline points="59.98,340.1 59.98,378.1" fill="none" stroke="#33333A" stroke-width="1.4" stroke-dasharray="3,3"/>
+  <polygon points="59.98,386.1 55.98,377.1 63.98,377.1" fill="#33333A"/>
+  <polyline points="96.42,417.54 299.89,417.54" fill="none" stroke="#33333A" stroke-width="1.4"/>
+  <polygon points="307.89,417.54 298.89,421.54 298.89,413.54" fill="#33333A"/>
+  <text x="197.64" y="205.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Work</text>
+  <circle cx="59.98" cy="45.04" r="29.04" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="59.98" y="47.92" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Start</text>
+  <polygon points="135.96,26.45 233.32,26.45 233.32,16 259.32,45.04 233.32,74.08 233.32,63.62 135.96,63.62" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="184.64" y="47.92" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">next</text>
+  <polygon points="305.32,16 365.27,16 379.27,45.04 365.27,74.08 305.32,74.08 291.32,45.04" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="335.29" y="47.92" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Any left?</text>
+  <path d="M 16 113.08 C 16 109.21 70.47 106.08 137.66 106.08 C 204.85 106.08 259.32 109.21 259.32 113.08 L 259.32 148.9 C 259.32 152.77 204.85 155.9 137.66 155.9 C 70.47 155.9 16 152.77 16 148.9 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <path d="M 16 113.08 C 16 116.95 70.47 120.08 137.66 120.08 C 204.85 120.08 259.32 116.95 259.32 113.08" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="137.66" y="137.37" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Store</text>
+  <polygon points="307.15,106.08 363.44,106.08 363.44,133.9 379.27,133.9 335.29,155.9 291.32,133.9 307.15,133.9" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="335.29" y="122.87" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">yes</text>
+  <polygon points="44,232.1 163.93,232.1 149.93,270.1 30,270.1" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="96.97" y="253.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Cut</text>
+  <path d="M 250.34 232.1 L 346.27 232.1 C 356.76 232.1 365.27 240.61 365.27 251.1 L 365.27 251.1 C 365.27 261.6 356.76 270.1 346.27 270.1 L 250.34 270.1 C 239.85 270.1 231.34 261.6 231.34 251.1 L 231.34 251.1 C 231.34 240.61 239.85 232.1 250.34 232.1 Z" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="298.31" y="253.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Glue</text>
+  <rect x="30" y="302.1" width="335.27" height="38" fill="#C62828" stroke="#9370DB" stroke-width="1"/>
+  <text x="197.64" y="323.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">Paint</text>
+  <polygon points="59.98,386.1 96.42,417.54 59.98,448.98 23.54,417.54" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="59.98" y="420.42" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Done</text>
+  <circle cx="335.29" cy="417.54" r="27.4" fill="#ECECFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="335.29" y="420.42" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">End</text>
+</svg>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="242" height="264" viewBox="0 0 242 264" role="img" aria-roledescription="Block diagram" aria-label="Block diagram">
+  <metadata>cdiagram</metadata>
+  <polyline points="38,48 38,32 204,32 204,40" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="204,48 200,39 208,39" fill="#C8C8D6"/>
+  <polyline points="60,71 76,71 76,194 162,194" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="170,194 204,194 204,202" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="204,210 200,201 208,201" fill="#C8C8D6"/>
+  <polyline points="182,78 152,78 152,180 80,180" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="72,180 38,180 38,202" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="38,210 34,201 42,201" fill="#C8C8D6"/>
+  <polyline points="38,126 38,110 72,110" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="80,110 148,110" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="156,110 162,110" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="170,110 204,110 204,118" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polygon points="204,126 200,117 208,117" fill="#C8C8D6"/>
+  <polyline points="142,64 166,64 166,74" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <polyline points="166,82 166,229 144,229" fill="none" stroke="#C8C8D6" stroke-width="1.4"/>
+  <circle cx="140.5" cy="229" r="4" fill="#C8C8D6"/>
+  <line x1="138" y1="60" x2="146" y2="68" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <line x1="138" y1="68" x2="146" y2="60" fill="none" stroke="#C8C8D6" stroke-width="1.5"/>
+  <rect x="16" y="48" width="44" height="46" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="38" y="73.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">a</text>
+  <rect x="92" y="48" width="44" height="46" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="114" y="73.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">b</text>
+  <rect x="182" y="48" width="44" height="46" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="204" y="73.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">c</text>
+  <rect x="16" y="126" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="38" y="147.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">d</text>
+  <rect x="92" y="126" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="114" y="147.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">e</text>
+  <rect x="182" y="126" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="204" y="147.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">f</text>
+  <rect x="16" y="210" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="38" y="231.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">g</text>
+  <rect x="92" y="210" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="114" y="231.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">h</text>
+  <rect x="182" y="210" width="44" height="38" fill="#2E2E45" stroke="#B39DDB" stroke-width="1"/>
+  <text x="204" y="231.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#EBEBF2" text-anchor="middle">i</text>
+</svg>

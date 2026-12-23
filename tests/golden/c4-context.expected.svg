@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="913.55" height="710.7" viewBox="0 0 913.55 710.7" role="img" aria-roledescription="C4 diagram" aria-labelledby="ck-a10a2437773e-title">
+  <title id="ck-a10a2437773e-title">Lending books</title>
+  <metadata>cdiagram</metadata>
+  <g transform="matrix(1 0 0 1 0 28.25)">
+  <path d="M 23 156.75 L 890.55 156.75 C 892.2 156.75 893.55 158.09 893.55 159.75 L 893.55 659.45 C 893.55 661.11 892.2 662.45 890.55 662.45 L 23 662.45 C 21.34 662.45 20 661.11 20 659.45 L 20 159.75 C 20 158.09 21.34 156.75 23 156.75 Z" fill="none" stroke="#66668A" stroke-width="1.2" stroke-dasharray="7,5"/>
+  <path d="M 47 421.1 L 618.55 421.1 C 620.2 421.1 621.55 422.44 621.55 424.1 L 621.55 635.45 C 621.55 637.11 620.2 638.45 618.55 638.45 L 47 638.45 C 45.34 638.45 44 637.11 44 635.45 L 44 424.1 C 44 422.44 45.34 421.1 47 421.1 Z" fill="none" stroke="#66668A" stroke-width="1.2" stroke-dasharray="7,5"/>
+  <polyline points="152,349.1 152,385.1 336.75,385.1" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polyline points="452.8,385.1 637.55,385.1 637.55,288.12 645.55,288.12" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polygon points="653.55,288.12 643.55,292.12 643.55,284.12" fill="#33333A"/>
+  <polyline points="761.55,357.1 761.55,483.5 516.69,483.5" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polyline points="412.86,483.5 308,483.5 308,556.98 292,556.98" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polygon points="284,556.98 294,552.98 294,560.98" fill="#33333A"/>
+  <polygon points="761.55,349.1 765.55,359.1 757.55,359.1" fill="#33333A"/>
+  <polyline points="381.82,570.98 361.55,570.98" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polyline points="336,570.98 292,570.98" fill="none" stroke="#33333A" stroke-width="1.3"/>
+  <polygon points="284,570.98 294,566.98 294,574.98" fill="#33333A"/>
+  <polyline points="761.55,227.15 761.55,52.38 551.34,52.38" fill="none" stroke="#B00020" stroke-width="1.3"/>
+  <polyline points="462.2,52.38 244,52.38" fill="none" stroke="#B00020" stroke-width="1.3"/>
+  <polygon points="236,52.38 246,48.38 246,56.38" fill="#B00020"/>
+  <text x="394.77" y="380.31" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">Searches and borrows</text>
+  <text x="394.77" y="395.16" font-family="Helvetica, Arial, sans-serif" font-size="11" font-style="italic" fill="#262626" text-anchor="middle">[HTTPS]</text>
+  <text x="464.77" y="486.14" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">Reads and changes</text>
+  <text x="348.77" y="573.62" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">Fills</text>
+  <text x="506.77" y="47.59" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#B00020" text-anchor="middle">Sends reminders</text>
+  <text x="506.77" y="62.44" font-family="Helvetica, Arial, sans-serif" font-size="11" font-style="italic" fill="#B00020" text-anchor="middle">[SMTP]</text>
+  <text x="30" y="175.73" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Town library</text>
+  <text x="30" y="191.93" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">[ENTERPRISE]</text>
+  <text x="54" y="440.08" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626">Cellar</text>
+  <text x="54" y="456.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">[SYSTEM]</text>
+  <path d="M 54 227.15 L 250 227.15 C 255.52 227.15 260 231.63 260 237.15 L 260 339.1 C 260 344.62 255.52 349.1 250 349.1 L 54 349.1 C 48.48 349.1 44 344.62 44 339.1 L 44 237.15 C 44 231.63 48.48 227.15 54 227.15 Z" fill="#08427B" stroke="#13385D" stroke-width="1"/>
+  <text x="152" y="251.22" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF" text-anchor="middle">«person»</text>
+  <circle cx="152" cy="265" r="7" fill="#FFFFFF"/>
+  <path d="M 138 288 C 138 280.27 144.27 274 152 274 C 159.73 274 166 280.27 166 288 Z" fill="#FFFFFF"/>
+  <text x="152" y="305.81" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Reader</text>
+  <text x="152" y="329.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">Somebody with a library card.</text>
+  <path d="M 342 227.15 L 563.55 227.15 C 569.07 227.15 573.55 231.63 573.55 237.15 L 573.55 339.1 C 573.55 344.62 569.07 349.1 563.55 349.1 L 342 349.1 C 336.48 349.1 332 344.62 332 339.1 L 332 237.15 C 332 231.63 336.48 227.15 342 227.15 Z" fill="#6D6D6D" stroke="#545454" stroke-width="1"/>
+  <text x="452.77" y="262.81" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF" text-anchor="middle">«external_person»</text>
+  <circle cx="452.77" cy="276.6" r="7" fill="#FFFFFF"/>
+  <path d="M 438.77 299.6 C 438.77 291.87 445.04 285.6 452.77 285.6 C 460.51 285.6 466.77 291.87 466.77 299.6 Z" fill="#FFFFFF"/>
+  <text x="452.77" y="317.41" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Visitor</text>
+  <path d="M 656.55 227.15 L 866.55 227.15 C 868.2 227.15 869.55 228.49 869.55 230.15 L 869.55 346.1 C 869.55 347.76 868.2 349.1 866.55 349.1 L 656.55 349.1 C 654.89 349.1 653.55 347.76 653.55 346.1 L 653.55 230.15 C 653.55 228.49 654.89 227.15 656.55 227.15 Z" fill="#1168BD" stroke="#185188" stroke-width="1"/>
+  <text x="761.55" y="268.22" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF" text-anchor="middle">«system»</text>
+  <text x="761.55" y="288.81" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Lending</text>
+  <text x="761.55" y="312.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">Finds books and lends them.</text>
+  <path d="M 68 508.5 C 68 503.53 116.35 499.5 176 499.5 C 235.65 499.5 284 503.53 284 508.5 L 284 605.45 C 284 610.42 235.65 614.45 176 614.45 C 116.35 614.45 68 610.42 68 605.45 Z" fill="#1168BD" stroke="#185188" stroke-width="1"/>
+  <path d="M 68 508.5 C 68 513.47 116.35 517.5 176 517.5 C 235.65 517.5 284 513.47 284 508.5" fill="none" stroke="#185188" stroke-width="1"/>
+  <text x="176" y="541.56" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#FFFFFF" text-anchor="middle">«system_db»</text>
+  <text x="176" y="562.16" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Stock</text>
+  <text x="176" y="586.23" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#FFFFFF" text-anchor="middle">What is on the shelves.</text>
+  <path d="M 588.55 499.5 C 593.52 499.5 597.55 525.23 597.55 556.98 C 597.55 588.72 593.52 614.45 588.55 614.45 L 390.55 614.45 C 385.58 614.45 381.55 588.72 381.55 556.98 C 381.55 525.23 385.58 499.5 390.55 499.5 Z" fill="#989898" stroke="#707070" stroke-width="1"/>
+  <path d="M 588.55 499.5 C 583.58 499.5 579.55 525.23 579.55 556.98 C 579.55 588.72 583.58 614.45 588.55 614.45" fill="none" stroke="#707070" stroke-width="1"/>
+  <text x="482.8" y="537.06" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">«external_system_queue»</text>
+  <text x="482.8" y="557.66" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#262626" text-anchor="middle">Orders</text>
+  <text x="482.8" y="581.73" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">Books that are to come.</text>
+  <path d="M 23 20 L 233 20 C 234.66 20 236 21.34 236 23 L 236 81.75 C 236 83.41 234.66 84.75 233 84.75 L 23 84.75 C 21.34 84.75 20 83.41 20 81.75 L 20 23 C 20 21.34 21.34 20 23 20 Z" fill="#989898" stroke="#707070" stroke-width="1"/>
+  <text x="128" y="44.06" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#262626" text-anchor="middle">«external_system»</text>
+  <text x="128" y="64.66" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#262626" text-anchor="middle">Mail system</text>
+  </g>
+  <text x="456.77" y="21.73" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#262626" text-anchor="middle">Lending books</text>
+</svg>
