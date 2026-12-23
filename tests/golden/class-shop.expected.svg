@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="667.65" height="534.8" viewBox="0 0 667.65 534.8" role="img" aria-roledescription="Class diagram" aria-label="Class diagram">
+  <metadata>cdiagram</metadata>
+  <path d="M 295.59 108.2 L 637.65 108.2 C 640.97 108.2 643.65 110.89 643.65 114.2 L 643.65 283.4 C 643.65 286.71 640.97 289.4 637.65 289.4 L 295.59 289.4 C 292.27 289.4 289.59 286.71 289.59 283.4 L 289.59 114.2 C 289.59 110.89 292.27 108.2 295.59 108.2 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1"/>
+  <text x="301.59" y="123.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959">Shop</text>
+  <path d="M 307.59 138.4 L 625.65 138.4 C 628.97 138.4 631.65 141.09 631.65 144.4 L 631.65 271.4 C 631.65 274.71 628.97 277.4 625.65 277.4 L 307.59 277.4 C 304.27 277.4 301.59 274.71 301.59 271.4 L 301.59 144.4 C 301.59 141.09 304.27 138.4 307.59 138.4 Z" fill="#000000" fill-opacity="0.06" stroke="#66668A" stroke-width="1"/>
+  <text x="313.59" y="153.38" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#595959">Catalogue</text>
+  <polyline points="163.87,152.3 190.89,152.3 192.4,152 193.72,151.1 194.87,149.6 195.83,147.5 196.62,144.8 197.22,141.51 197.64,137.61 197.88,133.11 199.9,67.29 200.13,62.79 200.55,58.89 201.16,55.6 201.94,52.9 202.9,50.8 203.89,49.51" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="254.57,48.1 341.27,48.1" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polygon points="147.87,152.3 155.87,157.8 163.87,152.3 155.87,146.8" fill="#66668A" stroke="#66668A" stroke-width="1.3"/>
+  <text x="229.23" y="50.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">contains</text>
+  <text x="180.88" y="171.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">1</text>
+  <text x="276.58" y="67.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">1..*</text>
+  <polyline points="385.94,48.1 448.28,48.1" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="498.3,49.54 499.25,50.8 500.19,52.9 500.94,55.6 501.5,58.9 501.88,62.8 502.06,67.3 504.53,197.75 504.72,202.25 505.09,206.15 505.66,209.45 506.41,212.15 507.35,214.25 508.48,215.75 509.79,216.65 511.3,216.95 524.97,216.95" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polygon points="532.97,216.95 523.97,220.95 523.97,212.95" fill="#66668A"/>
+  <text x="473.29" y="50.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">refers to</text>
+  <text x="432.95" y="67.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">*</text>
+  <text x="514.63" y="235.93" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">1</text>
+  <polyline points="163.87,217 313.59,217" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polygon points="147.87,217 155.87,222.5 163.87,217 155.87,211.5" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="411.61,416.2 417.81,416.2 418.64,416.18 419.51,416.12 420.44,416.02 421.41,415.89 422.44,415.71 423.51,415.5 424.64,415.24 425.81,414.95 427.01,414.66 428.21,414.4 429.4,414.19 430.58,414.01 431.76,413.88 432.94,413.78 434.11,413.72 435.28,413.7 436.8,413.4 438.14,412.5 439.32,411 440.32,408.91 441.16,406.21 441.82,402.91 442.31,399.02 442.64,394.52 443.93,368.68 444.25,364.18 444.74,360.29 445.41,356.99 446.24,354.29 447.25,352.2 448.42,350.7 449.77,349.8 451.28,349.5 552.64,349.5" fill="none" stroke="#66668A" stroke-width="1.3" stroke-dasharray="5,3"/>
+  <polygon points="398.61,416.2 411.61,422.7 411.61,409.7" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="411.61,433.7 542.31,433.7" fill="none" stroke="#66668A" stroke-width="1.3" stroke-dasharray="5,3"/>
+  <polygon points="398.61,433.7 411.61,440.2 411.61,427.2" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="147.87,281.7 190.89,281.7 192.41,281.99 193.79,282.84 195.01,284.27 196.09,286.27 197.01,288.84 197.79,291.98 198.41,295.69 198.89,299.98 199.36,304.26 199.99,307.97 200.76,311.11 201.69,313.68 202.76,315.68 203.99,317.11 205.36,317.96 206.89,318.25 251.57,318.25 253.08,318.55 254.41,319.45 255.56,320.95 256.53,323.05 257.32,325.75 257.93,329.04 258.35,332.94 258.6,337.44 260.55,397.01 260.79,401.51 261.22,405.41 261.83,408.7 262.62,411.4 263.59,413.5 264.73,415 266.06,415.9 267.57,416.2 320.6,416.2" fill="none" stroke="#66668A" stroke-width="1.3" stroke-dasharray="5,3"/>
+  <polygon points="328.6,416.2 319.6,420.2 319.6,412.2" fill="#66668A"/>
+  <text x="180.88" y="300.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">0..1</text>
+  <polyline points="82.35,289.7 82.35,304.7 82.47,307.04 82.85,309.07 83.47,310.79 84.35,312.2 85.47,313.29 86.85,314.07 88.47,314.54 90.35,314.7 92.22,314.54 93.85,314.07 95.22,313.29 96.35,312.2 97.22,310.79 97.85,309.07 98.22,307.04 98.35,304.7 98.35,297.7" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polygon points="98.35,289.7 102.35,298.7 94.35,298.7" fill="#66668A"/>
+  <text x="90.35" y="331.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">follows</text>
+  <text x="51.68" y="306.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">previous</text>
+  <text x="117.69" y="306.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">next</text>
+  <polyline points="398.61,451.2 417.02,451.2 417.9,451.22 418.83,451.28 419.81,451.38 420.85,451.51 421.93,451.69 423.08,451.9 424.27,452.16 425.52,452.45 426.79,452.74 428.04,453 429.28,453.21 430.51,453.39 431.72,453.52 432.92,453.62 434.11,453.68 435.28,453.7 436.8,454 438.16,454.9 439.36,456.39 440.4,458.49 441.27,461.18 441.99,464.48 442.55,468.37 442.94,472.86 443.62,483.14 444.02,487.63 444.57,491.52 445.29,494.82 446.17,497.51 447.2,499.61 448.4,501.1 449.76,502 451.28,502.3 553.64,502.3" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <polyline points="156.7,460.8 235.57,460.8 239.45,460.73 243.07,460.5 246.45,460.13 249.57,459.6 252.45,458.93 255.07,458.1 257.45,457.12 259.57,456 261.7,454.88 264.07,453.9 266.7,453.07 269.57,452.4 272.7,451.87 276.07,451.5 279.7,451.27 283.57,451.2 328.6,451.2" fill="none" stroke="#66668A" stroke-width="1.3" stroke-dasharray="2,3"/>
+  <rect x="32.83" y="144.3" width="115.04" height="145.4" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="90.35" y="161.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">«aggregate root»</text>
+  <text x="90.35" y="177.48" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Order &amp; invoice</text>
+  <line x1="32.83" y1="188.7" x2="147.87" y2="188.7" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="42.83" y="204.68" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">+List&lt;Item&gt; items</text>
+  <text x="42.83" y="220.88" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">#Status status</text>
+  <line x1="32.83" y1="231.1" x2="147.87" y2="231.1" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <text x="42.83" y="247.08" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">+total() : Money</text>
+  <text x="42.83" y="263.28" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">+count() : int</text>
+  <line x1="42.83" y1="264.84" x2="109.86" y2="264.84" fill="none" stroke="#262626" stroke-width="0.84"/>
+  <text x="42.83" y="279.48" font-family="Helvetica, Arial, sans-serif" font-size="12" font-style="italic" fill="#262626">+validate()</text>
+  <rect x="532.97" y="192.85" width="86.68" height="48.2" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="576.31" y="209.83" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Product&lt;T&gt;</text>
+  <line x1="532.97" y1="221.05" x2="619.65" y2="221.05" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <line x1="532.97" y1="231.05" x2="619.65" y2="231.05" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <rect x="313.59" y="168.6" width="100.04" height="96.8" fill="#FF9966" stroke="#333333" stroke-width="1"/>
+  <text x="363.61" y="185.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="middle">«enumeration»</text>
+  <text x="363.61" y="201.78" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Status</text>
+  <line x1="313.59" y1="213" x2="413.63" y2="213" fill="none" stroke="#333333" stroke-width="1"/>
+  <text x="323.59" y="228.98" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">OPEN</text>
+  <text x="323.59" y="245.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">PAID</text>
+  <line x1="313.59" y1="255.4" x2="413.63" y2="255.4" fill="none" stroke="#333333" stroke-width="1"/>
+  <rect x="341.27" y="24" width="44.67" height="48.2" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="363.61" y="40.98" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Item</text>
+  <line x1="341.27" y1="52.2" x2="385.94" y2="52.2" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <line x1="341.27" y1="62.2" x2="385.94" y2="62.2" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <rect x="328.6" y="408.2" width="70.02" height="51" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="363.61" y="425.18" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Payment</text>
+  <line x1="328.6" y1="436.4" x2="398.61" y2="436.4" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <line x1="328.6" y1="446.4" x2="398.61" y2="446.4" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <rect x="552.64" y="325.4" width="47.34" height="48.2" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="576.31" y="342.38" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Card</text>
+  <line x1="552.64" y1="353.6" x2="599.98" y2="353.6" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <line x1="552.64" y1="363.6" x2="599.98" y2="363.6" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <rect x="542.31" y="409.6" width="68.01" height="48.2" fill="#FFFFFF" stroke="#9370DB" stroke-width="1"/>
+  <text x="576.31" y="426.58" font-family="Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#262626" text-anchor="middle">Transfer</text>
+  <line x1="542.31" y1="437.8" x2="610.32" y2="437.8" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <line x1="542.31" y1="447.8" x2="610.32" y2="447.8" fill="none" stroke="#9370DB" stroke-width="1"/>
+  <circle cx="560.64" cy="502.3" r="7" fill="none" stroke="#66668A" stroke-width="1.3"/>
+  <text x="598.99" y="505.18" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626" text-anchor="end">Audit</text>
+  <rect x="24" y="436.6" width="132.7" height="48.4" fill="#FFF5AD" stroke="#AAAA33" stroke-width="1"/>
+  <text x="32" y="455.58" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">Two implementations,</text>
+  <text x="32" y="471.78" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#262626">more to come</text>
+</svg>
