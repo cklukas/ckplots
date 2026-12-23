@@ -35,6 +35,7 @@
 #include "format_c.hpp"
 #include "internal.hpp"
 #include "reach.hpp"
+#include "text_block.hpp"
 
 namespace cplot {
 
@@ -2992,11 +2993,24 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
     if (!(max_value > 0.0) || n == 0) return;
 
     // Left gutter for stage names, remaining width for the centered bars.
-    const double gutter = stage_labels_ ? plot_w * 0.22 : 0.0;
+    constexpr double kNameGap = 10.0;
+    const TextMeasurer& measurer = default_text_measurer();
+    const Font font = ctx.theme.tick_font();
+    double gutter = 0.0;
+    if (stage_labels_) {
+        double widest = 0.0;
+        for (const std::string& stage : stages_)
+            widest = std::max(widest, measurer.measure(stage, font).width);
+        gutter = std::clamp(widest + kNameGap + 2.0, plot_w * 0.22, plot_w * 0.4);
+    }
     const double funnel_x = plot_x + gutter;
     const double funnel_w = plot_w - gutter;
     const double row_h = plot_h / static_cast<double>(n);
     const double bar_h = row_h * 0.74;
+    // Texts of rows lower than a line of text would lie on each other: only
+    // every so many rows have theirs then, as on an axis with many categories.
+    const double line_h = measurer.measure("Ag", font).height;
+    const auto text_every = static_cast<std::size_t>(std::max(1.0, std::ceil(line_h / row_h)));
 
     const Color label_color = ctx.theme.text_on(ctx.color);
 
@@ -3013,11 +3027,12 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
             out.emplace_back(std::in_place_type<RectItem>, RectItem{{cx - w / 2.0, cy - bar_h / 2.0, w, bar_h}, style});
         }
 
+        if (i % text_every != 0) continue;
         if (stage_labels_) {
             TextItem stage;
-            stage.pos = {funnel_x - 10.0, cy};
-            stage.text = stages_[i];
-            stage.font = ctx.theme.tick_font();
+            stage.pos = {funnel_x - kNameGap, cy};
+            stage.text = detail::shorten_text(stages_[i], font, gutter - kNameGap, measurer);
+            stage.font = font;
             stage.color = ctx.theme.text_color;
             stage.halign = HAlign::Right;
             stage.valign = VAlign::Middle;
@@ -3034,15 +3049,14 @@ void FunnelSeries::build_geometry(const detail::GeomContext& ctx,
             TextItem value;
             value.pos = {cx, cy};
             value.text = std::move(text);
-            value.font = ctx.theme.tick_font();
-            // Inside the bar when it is wide enough, otherwise beside it.
-            const double approx_w =
-                value.font.size * static_cast<double>(value.text.size()) * 0.62;
-            if (approx_w + 10.0 < w) {
+            value.font = font;
+            // Inside the bar when it is large enough, otherwise beside it.
+            const TextMetrics size = measurer.measure(value.text, font);
+            if (size.width + 10.0 < w && bar_h >= font.size) {
                 value.color = label_color;
                 value.halign = HAlign::Center;
             } else {
-                value.pos.x = cx + w / 2.0 + 8.0;
+                value.pos.x = std::min(cx + w / 2.0 + 8.0, plot_x + plot_w - size.width);
                 value.color = ctx.theme.text_color;
                 value.halign = HAlign::Left;
             }

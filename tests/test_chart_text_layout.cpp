@@ -158,6 +158,28 @@ TEST_CASE("structured charts keep their titles and labels on the canvas") {
     }
 }
 
+TEST_CASE("funnel: names and values stay on the canvas and off each other") {
+    for (const std::size_t count : {3u, 12u, 60u}) {
+        std::vector<std::string> stages;
+        std::vector<double> values;
+        for (std::size_t i = 0; i < count; ++i) {
+            stages.push_back(i == 1 ? kLong : "stage " + std::to_string(i));
+            values.push_back(1000.0 / static_cast<double>(i + 1));
+        }
+        Figure figure;
+        figure.size(420, 320).axes().funnel(stages, values);
+        const Scene scene = figure.build_scene();
+        CHECK_EQ(text_outside(scene), "");
+        const std::vector<TextItem> all = items<TextItem>(scene);
+        for (std::size_t i = 0; i < all.size(); ++i)
+            for (std::size_t j = i + 1; j < all.size(); ++j)
+                CHECK(!overlap(text_box(all[i]), text_box(all[j])));
+        for (const TextItem& text : all) CHECK(text_box(text).x >= 0.0);
+        CHECK(!chart_test::texts(scene, "stage 0").empty());
+        if (count == 12) CHECK(!chart_test::texts(scene, "stage 11").empty());
+    }
+}
+
 TEST_CASE("long category names leave room for the plot") {
     for (const bool horizontal : {false, true}) {
         Figure figure;
