@@ -95,6 +95,8 @@ public:
     RectF box(std::size_t i) const;
 
 private:
+    void size_frames(DagGraph& dag, FlowDir dir) const;
+    void size_for_lines(DagGraph& dag, FlowDir dir);
     void draw_frames();
     void draw_relation(std::size_t k);
 

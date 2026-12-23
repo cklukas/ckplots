@@ -44,9 +44,12 @@ double reach(EndMark mark) {
     return 0.0;
 }
 
+/// How far the line is straight for it, with a little line to see beyond it.
+double straight(EndMark mark) { return mark == EndMark::None ? 0.0 : reach(mark) + 3.0; }
+
 /// Room at a side of a box for each line that ends there, so that their marks
 /// stand next to each other.
-constexpr double kPerLine = 25.0;
+constexpr double kPerLine = 17.0;
 
 Point unit(Point a, Point b) {
     const double dx = b.x - a.x, dy = b.y - a.y;
@@ -115,7 +118,7 @@ void draw_mark(Canvas& canvas, EndMark mark, Point at, Point out, Color color) {
 /// for the title, and deeper frames are told by their line alone.
 double frame_tint(int depth) { return depth < 3 ? 0.06 : 0.0; }
 
-bool across(FlowDir dir) { return dir == FlowDir::Down || dir == FlowDir::Up; }
+bool upright(FlowDir dir) { return dir == FlowDir::Down || dir == FlowDir::Up; }
 
 } // namespace
 
@@ -123,53 +126,33 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
                                  const RenderOptions& options, std::string_view type)
     : graph_(std::move(graph)), options_(options), type_(type), colors_(style_for(options)),
       margin_(style.margin) {
-    // The lines at one side of a box stand next to each other, and so do the
-    // marks at their ends: a box with many of them is as wide as they are.
-    std::vector<std::size_t> leaving(graph_.boxes.size(), 0), arriving(graph_.boxes.size(), 0);
-    double longest_mark = 0.0;
     DagGraph dag;
     for (const BoxGraph::Relation& relation : graph_.relations) {
         DagEdge edge{relation.from, relation.to};
         edge.label = {relation.label.width(), relation.label.height()};
         edge.from_label = {relation.from_label.width(), relation.from_label.height()};
         edge.to_label = {relation.to_label.width(), relation.to_label.height()};
+        edge.from_mark = straight(relation.from_mark);
+        edge.to_mark = straight(relation.to_mark);
         dag.edges.push_back(edge);
-        longest_mark = std::max({longest_mark, reach(relation.from_mark), reach(relation.to_mark)});
-        if (relation.from == relation.to) continue;
-        if (!relation.from.is_cluster) ++leaving[static_cast<std::size_t>(relation.from.index)];
-        if (!relation.to.is_cluster) ++arriving[static_cast<std::size_t>(relation.to.index)];
     }
-    for (std::size_t i = 0; i < graph_.boxes.size(); ++i) {
-        BoxGraph::Box& box = graph_.boxes[i];
-        const std::size_t lines = std::max(leaving[i], arriving[i]);
-        if (lines > 1) {
-            FlowDir dir = style.dir;
-            for (int f = box.frame; f >= 0; f = graph_.frames[static_cast<std::size_t>(f)].parent)
-                if (const auto& own = graph_.frames[static_cast<std::size_t>(f)].dir) {
-                    dir = *own;
-                    break;
-                }
-            double& side = across(dir) ? box.size.w : box.size.h;
-            side = std::max(side, kPerLine * static_cast<double>(lines));
-        }
+    for (const BoxGraph::Box& box : graph_.boxes) {
         dag.nodes.push_back(box.size);
         dag.node_cluster.push_back(box.frame);
     }
     for (const BoxGraph::Frame& frame : graph_.frames) {
         DagCluster cluster;
         cluster.parent = frame.parent;
-        const double band = frame.title.empty() ? 0.0 : frame.title.height() + 2.0 * kTitlePad;
-        cluster.margin = {kFramePad, kFramePad, std::max(kFramePad, band + kFramePad / 2.0), kFramePad};
-        cluster.min_width = frame.title.width() + 2.0 * kFramePad;
         cluster.dir = frame.dir;
         dag.clusters.push_back(cluster);
     }
+    size_frames(dag, style.dir);
+    size_for_lines(dag, style.dir);
 
     DagParams params;
     params.dir = style.dir;
     params.node_sep = style.node_sep;
     params.rank_sep = style.rank_sep;
-    params.label_sep = longest_mark + 8.0;
     layout_ = layout_dag(dag, params);
 
     canvas.background = colors_.page;
@@ -192,6 +175,65 @@ BoxGraphDrawing::BoxGraphDrawing(BoxGraph graph, const BoxGraphStyle& style,
     }
     draw_frames();
     for (std::size_t k = 0; k < routes_.size(); ++k) draw_relation(k);
+}
+
+/// A frame keeps room for its title, and where a line leaves it, for the mark
+/// that line has at the box inside: the frame's own line would cross it.
+void BoxGraphDrawing::size_frames(DagGraph& dag, FlowDir dir) const {
+    const auto around = [&](DagEnd end) {
+        return end.is_cluster ? dag.clusters[static_cast<std::size_t>(end.index)].parent
+                              : dag.node_cluster[static_cast<std::size_t>(end.index)];
+    };
+    std::vector<double> marks(dag.clusters.size(), 0.0);
+    const auto keep = [&](DagEnd inside, DagEnd other, double mark) {
+        const int frame = around(inside);
+        if (frame < 0 || mark <= 0.0) return;
+        for (int f = around(other); f >= 0; f = dag.clusters[static_cast<std::size_t>(f)].parent)
+            if (f == frame) return;  // the line stays in it
+        double& room = marks[static_cast<std::size_t>(frame)];
+        room = std::max(room, mark);
+    };
+    for (const DagEdge& edge : dag.edges) {
+        keep(edge.from, edge.to, edge.from_mark);
+        keep(edge.to, edge.from, edge.to_mark);
+    }
+    const std::vector<FlowDir> dir_of = cluster_directions(dag, dir);
+    for (std::size_t f = 0; f < dag.clusters.size(); ++f) {
+        const Label& title = graph_.frames[f].title;
+        const double band = title.empty() ? 0.0 : title.height() + 2.0 * kTitlePad;
+        const double along = std::max(kFramePad, marks[f]);
+        DagInsets& margin = dag.clusters[f].margin;
+        if (upright(dir_of[f])) margin = {kFramePad, kFramePad, band + along, along};
+        else margin = {along, along, band + kFramePad, kFramePad};
+        margin.top = std::max(kFramePad, margin.top - (title.empty() ? 0.0 : kFramePad / 2.0));
+        dag.clusters[f].min_width = title.width() + 2.0 * kFramePad;
+    }
+}
+
+/// The lines at one side of a box stand next to each other, and so do the marks
+/// at their ends: a box with many of them is as wide as they are.
+void BoxGraphDrawing::size_for_lines(DagGraph& dag, FlowDir dir) {
+    struct Lines {
+        std::size_t leaving = 0, arriving = 0;
+    };
+    std::vector<Lines> lines(graph_.boxes.size());
+    for (const DagEdge& edge : dag.edges) {
+        if (edge.from == edge.to) continue;
+        if (!edge.from.is_cluster) ++lines[static_cast<std::size_t>(edge.from.index)].leaving;
+        if (!edge.to.is_cluster) ++lines[static_cast<std::size_t>(edge.to.index)].arriving;
+    }
+    const std::vector<FlowDir> dir_of = cluster_directions(dag, dir);
+    const std::vector<double> loops = loop_sides(dag, dir);
+    for (std::size_t i = 0; i < dag.nodes.size(); ++i) {
+        const int frame = dag.node_cluster[i];
+        const FlowDir flow = frame >= 0 ? dir_of[static_cast<std::size_t>(frame)] : dir;
+        DagNodeSize& size = dag.nodes[i];
+        double& across = upright(flow) ? size.w : size.h;
+        double& along = upright(flow) ? size.h : size.w;
+        across = std::max(across, kPerLine * static_cast<double>(std::max(lines[i].leaving, lines[i].arriving)));
+        along = std::max(along, loops[i]);
+        graph_.boxes[i].size = size;
+    }
 }
 
 RectF BoxGraphDrawing::box(std::size_t i) const {
