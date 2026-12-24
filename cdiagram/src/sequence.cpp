@@ -603,8 +603,10 @@ private:
         std::vector<std::vector<double>> active(n); // the open activations' tops
         std::vector<std::size_t> open;              // the open blocks
         std::vector<std::size_t> dividers;          // seen in each of them
-        std::optional<std::size_t> creating;
-        std::optional<std::size_t> destroying;
+        // The participants a `create` and a `destroy` announced, for the message that follows.
+        constexpr auto nobody = static_cast<std::size_t>(-1);
+        std::size_t creating = nobody;
+        std::size_t destroying = nobody;
 
         const auto deactivate = [&](std::size_t actor, double at, std::size_t line) {
             if (active[actor].empty()) {
@@ -679,37 +681,36 @@ private:
                 anchor = -1.0;
                 break;
             case StepKind::Message: {
-                const bool makes = creating && step.to == *creating && step.from != step.to;
+                const bool makes = creating != nobody && step.to == creating && step.from != step.to;
                 place_message(step, placed, i, active, y, makes);
-                if (makes) place_created(*creating, placed.y);
-                else if (creating) {
+                if (makes) place_created(creating, placed.y);
+                else if (creating != nobody) {
                     // No message brings it: it stands on its own from here on.
-                    place_created(*creating, y + heads_[*creating].h / 2.0);
-                    y += heads_[*creating].h + 8.0;
+                    place_created(creating, y + heads_[creating].h / 2.0);
+                    y += heads_[creating].h + 8.0;
                 }
-                creating.reset();
+                creating = nobody;
                 anchor = placed.y + placed.loop;
                 if (step.activates) activate(step.to, anchor);
                 if (step.deactivates)
                     deactivate(step.from, step.from == step.to ? anchor : placed.y, step.line);
-                if (destroying) {
-                    const std::size_t actor = *destroying;
-                    destroyed_[actor] = true;
-                    life_bottom_[actor] = anchor;
-                    while (!active[actor].empty()) deactivate(actor, anchor, step.line);
-                    destroying.reset();
+                if (destroying != nobody) {
+                    destroyed_[destroying] = true;
+                    life_bottom_[destroying] = anchor;
+                    while (!active[destroying].empty()) deactivate(destroying, anchor, step.line);
+                    destroying = nobody;
                 }
                 break;
             }
             }
         }
-        if (creating) {
-            place_created(*creating, y + 4.0 + heads_[*creating].h / 2.0);
-            y += heads_[*creating].h + 12.0;
+        if (creating != nobody) {
+            place_created(creating, y + 4.0 + heads_[creating].h / 2.0);
+            y += heads_[creating].h + 12.0;
         }
-        if (destroying) {
-            destroyed_[*destroying] = true;
-            life_bottom_[*destroying] = y + 6.0;
+        if (destroying != nobody) {
+            destroyed_[destroying] = true;
+            life_bottom_[destroying] = y + 6.0;
             y += 14.0;
         }
         bottom_ = y + 6.0;
