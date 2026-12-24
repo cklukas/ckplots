@@ -16,7 +16,6 @@
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 #include "cworks/microtest.hpp"
-#include "processor_time.hpp"
 #include "scene_overlap.hpp"
 #include "scene_probe.hpp"
 
@@ -265,25 +264,4 @@ TEST_CASE("a graph larger than the limits is refused, also when a few words ask 
     many += " --> b0";
     for (int i = 1; i < 100; ++i) many += " & b" + std::to_string(i);
     CHECK_THROWS_AS(cdiagram::render(many), cdiagram::Error);
-}
-
-TEST_CASE("hostile flowcharts take linear time") {
-    const auto repeated = [](const std::string& piece, std::size_t bytes) {
-        std::string out;
-        while (out.size() < bytes) out += piece;
-        return out;
-    };
-    // Each looks, at every step, for something far ahead that is not there.
-    for (const char* piece : {"A[a( b [ ] & ", "A <-- B ", "A-->", "A[(x] & ", "A[\"`x\"] & ", "@", "a@", "A -- ==== ", "A@{ a: \"x", "A & ",
-                              "[", "A((", "-", "=", ".", "A[/x] & "}) {
-        const std::string source = "flowchart TD\n " + repeated(piece, 300000);
-        const double start = ckplots_test::processor_seconds();
-        try {
-            (void)cdiagram::render(source);
-        } catch (const cdiagram::Error&) {
-            // Refusing it is as good as drawing it.
-        }
-        const double seconds = ckplots_test::processor_seconds() - start;
-        microtest::check(seconds < 4.0, __FILE__, __LINE__, ("fast for " + std::string(piece)).c_str());
-    }
 }

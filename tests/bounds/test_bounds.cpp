@@ -9,8 +9,8 @@
 // refusal before any geometry is built. Each limit is checked just past
 // its edge, and at its edge where the edge itself is cheap to render.
 //
-// These cases run in their own CTest entry with a short TIMEOUT, so a lost
-// bound shows up as a timeout instead of a stalled suite.
+// How long that takes is counted in steps, not in seconds (work_count.hpp), so
+// a busy machine does not matter.
 #include <string>
 
 #include <cworks/app_error.hpp>
@@ -21,29 +21,30 @@
 #include "work_meter.hpp"
 
 using cdiagram::render;
+using ckplots_bounds::Work;
+using ckplots_bounds::work_of;
 
 namespace {
 
-/// Seconds any single refusal below may take. The refusals happen before
-/// layout, so they take milliseconds; the margin is for a loaded CI runner.
-constexpr double kFastSeconds = 5.0;
+constexpr double kRefuse = 25.0;  ///< million steps for a refusal, which comes before the layout
+constexpr double kDraw = 500.0;   ///< and for a drawing
 
 /// Render `source` and return the structured refusal, checking that it was a
 /// cdiagram::Error and that it arrived quickly. An accepted source returns
 /// an AppError whose code is not ValidationFailed, which fails the caller.
 cworks::AppError refusal(const std::string& source) {
-    const double started = ckplots_bounds::processor_seconds();
     cworks::AppError out;
     bool thrown = false;
-    try {
-        (void)render(source);
-    } catch (const cdiagram::Error& e) {
-        thrown = true;
-        if (e.structured() != nullptr) out = *e.structured();
-    }
-    const double elapsed = ckplots_bounds::processor_seconds() - started;
+    const Work work = work_of([&] {
+        try {
+            (void)render(source);
+        } catch (const cdiagram::Error& e) {
+            thrown = true;
+            if (e.structured() != nullptr) out = *e.structured();
+        }
+    });
     CHECK(thrown);
-    CHECK(elapsed < kFastSeconds);
+    CHECK(work.megasteps < kRefuse);
     return out;
 }
 
@@ -142,10 +143,7 @@ TEST_CASE("bounds: ten thousand Gantt tasks, packed into rows or drawn as marker
         markers += "Mark :vert, " + start + "0d\n";
     }
     for (const std::string& source : {packed, markers}) {
-        const double started = ckplots_bounds::processor_seconds();
-        CHECK(render(source).height > 0.0);
-        const double elapsed = ckplots_bounds::processor_seconds() - started;
-        CHECK(elapsed < kFastSeconds);
+        CHECK(work_of([&] { CHECK(render(source).height > 0.0); }).megasteps < kDraw);
     }
 }
 
@@ -157,10 +155,7 @@ TEST_CASE("bounds: a Gantt chart whose tasks all wait for all others") {
         source += "T :" + id + ", after" + ids + ", 1d\n";
         ids += " " + id;
     }
-    const double started = ckplots_bounds::processor_seconds();
-    CHECK(render(source).height > 0.0);
-    const double elapsed = ckplots_bounds::processor_seconds() - started;
-    CHECK(elapsed < kFastSeconds);
+    CHECK(work_of([&] { CHECK(render(source).height > 0.0); }).megasteps < kDraw);
 }
 
 TEST_CASE("bounds: a layered graph has at most 1024 nodes") {
@@ -202,16 +197,16 @@ std::string repeated(int count, Piece piece) {
     return out;
 }
 
-/// Rendering `source` ends in time, whether with a picture or a refusal.
+/// Rendering `source` ends soon, whether with a picture or a refusal.
 void check_quick(const std::string& source) {
-    const double started = ckplots_bounds::processor_seconds();
-    try {
-        (void)render(source);
-    } catch (const cdiagram::Error&) {
-        // Refused; what counts here is that it did not take long.
-    }
-    const double elapsed = ckplots_bounds::processor_seconds() - started;
-    CHECK(elapsed < kFastSeconds);
+    const Work work = work_of([&] {
+        try {
+            (void)render(source);
+        } catch (const cdiagram::Error&) {
+            // Refused; what counts here is that it did not take much.
+        }
+    });
+    CHECK(work.megasteps < kDraw);
 }
 
 } // namespace

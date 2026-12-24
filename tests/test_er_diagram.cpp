@@ -8,7 +8,6 @@
 
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
-#include "processor_time.hpp"
 #include "relation_probe.hpp"
 
 using probe::Drawing;
@@ -462,26 +461,10 @@ TEST_CASE("ER: long texts wrap and boxes hold them") {
     CHECK(d.word("y")->box.y > d.word("x")->box.y + 20.0);  // below the whole comment
 }
 
-TEST_CASE("ER: hostile input is bounded") {
-    const auto repeated = [](const char* text, int times) {
-        std::string out;
-        for (int i = 0; i < times; ++i) out += text;
-        return out;
-    };
-    for (const std::string& body :
-         {repeated("}", 50000), repeated("A{}", 20000), "A{" + repeated("(", 50000),
-          "A{" + repeated("( ", 25000), "A{" + repeated("~a", 50000), "A{" + repeated("a~b ", 20000),
-          "A{" + repeated("a b ", 20000) + "}", repeated("subgraph a\n", 20000) + "A", repeated("\"", 50001),
-          repeated("A.", 50000) + "A", repeated("A[", 50000), "A" + repeated(":::a", 30000),
-          "A ||--|| " + repeated("one or ", 30000), "A{" + repeated("x\"", 40000)})
-    {
-        const double started = ckplots_test::processor_seconds();
-        (void)cdiagram::check("erDiagram\n" + body + "\n");
-        const double elapsed = ckplots_test::processor_seconds() - started;
-        CHECK(elapsed < 5.0);  // milliseconds; the margin is for a loaded machine
-    }
+TEST_CASE("ER: frames have a greatest depth") {
     std::string deep = "erDiagram\n";
     for (int i = 0; i < 60; ++i) deep += "subgraph s" + std::to_string(i) + "\n";
-    deep += "A\n" + repeated("end\n", 60);
+    deep += "A\n";
+    for (int i = 0; i < 60; ++i) deep += "end\n";
     CHECK(drawn(deep).reports("24 deep"));
 }

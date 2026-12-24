@@ -30,8 +30,8 @@ jobs:
         script: |
           ctest --test-dir "$TMPDIR/build" --output-on-failure --parallel 4
   # The same tests with the compiler's memory and undefined-behaviour checks,
-  # and the fuzz targets' fixed inputs. Without the timing tests: checked code is
-  # several times slower.
+  # and the fuzz targets' fixed inputs. Without the tests of the limits: checked
+  # code takes more steps and more memory.
   - name: memory-checks
     runs_on: [linux]
     needs: [build-test]

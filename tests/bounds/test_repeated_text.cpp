@@ -22,12 +22,12 @@ using ckplots_bounds::work_of;
 
 namespace {
 
-constexpr double kSeconds = 5.0;      ///< it takes a tenth of this
-constexpr double kShort = 0.5;        ///< for what takes some milliseconds, and a second or two when it looks twice
+constexpr double kMegasteps = 100.0;  ///< million steps for the picture and its SVG
+constexpr double kFew = 40.0;         ///< for what takes some hundreds when it looks twice
 constexpr double kMegabytes = 150.0;  ///< for the picture and its SVG
 
 /// `source` is drawn and written as SVG within the limits; its notes.
-std::string check_drawn(const std::string& source, double seconds = kSeconds) {
+std::string check_drawn(const std::string& source, double most = kMegasteps) {
     CHECK(source.size() <= 65536);
     cworks::Diagnostics said;
     cdiagram::RenderOptions options;
@@ -35,7 +35,7 @@ std::string check_drawn(const std::string& source, double seconds = kSeconds) {
     std::size_t size = 0;
     const Work work = work_of([&] { size = cplot::SvgRenderer().render(cdiagram::render(source, options)).size(); });
     CHECK(size > 0);
-    CHECK(work.seconds < seconds);
+    CHECK(work.megasteps < most);
     CHECK(work.megabytes < kMegabytes);
     std::string notes;
     for (const cworks::Diagnostic& one : said) notes += one.message + "\n";
@@ -119,7 +119,7 @@ TEST_CASE("bounds: the text of a packet field that covers a thousand rows") {
 }
 
 TEST_CASE("bounds: a comment in a label that never ends") {
-    (void)check_drawn("flowchart LR\na[\"" + repeated(15000, [](int) { return std::string("<!--"); }) + "\"]", kShort);
+    (void)check_drawn("flowchart LR\na[\"" + repeated(15000, [](int) { return std::string("<!--"); }) + "\"]", kFew);
 }
 
 TEST_CASE("bounds: a thousand nodes aligned one to the next") {
@@ -129,6 +129,6 @@ TEST_CASE("bounds: a thousand nodes aligned one to the next") {
                 const std::string to = i + 1 < 1000 ? name(i + 1) : closed ? name(0) : "";
                 return to.empty() ? std::string() : "    " + name(i) + ": {align: {to: " + to + ", axis: x}}\n";
             }) + "---\nflowchart LR\n" + names(1000, "\n");
-        CHECK_EQ(check_drawn(source, kShort).find("circular alignment") != std::string::npos, closed);
+        CHECK_EQ(check_drawn(source, kFew).find("circular alignment") != std::string::npos, closed);
     }
 }

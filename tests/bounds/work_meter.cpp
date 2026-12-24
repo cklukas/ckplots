@@ -4,6 +4,7 @@
 #include "work_meter.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <new>
 
@@ -60,5 +61,10 @@ namespace ckplots_bounds {
 std::size_t heap_in_use() { return in_use.load(); }
 std::size_t heap_peak() { return peak.load(); }
 void reset_peak() { peak.store(in_use.load()); }
+
+void show(const Work& work) {
+    if (std::getenv("CKPLOTS_SHOW_WORK") == nullptr) return;
+    std::fprintf(stderr, "    %.3f million steps, %.1f MB\n", work.megasteps, work.megabytes);
+}
 
 } // namespace ckplots_bounds

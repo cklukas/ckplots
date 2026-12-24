@@ -1,17 +1,17 @@
-// ckplots — what a call takes: time, and memory from the heap
+// ckplots — what a call takes: steps, and memory from the heap
 // SPDX-FileCopyrightText: 2026 Dr. Christian Klukas
 // SPDX-License-Identifier: MIT
 //
 // The bounds tests replace the global operator new by one that keeps count
-// (work_meter.cpp). Unlike the time, the memory a call takes is the same on a
-// busy machine, so its limits can be close.
+// (work_meter.cpp), and count the steps of the library (work_count.hpp). Both
+// are the same on a busy machine, which the time is not.
 #pragma once
 
 #include <cstddef>
 #include <functional>
 #include <string>
 
-#include "processor_time.hpp"
+#include "work_count.hpp"
 
 namespace ckplots_bounds {
 
@@ -20,20 +20,22 @@ std::size_t heap_in_use();
 std::size_t heap_peak();
 void reset_peak();
 
-using ckplots_test::processor_seconds;
-
 struct Work {
-    double seconds = 0.0;    ///< of the processor, so other programs do not count
+    double megasteps = 0.0;  ///< million steps, see work_count.hpp
     double megabytes = 0.0;  ///< the most that was in use at one time, beyond what was before
 };
+
+/// Prints `work` when CKPLOTS_SHOW_WORK is set.
+void show(const Work& work);
 
 inline Work work_of(const std::function<void()>& call) {
     const std::size_t before = heap_in_use();
     reset_peak();
-    const double started = processor_seconds();
+    start_count();
     call();
-    return {processor_seconds() - started,
-            static_cast<double>(heap_peak() - before) / 1e6};
+    const Work work{megasteps(), static_cast<double>(heap_peak() - before) / 1e6};
+    show(work);
+    return work;
 }
 
 /// `count` pieces made by `piece(i)`, one after the other.

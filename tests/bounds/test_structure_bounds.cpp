@@ -22,9 +22,8 @@ using ckplots_bounds::work_of;
 
 namespace {
 
-/// Of the processor. It takes less than a second; the rest is for slower
-/// machines, and for a build with sanitizers.
-constexpr double kDenseSeconds = 8.0;
+/// Million steps for one drawing.
+constexpr double kDenseMegasteps = 11000.0;
 constexpr double kDenseMegabytes = 150.0;
 
 /// `count` pairs of numbers below `among`, always the same ones.
@@ -43,7 +42,7 @@ std::string pairs(int count, int among, Line line) {
     return out;
 }
 
-/// `source` is drawn, in time; its notes, and what refuses it.
+/// `source` is drawn, with bounded work; its notes, and what refuses it.
 std::string check_soon(const std::string& source) {
     cworks::Diagnostics said;
     cdiagram::RenderOptions options;
@@ -56,7 +55,7 @@ std::string check_soon(const std::string& source) {
             notes = std::string("refused: ") + error.what() + "\n";
         }
     });
-    CHECK(work.seconds < kDenseSeconds);
+    CHECK(work.megasteps < kDenseMegasteps);
     CHECK(work.megabytes < kDenseMegabytes);
     for (const cworks::Diagnostic& one : said) notes += one.message + "\n";
     return notes;

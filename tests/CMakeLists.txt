@@ -16,20 +16,38 @@ add_test(NAME ckplots COMMAND ckplots_tests)
 set_tests_properties(ckplots PROPERTIES
     ENVIRONMENT "CDIAGRAM_GOLDEN_DIR=${CMAKE_CURRENT_SOURCE_DIR}/golden;MICROTEST_TRACE=1")
 
-# Input bounds run on their own with a short timeout: a lost bound turns a
-# refusal into a run of minutes, which should fail here, not stall the suite.
+# The tests of the library's limits do not measure time, which depends on the
+# machine and on what else it does. They count steps: a second copy of the
+# library calls a counter in every branch (bounds/work_count.hpp), optimized
+# alike in every build, or a debug build would count twice as many. Microsoft's
+# compiler cannot count; there the same inputs run without.
+if(MSVC)
+    add_library(ckplots_counted INTERFACE)
+    target_link_libraries(ckplots_counted INTERFACE ckplots::ckplots)
+else()
+    add_library(ckplots_counted STATIC)
+    foreach(_part ckplots_base ckplots_cplot ckplots_cdiagram)
+        get_target_property(_sources ${_part} SOURCES)
+        target_sources(ckplots_counted PRIVATE ${_sources})
+        target_include_directories(ckplots_counted PUBLIC
+            $<TARGET_PROPERTY:${_part},INTERFACE_INCLUDE_DIRECTORIES>)
+    endforeach()
+    ckplots_target(ckplots_counted)
+    target_compile_options(ckplots_counted PRIVATE -O2 -fsanitize-coverage=trace-pc)
+    target_compile_definitions(ckplots_counted INTERFACE CKPLOTS_COUNTS_STEPS)
+endif()
+
 add_executable(ckplots_bounds_tests bounds/test_bounds.cpp bounds/test_chart_bounds.cpp
-    bounds/test_label_bounds.cpp bounds/test_layered_bounds.cpp bounds/test_layered_scene.cpp
-    bounds/test_structure_bounds.cpp bounds/test_repeated_text.cpp bounds/work_meter.cpp processor_time.cpp
-    test_main.cpp)
+    bounds/test_hostile_input.cpp bounds/test_label_bounds.cpp bounds/test_layered_bounds.cpp
+    bounds/test_layered_scene.cpp bounds/test_structure_bounds.cpp bounds/test_repeated_text.cpp
+    bounds/work_count.cpp bounds/work_meter.cpp test_main.cpp)
 target_include_directories(ckplots_bounds_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/cplot/src)
-target_link_libraries(ckplots_bounds_tests PRIVATE ckplots::ckplots)
+    ${PROJECT_SOURCE_DIR}/cplot/src ${PROJECT_SOURCE_DIR}/cdiagram/src)
+target_link_libraries(ckplots_bounds_tests PRIVATE ckplots_counted)
 ckplots_target(ckplots_bounds_tests)
 add_test(NAME ckplots_bounds COMMAND ckplots_bounds_tests)
-# Ten seconds; with sanitizers, on a machine that builds other things as well,
-# some minutes.
-set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 300 ENVIRONMENT "MICROTEST_TRACE=1")
+# The timeout is for a hang only, where the steps are not counted.
+set_tests_properties(ckplots_bounds PROPERTIES TIMEOUT 1800 ENVIRONMENT "MICROTEST_TRACE=1")
 
 # Every public header compiles on its own and without a warning under the
 # stricter settings a caller may use: one source file per header, with nothing

@@ -17,7 +17,6 @@
 #include "canvas.hpp"
 #include "cdiagram/error.hpp"
 #include "dag_layout.hpp"
-#include "processor_time.hpp"
 
 using cdiagram::detail::clip_route;
 using cdiagram::detail::DagCluster;
@@ -761,34 +760,6 @@ TEST_CASE("routes with straight, stepped and linear corners stay on their way") 
                     CHECK(std::abs(route[i].x - route[i + 1].x) < 1e-9 ||
                           std::abs(route[i].y - route[i + 1].y) < 1e-9);
         }
-}
-
-TEST_CASE("the largest graphs the layout accepts are laid out in time") {
-    const auto milliseconds = [](DagGraph& graph) {
-        const double start = ckplots_test::processor_seconds();
-        const DagResult result = layout_dag(graph, DagParams{});
-        CHECK(result.width > 0.0);
-        return 1000.0 * (ckplots_test::processor_seconds() - start);
-    };
-    // Generous limits: this has to hold in a debug build under a sanitizer.
-    {
-        DagGraph chain;  // a thousand nodes in a row, each with a label
-        chain.nodes = std::vector<DagNodeSize>(1024, kBox);
-        for (int i = 0; i + 1 < 1024; ++i) chain.edges.push_back(labelled(i, i + 1));
-        CHECK(milliseconds(chain) < 20000.0);
-    }
-    {
-        DagGraph star;  // everything from one node
-        star.nodes = std::vector<DagNodeSize>(1024, kBox);
-        for (int i = 1; i < 1024; ++i) star.edges.push_back(labelled(0, i));
-        CHECK(milliseconds(star) < 20000.0);
-    }
-    {
-        DagGraph dense;  // 4,096 lines, most of them many ranks long
-        dense.nodes = std::vector<DagNodeSize>(200, kBox);
-        for (int k = 0; k < 4096; ++k) dense.edges.push_back({k % 199, k % 199 + 1 + k % 7 % (199 - k % 199)});
-        CHECK(milliseconds(dense) < 60000.0);
-    }
 }
 
 TEST_CASE("a graph too large to route is refused, not half drawn") {

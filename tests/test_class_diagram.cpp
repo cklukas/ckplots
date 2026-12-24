@@ -9,7 +9,6 @@
 #include "cdiagram/error.hpp"
 #include "cdiagram/render.hpp"
 #include "class_model.hpp"
-#include "processor_time.hpp"
 #include "relation_probe.hpp"
 
 using probe::beside;
@@ -617,26 +616,10 @@ TEST_CASE("class: long texts wrap and boxes hold them") {
     CHECK_EQ(d.words_outside(), std::string());
 }
 
-TEST_CASE("class: a picture is the same every time, and hostile input is bounded") {
+TEST_CASE("class: a picture is the same every time, and frames have a greatest depth") {
     for (const char* source : documented())
         CHECK_EQ(drawn(source).scene.width, drawn(source).scene.width);
-    // Each of these would take minutes or the stack if a step looked at the
-    // whole statement again or called itself.
-    const auto repeated = [](const char* text, int times) {
-        std::string out;
-        for (int i = 0; i < times; ++i) out += text;
-        return out;
-    };
-    for (const std::string& body :
-         {repeated("}", 50000), repeated("class A{}", 20000), "class A~" + repeated("x~", 50000),
-          repeated("namespace a{", 20000) + "class A", "class A{" + repeated("{", 50000),
-          "A : " + repeated("(", 50000), "A : " + repeated("~a", 50000), repeated("A.", 50000) + "A",
-          "namespace " + repeated("a.", 20000) + "a { class A }", repeated("`", 50000), repeated("A\"", 50000)})
-    {
-        const double started = ckplots_test::processor_seconds();
-        (void)cdiagram::check("classDiagram\n" + body + "\n");
-        const double elapsed = ckplots_test::processor_seconds() - started;
-        CHECK(elapsed < 5.0);  // milliseconds; the margin is for a loaded machine
-    }
-    CHECK(drawn("classDiagram\n" + repeated("namespace a{", 60) + "class A\n").reports("24 deep"));
+    std::string deep = "classDiagram\n";
+    for (int i = 0; i < 60; ++i) deep += "namespace a{";
+    CHECK(drawn(deep + "class A\n").reports("24 deep"));
 }

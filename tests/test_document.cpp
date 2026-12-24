@@ -279,3 +279,12 @@ TEST_CASE("a line of a note is no title, whatever it begins with") {
              std::string("Real"));
     CHECK_EQ(title("stateDiagram-v2\n  note right of A\n  title Real\n  A --> B\n"), std::string("Real"));
 }
+
+TEST_CASE("a text may still hold brackets and end on a later line") {
+    const Document document("flowchart TD\nA[one (two)\nthree] --> B\nC[open\nD[\"x ] y\"] --> E\n",
+                            DiagramType::Flowchart, {});
+    REQUIRE(document.statements().size() == 4u);
+    CHECK_EQ(document.statements()[1].text, std::string("A[one (two)\nthree] --> B"));
+    CHECK_EQ(document.statements()[2].text, std::string("C[open"));
+    CHECK_EQ(document.statements()[3].text, std::string("D[\"x ] y\"] --> E"));
+}

@@ -24,7 +24,7 @@ using ckplots_bounds::work_of;
 
 namespace {
 
-constexpr double kSeconds = 8.0;  ///< it takes a tenth of this
+constexpr double kMegasteps = 2800.0;  ///< million steps for a picture and its SVG
 
 /// Why `source` is refused; nothing if it is drawn.
 std::string refusal(const std::string& source) {
@@ -38,7 +38,7 @@ std::string refusal(const std::string& source) {
             if (e.structured() != nullptr) why = e.structured()->summary;
         }
     });
-    CHECK(work.seconds < kSeconds);
+    CHECK(work.megasteps < kMegasteps);
     return why;
 }
 
@@ -97,7 +97,7 @@ void check_lean(const std::string& source) {
     const Work work = work_of([&] { size = cplot::SvgRenderer().render(cdiagram::render(source)).size(); });
     CHECK(size > 10000000);
     CHECK(work.megabytes < 4.5 * static_cast<double>(size) / 1e6);
-    CHECK(work.seconds < kSeconds);
+    CHECK(work.megasteps < kMegasteps);
 }
 
 } // namespace

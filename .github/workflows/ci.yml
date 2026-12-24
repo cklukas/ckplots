@@ -115,7 +115,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all"
       - name: Build
         run: cmake --build "$RUNNER_TEMP/build" --parallel 4
-      # Without the timing tests: checked code is several times slower.
+      # Without the tests of the limits: checked code takes more steps and memory.
       - name: Test
         run: ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure --parallel 4 --exclude-regex bounds
       - name: Look for failing inputs

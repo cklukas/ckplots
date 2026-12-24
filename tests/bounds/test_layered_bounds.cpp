@@ -4,7 +4,7 @@
 //
 // A few hundred bytes can ask a layered layout for a lot: `a & b --> c & d` is
 // four edges, a link across many ranks bends in each of them, and every bend
-// lies in as many frames as there are around it. The time must follow the
+// lies in as many frames as there are around it. The work must follow the
 // bends alone, not the bends times the frames, and a text that a link writes
 // once must not be laid out and kept for each of its edges.
 #include <cstdint>
@@ -17,32 +17,30 @@
 #include "cdiagram/render.hpp"
 #include "work_meter.hpp"
 
+using ckplots_bounds::Work;
+using ckplots_bounds::work_of;
+
 namespace {
 
-/// Generous, for a slow or a loaded machine: a desktop computer needs half a
-/// second at most, and needed more than all of this when the time followed the
-/// nesting.
-constexpr double kSoonSeconds = 8.0;
+/// Million steps for one drawing. It took more when the work followed the nesting.
+constexpr double kMegasteps = 1800.0;
 
 void check_soon(const std::string& source) {
-    const double started = ckplots_bounds::processor_seconds();
-    CHECK(cdiagram::render(source).height > 0.0);
-    const double elapsed = ckplots_bounds::processor_seconds() - started;
-    CHECK(elapsed < kSoonSeconds);
+    CHECK(work_of([&] { CHECK(cdiagram::render(source).height > 0.0); }).megasteps < kMegasteps);
 }
 
 /// Why `source` is refused; nothing if it is drawn.
 std::string refusal(const std::string& source) {
-    const double started = ckplots_bounds::processor_seconds();
     std::string why;
-    try {
-        (void)cdiagram::render(source);
-    } catch (const cdiagram::Error& e) {
-        CHECK(e.structured() != nullptr && e.structured()->is(cworks::ErrorCode::ValidationFailed));
-        if (e.structured() != nullptr) why = e.structured()->summary;
-    }
-    const double elapsed = ckplots_bounds::processor_seconds() - started;
-    CHECK(elapsed < kSoonSeconds);
+    const Work work = work_of([&] {
+        try {
+            (void)cdiagram::render(source);
+        } catch (const cdiagram::Error& e) {
+            CHECK(e.structured() != nullptr && e.structured()->is(cworks::ErrorCode::ValidationFailed));
+            if (e.structured() != nullptr) why = e.structured()->summary;
+        }
+    });
+    CHECK(work.megasteps < kMegasteps);
     return why;
 }
 

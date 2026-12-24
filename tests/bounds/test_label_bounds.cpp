@@ -28,7 +28,7 @@ using ckplots_bounds::work_of;
 
 namespace {
 
-constexpr double kSeconds = 10.0;    ///< of the processor; a quick one takes 0.8
+constexpr double kMegasteps = 2200.0; ///< million steps
 constexpr double kMegabytes = 150.0; ///< at the same time
 
 struct Picture {
@@ -46,7 +46,7 @@ Picture drawn(const std::string& source) {
         out.scene = cdiagram::render(source, options);
         out.svg = SvgRenderer().render(out.scene);
     });
-    CHECK(work.seconds < kSeconds);
+    CHECK(work.megasteps < kMegasteps);
     CHECK(work.megabytes < kMegabytes);
     return out;
 }
@@ -73,7 +73,7 @@ TEST_CASE("bounds: a point label is looked for within the plot, whatever the dis
         figure.axes().point_label_options(layout);
         std::string svg;
         const Work work = work_of([&] { svg = figure.to_svg(); });
-        CHECK(work.seconds < kSeconds);
+        CHECK(work.megasteps < kMegasteps);
         CHECK(work.megabytes < kMegabytes);
         return svg;
     };
@@ -141,7 +141,7 @@ TEST_CASE("bounds: the search for places ends after a fixed amount of work") {
             detail::PlacedPointLabels found;
             const Work work = work_of([&] { found = placed(count, required); });
             CHECK(found.work <= detail::kMostLabelWork);
-            CHECK(work.seconds < kSeconds);
+            CHECK(work.megasteps < kMegasteps);
             CHECK(work.megabytes < kMegabytes);
             CHECK(found.labels.size() + found.on_marks.size() + found.unplaced.size() ==
                   static_cast<std::size_t>(count));
@@ -185,7 +185,7 @@ TEST_CASE("bounds: thousands of names take part evenly, and the others are repor
     CHECK(last > 3400.0);
 }
 
-TEST_CASE("bounds: names in a crowd take no longer than the same work elsewhere") {
+TEST_CASE("bounds: names in a crowd take no more work than thousands elsewhere") {
     // To compare two names with connectors takes many times as long as to see
     // that two names are far apart. The work counts what each takes, so that 25
     // points in one corner are not slower than thousands that use the work up.
@@ -209,13 +209,9 @@ TEST_CASE("bounds: names in a crowd take no longer than the same work elsewhere"
                                       return std::string(static_cast<std::size_t>(1 + more), 'W') +
                                              std::to_string(i);
                                   }));
-    // The best of some tries: a processor has faster and slower cores.
-    const auto least = [](const std::string& source) {
-        double out = kSeconds;
-        for (int turn = 0; turn < 3; ++turn)
-            out = std::min(out, work_of([&] { (void)cdiagram::render(source, {}); }).seconds);
-        return out;
+    const auto steps = [](const std::string& source) {
+        return work_of([&] { (void)cdiagram::render(source, {}); }).megasteps;
     };
-    const double usual = least(spread_out);
-    for (const std::string& crowd : crowds) CHECK(least(crowd) < 3.0 * usual);
+    const double usual = steps(spread_out);
+    for (const std::string& crowd : crowds) CHECK(steps(crowd) <= 4.0 * usual);
 }

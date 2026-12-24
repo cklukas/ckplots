@@ -28,19 +28,15 @@ using namespace cplot;
 
 namespace {
 
-constexpr double kFastSeconds = 5.0; ///< a refusal, with a margin for a busy machine
-constexpr double kDrawSeconds = 30.0;
+constexpr double kRefuse = 25.0; ///< million steps for a refusal
+constexpr double kDraw = 250.0;  ///< and for a drawing
 
-double seconds(const std::function<void()>& work) {
-    const double started = ckplots_bounds::processor_seconds();
-    work();
-    return ckplots_bounds::processor_seconds() - started;
-}
+double megasteps(const std::function<void()>& work) { return ckplots_bounds::work_of(work).megasteps; }
 
 /// Building the figure fails with a reason that mentions `needle`, quickly.
 void check_refused(const std::function<void(Figure&)>& build, const std::string& needle) {
     std::string why = "drawn";
-    const double took = seconds([&] {
+    const double took = megasteps([&] {
         try {
             Figure figure;
             build(figure);
@@ -50,7 +46,7 @@ void check_refused(const std::function<void(Figure&)>& build, const std::string&
         }
     });
     CHECK(why.find(needle) != std::string::npos);
-    CHECK(took < kFastSeconds);
+    CHECK(took < kRefuse);
 }
 
 /// Why a diagram is not drawn; "drawn" when it is.
@@ -80,7 +76,7 @@ TEST_CASE("bounds: a histogram has at most 100000 bins") {
     check_refused([&](Figure& f) { f.axes().histogram(data).bin_width(1e-300); }, "bins");
     Figure figure;
     figure.axes().histogram(data, static_cast<int>(kMaxHistogramBins));
-    CHECK(seconds([&] { (void)figure.build_scene(); }) < kDrawSeconds);
+    CHECK(megasteps([&] { (void)figure.build_scene(); }) < kDraw);
 }
 
 TEST_CASE("bounds: a histogram of far-apart values picks a number of bins it can draw") {
@@ -91,7 +87,7 @@ TEST_CASE("bounds: a histogram of far-apart values picks a number of bins it can
     data.push_back(1e12);
     Figure figure;
     figure.axes().histogram(data);
-    CHECK(seconds([&] { (void)figure.build_scene(); }) < kDrawSeconds);
+    CHECK(megasteps([&] { (void)figure.build_scene(); }) < kDraw);
 }
 
 TEST_CASE("bounds: a contour plot has at most 1000 levels") {
@@ -112,12 +108,12 @@ TEST_CASE("bounds: tick counts are held to what an axis can show") {
         figure.axes().y_axis().target_tick_count(count).log10();
         figure.axes().y_axis().range(1e-100, 1e100);
         figure.axes().line({0.5}, {1.0});
-        CHECK(seconds([&] {
+        CHECK(megasteps([&] {
                   try {
                       (void)figure.build_scene();
                   } catch (const Error&) { // the zero has no place on the log axis
                   }
-              }) < kFastSeconds);
+              }) < kRefuse);
     }
 }
 
@@ -146,7 +142,7 @@ TEST_CASE("bounds: labels are placed beside lines that run far out of the plot")
         y.push_back(i % 2 == 0 ? -1e100 : 1e100);
     }
     for (const bool steps : {false, true}) {
-        const double took = seconds([&] {
+        const double took = megasteps([&] {
             Figure figure;
             figure.size(480, 360);
             Axes& axes = figure.axes();
@@ -158,11 +154,11 @@ TEST_CASE("bounds: labels are placed beside lines that run far out of the plot")
             axes.y_axis().range(0.0, 1.0);
             CHECK(figure.to_svg().size() < 4000000u);
         });
-        CHECK(took < kDrawSeconds);
+        CHECK(took < kDraw);
     }
 }
 
-TEST_CASE("bounds: large categorical data takes time in proportion") {
+TEST_CASE("bounds: large categorical data takes few steps") {
     constexpr std::size_t kCount = 40000;
     std::vector<std::string> names;
     std::vector<double> values;
@@ -174,10 +170,10 @@ TEST_CASE("bounds: large categorical data takes time in proportion") {
     figure.axes().bar(names, values).stacked(true);
     figure.axes().bar(names, values).stacked(true);
     figure.axes().waterfall(names, values);
-    CHECK(seconds([&] { (void)figure.build_scene(); }) < kDrawSeconds);
+    CHECK(megasteps([&] { (void)figure.build_scene(); }) < kDraw);
 }
 
-TEST_CASE("bounds: one contour line through a large grid is chained in linear time") {
+TEST_CASE("bounds: one contour line through a large grid is chained in few steps") {
     // A spiral-like ridge: the line at level zero visits most cells once.
     constexpr std::size_t kSide = 600;
     std::vector<double> at, z;
@@ -192,16 +188,16 @@ TEST_CASE("bounds: one contour line through a large grid is chained in linear ti
     Figure figure;
     const std::vector<double> level{0.0};
     figure.axes().contour(at, at, z, kSide, kSide).levels(level);
-    CHECK(seconds([&] { (void)figure.build_scene(); }) < kDrawSeconds);
+    CHECK(megasteps([&] { (void)figure.build_scene(); }) < kDraw);
 }
 
-TEST_CASE("bounds: wide treemaps and busy sankey nodes take time in proportion") {
+TEST_CASE("bounds: a treemap of thousands of tiles, and thousands of flows into one sankey node") {
     TreemapChart tiles;
     for (int i = 0; i < 20000; ++i)
         tiles.roots.push_back({"n" + std::to_string(i), "n", 1.0 + i % 5, {}, {}, 0});
     Figure treemap;
     treemap.treemap(tiles);
-    CHECK(seconds([&] { (void)treemap.build_scene(); }) < kDrawSeconds);
+    CHECK(megasteps([&] { (void)treemap.build_scene(); }) < kDraw);
 
     SankeyChart flows;
     flows.node("hub", "hub");
@@ -211,7 +207,8 @@ TEST_CASE("bounds: wide treemaps and busy sankey nodes take time in proportion")
     }
     Figure sankey;
     sankey.sankey(flows);
-    CHECK(seconds([&] { (void)sankey.build_scene(); }) < kDrawSeconds);
+    // Twice the flows into one node take four times the steps.
+    CHECK(megasteps([&] { (void)sankey.build_scene(); }) < 3500.0);
 }
 
 TEST_CASE("bounds: a treemap has at most 64 levels") {
@@ -307,6 +304,6 @@ TEST_CASE("bounds: long texts are measured, not suffered") {
         Figure figure;
         figure.axes().title(label).subtitle(label).x_label(label).y_label(label);
         figure.axes().bar({label, "b"}, {1.0, 2.0}).label(label);
-        CHECK(seconds([&] { (void)figure.build_scene(); }) < kDrawSeconds);
+        CHECK(megasteps([&] { (void)figure.build_scene(); }) < 1600.0);
     }
 }

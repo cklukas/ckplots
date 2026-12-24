@@ -9,7 +9,6 @@
 // input being tried is kept in a file in the working directory, named after the
 // program, so after a crash the file holds what caused it.
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -22,14 +21,19 @@
 #include <system_error>
 #include <vector>
 
+#include "bounds/work_count.hpp"
+
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
 
 namespace {
 
 /// Holds the input being tried. Each program has its own: they run side by side.
 std::filesystem::path current_file = "smoke-input.bin";
-/// No input may take this long: a small input that does is a finding too.
-constexpr double kSlowSeconds = 20.0;
+/// Million steps for the input that took the most.
+double most_taken = 0.0;
+/// No input may take this many million steps (work_count.hpp): a small input
+/// that does is a finding too.
+constexpr double kMegasteps = 100.0;
 
 /// Numbers with a fixed recipe (splitmix64): std::mt19937's distributions are
 /// not the same on every platform.
@@ -58,7 +62,7 @@ bool run(const std::string& input) {
         std::ofstream out(current_file, std::ios::binary);
         out << input;
     }
-    const auto started = std::chrono::steady_clock::now();
+    ckplots_bounds::start_count();
     try {
         LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t*>(input.data()), input.size());
     } catch (const std::exception& error) {
@@ -66,11 +70,11 @@ bool run(const std::string& input) {
                      error.what(), current_file.string().c_str());
         std::exit(1); // the file is kept
     }
-    const double took =
-        std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    if (took < kSlowSeconds) return true;
-    std::fprintf(stderr, "an input of %zu bytes took %.1f s; it is in %s\n", input.size(), took,
-                 current_file.string().c_str());
+    const double took = ckplots_bounds::megasteps();
+    most_taken = std::max(most_taken, took);
+    if (took < kMegasteps) return true;
+    std::fprintf(stderr, "an input of %zu bytes took %.0f million steps; it is in %s\n", input.size(),
+                 took, current_file.string().c_str());
     return false;
 }
 
@@ -146,5 +150,6 @@ int main(int argc, char** argv) {
         good = run(mutate(seeds[random.below(seeds.size())], seeds, random)) && good;
     std::error_code left_behind; // by a virus scanner that still reads it, say
     std::filesystem::remove(current_file, left_behind);
+    std::printf("the input that took the most: %.1f million steps\n", most_taken);
     return good ? 0 : 1;
 }
