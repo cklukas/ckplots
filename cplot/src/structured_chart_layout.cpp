@@ -6,6 +6,8 @@
 #include "internal.hpp"
 #include "label_layout.hpp"
 #include "reach.hpp"
+#include "ribbon_stack.hpp"
+#include "sankey_names.hpp"
 #include "text_block.hpp"
 
 #include <algorithm>
@@ -1015,38 +1017,37 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
 
     // Ribbons attach to a node in slots stacked from its top, ordered by the
     // partner node's position so ribbons sharing a node never cross each other.
-    const auto ordered_links = [&](const std::vector<std::size_t>& links, bool by_target) {
-        std::vector<std::size_t> order = links;
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-            const int partner_a = by_target ? model.links[a].target : model.links[a].source;
-            const int partner_b = by_target ? model.links[b].target : model.links[b].source;
-            return y[static_cast<std::size_t>(partner_a)] < y[static_cast<std::size_t>(partner_b)];
-        });
-        return order;
-    };
-    // Where the slot of `link` starts among `links`, the ribbons at one node:
-    // below all that come before it in ordered_links(). Added up without
-    // sorting them, since this is asked for every ribbon in every pass and a
-    // node can have thousands.
-    const auto slot_offset = [&](const std::vector<std::size_t>& links, bool by_target,
-                                 std::size_t link) {
-        const auto partner_y = [&](std::size_t index) {
-            return y[static_cast<std::size_t>(by_target ? model.links[index].target
-                                                        : model.links[index].source)];
-        };
-        const double own_y = partner_y(link);
-        double offset = 0.0;
-        bool earlier = true;
-        for (const std::size_t candidate : links) {
-            if (candidate == link) {
-                earlier = false;
-                continue;
-            }
-            const double other_y = partner_y(candidate);
-            if (other_y < own_y || (earlier && other_y == own_y))
-                offset += model.links[candidate].value * scale;
+    std::vector<RibbonStack> stacked_in(node_count), stacked_out(node_count);
+    // The place of each link in the stacks of its two nodes.
+    std::vector<std::size_t> place_in(model.links.size()), place_out(model.links.size());
+    for (std::size_t node = 0; node < node_count; ++node) {
+        for (std::size_t i = 0; i < incoming[node].size(); ++i) {
+            const SankeyModel::Link& link = model.links[incoming[node][i]];
+            stacked_in[node].add(link.value * scale, y[static_cast<std::size_t>(link.source)]);
+            place_in[incoming[node][i]] = i;
         }
-        return offset;
+        for (std::size_t i = 0; i < outgoing[node].size(); ++i) {
+            const SankeyModel::Link& link = model.links[outgoing[node][i]];
+            stacked_out[node].add(link.value * scale, y[static_cast<std::size_t>(link.target)]);
+            place_out[outgoing[node][i]] = i;
+        }
+    }
+    const auto source_slot = [&](std::size_t link) {
+        const std::size_t node = static_cast<std::size_t>(model.links[link].source);
+        return stacked_out[node].above(place_out[link]);
+    };
+    const auto target_slot = [&](std::size_t link) {
+        const std::size_t node = static_cast<std::size_t>(model.links[link].target);
+        return stacked_in[node].above(place_in[link]);
+    };
+    // Tells the nodes at the other ends of its ribbons where a node is now.
+    const auto announce = [&](std::size_t node) {
+        for (const std::size_t link : incoming[node])
+            stacked_out[static_cast<std::size_t>(model.links[link].source)].move(place_out[link],
+                                                                                 y[node]);
+        for (const std::size_t link : outgoing[node])
+            stacked_in[static_cast<std::size_t>(model.links[link].target)].move(place_in[link],
+                                                                                y[node]);
     };
 
     // Relaxation in the d3-sankey/Mermaid layout model: every node is pulled
@@ -1064,18 +1065,18 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         for (const std::size_t link : attached) {
             const std::size_t partner = static_cast<std::size_t>(
                 by_incoming ? model.links[link].source : model.links[link].target);
-            const std::vector<std::size_t>& partner_links =
-                by_incoming ? outgoing[partner] : incoming[partner];
             const double partner_slot =
-                y[partner] + slot_offset(partner_links, by_incoming, link);
+                y[partner] + (by_incoming ? source_slot(link) : target_slot(link));
+            const double own_slot = by_incoming ? target_slot(link) : source_slot(link);
             const double span = static_cast<double>(
                 model.rank[static_cast<std::size_t>(model.links[link].target)] -
                 model.rank[static_cast<std::size_t>(model.links[link].source)]);
             const double link_weight = model.links[link].value * span;
-            sum += (partner_slot - slot_offset(attached, !by_incoming, link)) * link_weight;
+            sum += (partner_slot - own_slot) * link_weight;
             weight += link_weight;
         }
         y[index] += (sum / weight - y[index]) * alpha;
+        announce(index);
     };
     const auto settle_column = [&](std::vector<int>& column) {
         std::stable_sort(column.begin(), column.end(), [&](int a, int b) {
@@ -1093,6 +1094,7 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
             y[index] = std::min(y[index], ceiling - height[index]);
             ceiling = y[index] - gap;
         }
+        for (const int node : column) announce(static_cast<std::size_t>(node));
     };
     // Crossing-minimisation relaxation reorders columns by position, so it runs
     // only in Auto mode; a value order is authoritative and must not be undone.
@@ -1113,14 +1115,22 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
     }
 
     std::vector<double> source_y(model.links.size()), target_y(model.links.size());
+    // The links of a node by the position of their other ends.
+    const auto ordered_links = [&](std::vector<std::size_t> links, int SankeyModel::Link::*partner) {
+        std::stable_sort(links.begin(), links.end(), [&](std::size_t a, std::size_t b) {
+            return y[static_cast<std::size_t>(model.links[a].*partner)] <
+                   y[static_cast<std::size_t>(model.links[b].*partner)];
+        });
+        return links;
+    };
     for (std::size_t node = 0; node < node_count; ++node) {
         double cursor = y[node];
-        for (const std::size_t link : ordered_links(outgoing[node], true)) {
+        for (const std::size_t link : ordered_links(outgoing[node], &SankeyModel::Link::target)) {
             source_y[link] = cursor;
             cursor += model.links[link].value * scale;
         }
         cursor = y[node];
-        for (const std::size_t link : ordered_links(incoming[node], false)) {
+        for (const std::size_t link : ordered_links(incoming[node], &SankeyModel::Link::source)) {
             target_y[link] = cursor;
             cursor += model.links[link].value * scale;
         }
@@ -1196,133 +1206,58 @@ Scene build_scene(const Figure& fig, const SankeyChart& chart) {
         panel.marks.emplace_back(std::in_place_type<RectItem>, RectItem{{x[node], y[node], node_width, height[node]}, style});
     }
 
-    // Labels: measured boxes, decluttered vertically, then drawn over a
-    // translucent backdrop so ribbons behind a label dim instead of clashing
+    // Names: measured boxes, moved apart vertically, then drawn over a
+    // translucent backdrop so ribbons behind a name dim instead of clashing
     // with it. One that had to leave its node is joined to it by a line.
     const TextMeasurer& measurer = default_text_measurer();
-    struct NodeLabel {
-        RectF box;
-        bool sink = false;   ///< stands left of its node
-        bool joined = false; ///< by a line, because it stands closer to another node
-        std::size_t node = 0;
-        std::string text;
-    };
     constexpr double kLabelPad = 2.0;
     constexpr double kNodeGap = 6.0;
-    std::vector<NodeLabel> labels;
+    std::vector<SankeyName> names;
     for (std::size_t node = 0; node < node_count; ++node) {
         const bool sink = static_cast<std::size_t>(model.rank[node]) + 1 == model.columns.size();
         const double label_x = sink ? x[node] - kNodeGap : x[node] + node_width + kNodeGap;
         // From the node to the edge of the canvas it points at.
         const double room = sink ? label_x - 4.0 : fig.width() - label_x - 4.0;
-        NodeLabel label;
-        label.text = shorten_text(chart.nodes[node].label, font, room, measurer);
-        if (label.text.empty()) continue;
-        const TextMetrics metrics = measurer.measure(label.text, font);
-        label.box = {sink ? label_x - metrics.width : label_x,
-                     y[node] + (height[node] - metrics.height) / 2.0, metrics.width,
-                     metrics.height};
-        label.sink = sink;
-        label.node = node;
-        labels.push_back(std::move(label));
+        SankeyName name;
+        name.text = shorten_text(chart.nodes[node].label, font, room, measurer);
+        if (name.text.empty()) continue;
+        const TextMetrics metrics = measurer.measure(name.text, font);
+        name.box = {sink ? label_x - metrics.width : label_x,
+                    y[node] + (height[node] - metrics.height) / 2.0, metrics.width,
+                    metrics.height};
+        name.sink = sink;
+        name.node = node;
+        names.push_back(std::move(name));
     }
-    const double highest = padding + title.height;
-    const double lowest = std::max(highest, fig.height() - 2.0);
-    const auto overlap_x = [](const RectF& a, const RectF& b) {
-        return std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x);
-    };
-    const auto overlap_y = [&](const RectF& a, const RectF& b) {
-        return std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y) + kLabelPad;
-    };
-    for (int iteration = 0; iteration < 60; ++iteration) {
-        bool moved = false;
-        for (std::size_t i = 0; i < labels.size(); ++i)
-            for (std::size_t j = i + 1; j < labels.size(); ++j) {
-                RectF& a = labels[i].box;
-                RectF& b = labels[j].box;
-                const double over = overlap_y(a, b);
-                if (overlap_x(a, b) <= 0.0 || over <= 0.0) continue;
-                const bool a_above = a.y + a.h / 2.0 <= b.y + b.h / 2.0;
-                RectF& upper = a_above ? a : b;
-                RectF& lower = a_above ? b : a;
-                // Half of the way each, and all of it for one at the edge.
-                const double up = std::clamp(over / 2.0 + 0.25, 0.0, std::max(0.0, upper.y - highest));
-                const double down =
-                    std::clamp(over + 0.5 - up, 0.0, std::max(0.0, lowest - lower.h - lower.y));
-                upper.y -= up;
-                lower.y += down;
-                moved = moved || up + down > 1e-6;
-            }
-        if (!moved) break;
-    }
-    const auto apart = [](const RectF& a, const RectF& b) {
-        return ckplots::math::hypot(std::max({0.0, a.x - (b.x + b.w), b.x - (a.x + a.w)}),
-                                    std::max({0.0, a.y - (b.y + b.h), b.y - (a.y + a.h)}));
-    };
-    const auto node_box = [&](std::size_t node) {
-        return RectF{x[node], y[node], node_width, height[node]};
-    };
-    const auto free_of_others = [&](const RectF& box, const NodeLabel& label) {
-        return std::none_of(labels.begin(), labels.end(), [&](const NodeLabel& other) {
-            return &other != &label && overlap_x(box, other.box) > 0.0 &&
-                   overlap_y(box, other.box) > 1e-6;
-        });
-    };
-    for (NodeLabel& label : labels) {
-        const double own = apart(label.box, node_box(label.node));
-        for (std::size_t other = 0; other < node_count && !label.joined; ++other)
-            label.joined = other != label.node && apart(label.box, node_box(other)) < own + 3.0;
-        if (!label.joined) continue;
-        // Farther from the node, where there is room, to give the line some
-        // way to go.
-        for (const double reach : {12.0, 8.0, 4.0}) {
-            RectF farther = label.box;
-            farther.x += label.sink ? -reach : reach;
-            if (farther.x < 4.0 || farther.x + farther.w > fig.width() - 4.0 ||
-                !free_of_others(farther, label))
-                continue;
-            label.box = farther;
-            break;
-        }
-    }
-    // Where they still touch there are too many: the smallest nodes give way.
-    std::vector<std::string> unplaced;
-    std::vector<std::size_t> by_size(labels.size());
-    for (std::size_t i = 0; i < by_size.size(); ++i) by_size[i] = i;
-    std::stable_sort(by_size.begin(), by_size.end(), [&](std::size_t a, std::size_t b) {
-        return height[labels[a].node] > height[labels[b].node];
-    });
-    std::vector<bool> shown(labels.size(), false);
-    for (const std::size_t i : by_size) {
-        shown[i] = std::none_of(by_size.begin(), by_size.end(), [&](std::size_t k) {
-            return shown[k] && overlap_x(labels[i].box, labels[k].box) > 0.0 &&
-                   overlap_y(labels[i].box, labels[k].box) > kLabelPad + 1e-6;
-        });
-        if (!shown[i]) unplaced.push_back(labels[i].text);
-    }
+    SankeyNodes nodes;
+    for (std::size_t node = 0; node < node_count; ++node)
+        nodes.boxes.push_back({x[node], y[node], node_width, height[node]});
+    nodes.columns = std::move(model.columns);
+    nodes.top = top;
+    nodes.bottom = fig.height() - 2.0;
+    nodes.width = fig.width();
+    std::vector<std::string> unplaced = place_sankey_names(names, nodes);
     ShapeStyle halo;
     halo.fill = theme.background.with_alpha(0.7);
     ShapeStyle connector;
     connector.stroke = theme.text_color.with_alpha(0.65);
     connector.stroke_width = 0.8;
     connector.cap = LineCap::Round;
-    for (std::size_t i = 0; i < labels.size(); ++i) {
-        if (!shown[i]) continue;
-        const NodeLabel& label = labels[i];
-        const double middle_y = label.box.y + label.box.h / 2.0;
-        TextItem item{{label.sink ? label.box.x + label.box.w : label.box.x, middle_y},
-                      label.text,
+    for (const SankeyName& name : names) {
+        const double middle_y = name.box.y + name.box.h / 2.0;
+        TextItem item{{name.sink ? name.box.x + name.box.w : name.box.x, middle_y},
+                      name.text,
                       font,
                       theme.text_color,
-                      label.sink ? HAlign::Right : HAlign::Left,
+                      name.sink ? HAlign::Right : HAlign::Left,
                       VAlign::Middle,
                       0.0};
-        if (label.joined) {
-            const Point from{label.sink ? x[label.node] - 1.0 : x[label.node] + node_width + 1.0,
-                             y[label.node] + height[label.node] / 2.0};
+        if (name.joined) {
+            const Point from{name.sink ? x[name.node] - 1.0 : x[name.node] + node_width + 1.0,
+                             y[name.node] + height[name.node] / 2.0};
             panel.over.emplace_back(
                 std::in_place_type<LineItem>,
-                LineItem{from, {item.pos.x - (label.sink ? -2.0 : 2.0), middle_y}, connector});
+                LineItem{from, {item.pos.x - (name.sink ? -2.0 : 2.0), middle_y}, connector});
         }
         panel.over.push_back(text_halo(item, measurer, kLabelPad, halo));
         panel.over.emplace_back(std::in_place_type<TextItem>, std::move(item));

@@ -11,6 +11,12 @@
   the description.
 - The regions of a ZenUML diagram carry the kinds of a sequence diagram
   (since 0.2.0).
+- Large Sankey diagrams are quick to draw: twice the flows take twice as long,
+  not four times. 10,000 flows into one node took 8 seconds and take less than a
+  tenth of one.
+- A Sankey diagram with more nodes than there is room for names shows more of
+  them. The largest nodes have their names, as before; of equal ones those that
+  can stay beside their node. Diagrams with room for all names look the same.
 
 ## 0.2.0 — 2026-12-23
 

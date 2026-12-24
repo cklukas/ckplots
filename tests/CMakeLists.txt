@@ -40,6 +40,7 @@ endif()
 add_executable(ckplots_bounds_tests bounds/test_bounds.cpp bounds/test_chart_bounds.cpp
     bounds/test_hostile_input.cpp bounds/test_label_bounds.cpp bounds/test_layered_bounds.cpp
     bounds/test_layered_scene.cpp bounds/test_structure_bounds.cpp bounds/test_repeated_text.cpp
+    bounds/test_sankey_bounds.cpp
     bounds/work_count.cpp bounds/work_meter.cpp test_main.cpp)
 target_include_directories(ckplots_bounds_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/cplot/src ${PROJECT_SOURCE_DIR}/cdiagram/src)

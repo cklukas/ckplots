@@ -191,24 +191,13 @@ TEST_CASE("bounds: one contour line through a large grid is chained in few steps
     CHECK(megasteps([&] { (void)figure.build_scene(); }) < kDraw);
 }
 
-TEST_CASE("bounds: a treemap of thousands of tiles, and thousands of flows into one sankey node") {
+TEST_CASE("bounds: a treemap of thousands of tiles") {
     TreemapChart tiles;
     for (int i = 0; i < 20000; ++i)
         tiles.roots.push_back({"n" + std::to_string(i), "n", 1.0 + i % 5, {}, {}, 0});
     Figure treemap;
     treemap.treemap(tiles);
     CHECK(megasteps([&] { (void)treemap.build_scene(); }) < kDraw);
-
-    SankeyChart flows;
-    flows.node("hub", "hub");
-    for (int i = 0; i < 3000; ++i) {
-        const std::string id = "n" + std::to_string(i);
-        flows.node(id, id).link(id, "hub", 1.0 + i % 3);
-    }
-    Figure sankey;
-    sankey.sankey(flows);
-    // Twice the flows into one node take four times the steps.
-    CHECK(megasteps([&] { (void)sankey.build_scene(); }) < 3500.0);
 }
 
 TEST_CASE("bounds: a treemap has at most 64 levels") {

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -527,6 +528,48 @@ TEST_CASE("sankey: names of thin nodes never touch, and lead to their own node")
         if (count == 6) CHECK(scene.unplaced_labels.empty());
         if (count == 26) CHECK(joined > 0u);
         if (count == 60) CHECK(!scene.unplaced_labels.empty());
+    }
+}
+
+TEST_CASE("sankey: with too many nodes, the largest are named, and equal ones where they stand") {
+    const auto drawn = [](int count, bool equal) {
+        SankeyChart chart;
+        chart.node("all", "Everything");
+        for (int i = 0; i < count; ++i) {
+            const std::string id = "part " + std::to_string(i);
+            chart.node(id, id);
+            // The sizes go up and down along the column, no two the same.
+            chart.link("all", id, equal ? 1.0 : 100.0 + (i * 37) % count);
+        }
+        Figure figure;
+        figure.size(640, 420).sankey(chart);
+        return figure.build_scene();
+    };
+    const auto parts = [](const Scene& scene) {
+        std::map<int, double> out; // the numbers of the named parts, and where the names are
+        for (const TextItem& text : chart_test::items<TextItem>(scene))
+            if (text.text != "Everything") out[std::stoi(text.text.substr(5))] = text.pos.y;
+        return out;
+    };
+    for (const int count : {101, 1009}) {
+        const Scene by_size = drawn(count, false);
+        const std::map<int, double> largest = parts(by_size);
+        CHECK(largest.size() >= 20u);
+        CHECK_EQ(largest.size() + by_size.unplaced_labels.size(), static_cast<std::size_t>(count));
+        // About 25 have room.
+        for (const auto& [part, y] : largest) CHECK((part * 37) % count >= count - 30);
+
+        const Scene same = drawn(count, true);
+        const std::map<int, double> spread = parts(same);
+        CHECK(spread.size() >= 20u);
+        // They follow each other as the nodes do, from the top to the bottom.
+        double before = 0.0;
+        for (const auto& [part, y] : spread) {
+            CHECK(y > before);
+            before = y;
+        }
+        CHECK(spread.begin()->first < count / 10);
+        CHECK(spread.rbegin()->first > count * 9 / 10);
     }
 }
 
