@@ -738,9 +738,13 @@ ResolvedAxes resolve_scales(const Axes& axes, const AxisDomains* shared = nullpt
     } else {
         r.x = make_numeric(axes.x_axis(), x_range);
     }
-    r.y = cat_y || !axes.y_axis().category_order().empty()
-              ? Scale::category(y_categories.names())
-              : make_numeric(axes.y_axis(), y_range);
+    // Not one conditional expression: when make_numeric refuses the values, Apple's
+    // Clang 21 with -O1 -fsanitize=address destroys the names it never made.
+    if (cat_y || !axes.y_axis().category_order().empty()) {
+        r.y = Scale::category(y_categories.names());
+    } else {
+        r.y = make_numeric(axes.y_axis(), y_range);
+    }
     if (any_y2) r.y2 = make_numeric(axes.y2_axis(), y2_range);
     // The secondary (top) x axis is always numeric and, like y2, is never
     // overridden by AxisDomains.
