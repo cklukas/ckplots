@@ -23,6 +23,7 @@ struct TextBlock {
     double line_height = 0.0;
     double width = 0.0;  ///< of the widest line
     double height = 0.0; ///< of all lines together
+    bool shortened = false; ///< whether it ends in an ellipsis for want of room
 
     bool empty() const { return lines.empty(); }
 };

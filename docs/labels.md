@@ -46,7 +46,8 @@ every kind of chart:
   picture and named in `Scene::unplaced_labels` and at the end of the
   description in the SVG file. A larger figure has room for more. The same
   holds for the entries of a legend beside the plot, whose last line says how
-  many there are, and for the tiles of a treemap.
+  many there are, for names that a legend cuts short, and for the tiles of a
+  treemap.
 
 `required_point_labels` looks for a place in the whole plot, not only near the
 point. The names in a quadrant chart and names given to bubbles are always

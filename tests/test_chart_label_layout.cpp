@@ -34,6 +34,21 @@ double off_disc(const RectF& box, Point center, double radius) {
     return std::hypot(center.x - std::clamp(center.x, box.x, box.x + box.w),
                       center.y - std::clamp(center.y, box.y, box.y + box.h)) - radius;
 }
+/// Whether a line runs through a box; looked at in steps of a quarter pixel.
+bool crosses(const std::vector<Point>& line, const RectF& box) {
+    for (std::size_t i = 1; i < line.size(); ++i) {
+        const Point a = line[i - 1];
+        const Point b = line[i];
+        const int steps = static_cast<int>(std::hypot(b.x - a.x, b.y - a.y) * 4.0) + 1;
+        for (int k = 0; k <= steps; ++k) {
+            const double t = static_cast<double>(k) / steps;
+            const double x = a.x + t * (b.x - a.x);
+            const double y = a.y + t * (b.y - a.y);
+            if (x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h) return true;
+        }
+    }
+    return false;
+}
 void inside(const RectF& a, const RectF& b) {
     CHECK(a.x >= b.x - 0.05);
     CHECK(a.y >= b.y - 0.05);
@@ -455,4 +470,27 @@ TEST_CASE("a boxed-in label leaves over a data line rather than being dropped") 
     const RectF box = text_boxes(roomy).at("a boxed-in name");
     CHECK(!walls_hit(roomy, box));
     CHECK(std::abs(box.y + box.h / 2 - 250) < 40);
+}
+
+TEST_CASE("point labels keep off a trend line") {
+    for (const FitKind fit : {FitKind::Linear, FitKind::Polynomial}) {
+        Figure figure;
+        figure.size(700, 440);
+        figure.axes()
+            .line({0, 1, 2, 3, 4, 5}, {1.0, 2.1, 2.9, 4.2, 5.1, 5.8})
+            .marker(Marker::Circle)
+            .trendline(fit)
+            .point_labels(true);
+        const Scene scene = figure.build_scene();
+        std::vector<Point> trend;
+        for (const auto& placed : collect_items(scene.root))
+            if (const auto* line = std::get_if<PolylineItem>(placed.item); line && !line->style.dash.lengths.empty())
+                trend = line->points;
+        REQUIRE(trend.size() >= 2u);
+        const auto boxes = text_boxes(scene);
+        for (const char* value : {"2.1", "2.9", "4.2", "5.1", "5.8"}) {
+            REQUIRE(boxes.contains(value));
+            CHECK(!crosses(trend, boxes.at(value)));
+        }
+    }
 }

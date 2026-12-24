@@ -441,3 +441,36 @@ TEST_CASE("radar: the outermost ring stands at or beyond the largest value") {
         named = named || text.text == "95";
     CHECK(named);
 }
+
+TEST_CASE("the numbers of a colour bar stay in the picture, however long they are") {
+    const double low = -1.13377e-7;
+    const double high = 98765.4321;
+    const std::vector<std::pair<std::string, std::function<void(Figure&)>>> charts{
+        {"heatmap", [&](Figure& f) {
+             f.axes().heatmap({"a", "b"}, {"r"}, {low, high}, 1, 2).colorbar(true);
+         }},
+        {"treemap", [&](Figure& f) {
+             TreemapChart c;
+             c.roots.push_back({"a", "a", 3.0, low, {}, 0});
+             c.roots.push_back({"b", "b", 2.0, high, {}, 0});
+             c.colorbar = true;
+             f.treemap(c);
+         }},
+        {"calendar", [&](Figure& f) {
+             CalendarChart c;
+             c.day(20000, low).day(20001, high);
+             c.colorbar = true;
+             f.calendar(c);
+         }},
+    };
+    for (const auto& [name, build] : charts) {
+        Figure figure;
+        figure.size(700, 400);
+        build(figure);
+        const Scene scene = figure.build_scene();
+        CHECK_EQ(name + ": " + text_outside(scene), name + ": ");
+        const std::string words = chart_test::all_text(scene);
+        CHECK(words.find("98765.4") != std::string::npos);
+        CHECK(words.find("1.13377") != std::string::npos);
+    }
+}

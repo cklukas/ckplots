@@ -148,8 +148,9 @@ TextBlock fit_text(const std::string& text, const Font& font, double max_width,
         if (break_lines(text, chars, smaller, max_width, max_lines, false, tm, lines))
             return block_of(std::move(lines), smaller, tm);
     }
-    if (!break_lines(text, chars, smaller, max_width, max_lines, true, tm, lines) &&
-        !lines.empty()) {
+    const bool shortened =
+        !break_lines(text, chars, smaller, max_width, max_lines, true, tm, lines) && !lines.empty();
+    if (shortened) {
         // What follows the last line is left out; the ellipsis says so.
         const double mark = tm.measure(kEllipsis, smaller).width;
         std::string& last = lines.back();
@@ -157,7 +158,9 @@ TextBlock fit_text(const std::string& text, const Font& font, double max_width,
             last = shorten_text(last, smaller, max_width - mark, tm);
         if (!last.ends_with(kEllipsis)) last += kEllipsis;
     }
-    return block_of(std::move(lines), smaller, tm);
+    TextBlock block = block_of(std::move(lines), smaller, tm);
+    block.shortened = shortened;
+    return block;
 }
 
 void add_text_block(std::vector<SceneItem>& out, const TextBlock& block, Point anchor,

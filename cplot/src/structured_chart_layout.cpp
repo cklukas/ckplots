@@ -1360,7 +1360,9 @@ Scene build_scene(const Figure& fig, const TreemapChart& chart) {
     const ChartTitle title = fit_chart_title(fig, chart.title);
     RectF content{padding, padding + title.height, fig.width() - 2.0 * padding,
                   fig.height() - 2.0 * padding - title.height};
-    if (show_colorbar) content.w -= 56.0; // matches the axes colorbar reservation
+    if (show_colorbar)
+        content.w -= colorbar_width(chart.color_scale, color_model.data_min, color_model.data_max,
+                                    theme, text);
     if (content.w <= 40.0 || content.h <= 40.0)
         throw Error(cworks::validation_failed("figure is too small for the treemap chart"));
     TreemapPainter painter(chart, theme, text, weights, color_model, panel);
@@ -1588,7 +1590,9 @@ Scene build_scene(const Figure& fig, const CalendarChart& chart) {
     for (const YearBand& band : bands)
         weeks_max = std::max(weeks_max, static_cast<std::size_t>(band.week_count));
 
-    const double right_reserve = chart.colorbar ? 56.0 : 0.0;
+    const double right_reserve =
+        chart.colorbar ? colorbar_width(chart.color_scale, model.data_min, model.data_max, theme, text)
+                       : 0.0;
     const double available_width = fig.width() - left_grid - padding - right_reserve;
 
     const double month_label_h = small_font.size * 1.4;

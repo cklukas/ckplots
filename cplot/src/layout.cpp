@@ -890,8 +890,11 @@ constexpr double kLegendMaxShare = 0.5;
 
 /// The widest a legend label may be on one line in this panel.
 double legend_text_room(LegendPosition lp, const RectF& cell, const Theme& theme) {
-    const double inner = std::max(10.0, cell.w - 2.0 * theme.padding);
     const double decoration = 2.0 * kLegendPadIn + kLegendSwatchW + kLegendSwatchGap;
+    // Inside, a legend takes nothing from the plot, so its labels wrap no sooner
+    // than it would have to go outside.
+    if (!is_outside_legend(lp)) return std::max(20.0, cell.w * kLegendMaxShare - decoration);
+    const double inner = std::max(10.0, cell.w - 2.0 * theme.padding);
     const bool row = lp == LegendPosition::Top || lp == LegendPosition::Bottom;
     return std::max(20.0, inner * (row ? 0.8 : 0.4) - decoration);
 }
@@ -1255,6 +1258,7 @@ void append_legend(std::vector<SceneItem>& over, const std::vector<SceneItem>& d
     const auto draw_entry = [&](std::size_t index, double sx, double cy) {
         const LegendItemInfo& e = entries[index];
         const TextBlock& label = m.labels[index];
+        if (label.shortened && unplaced != nullptr) unplaced->push_back(e.label);
         if (e.color.a <= 0.0) {
             // the line that says how many entries are left out has no swatch
         } else if (e.filled) {
@@ -1556,7 +1560,10 @@ PanelFrame compute_frame(const Axes& axes, const ResolvedAxes& ra, const RectF& 
         const double last_w = tm.measure(ra.x_ticks.ticks.back().label, tick_font).width;
         right = std::max(right, last_w / 2.0 + 4.0);
     }
-    if (colorbar_series) right += 56.0;
+    if (colorbar_series) {
+        const auto [data_min, data_max] = colorbar_series->colorbar_value_range();
+        right += colorbar_width(*colorbar_series->colorbar_scale(), data_min, data_max, theme, tm);
+    }
 
     // Outside legend: reserved along whichever side it occupies, using
     // the OTHER axis's already-finalized bases -- so this never creates
@@ -2995,6 +3002,47 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 
 } // namespace
 
+namespace {
+
+// From the plot to the strip, across it, and on to its labels.
+constexpr double kColorbarGap = 14.0;
+constexpr double kColorbarStripW = 12.0;
+constexpr double kColorbarLabelGap = 5.0;
+
+/// The values at the two ends of a colorbar, and how they are written.
+struct ColorbarEnds {
+    double lo = 0.0;
+    double hi = 0.0;
+    std::string lo_label;
+    std::string hi_label;
+};
+
+ColorbarEnds colorbar_ends(const ColorScale& scale, double data_min, double data_max) {
+    ColorbarEnds ends;
+    ends.lo = scale.minimum.value_or(data_min);
+    ends.hi = scale.maximum.value_or(data_max);
+    const double range[] = {ends.lo, ends.hi};
+    check_drawable(range, "colour bar");
+    std::vector<std::string> labels = value_labels({ends.lo, ends.hi});
+    ends.lo_label = std::move(labels[0]);
+    ends.hi_label = std::move(labels[1]);
+    return ends;
+}
+
+} // namespace
+
+double colorbar_width(const ColorScale& scale, double data_min, double data_max,
+                      const Theme& theme, const TextMeasurer& tm) {
+    // Bars with labels of a few digits all take the same room, so that charts
+    // of one kind have plots of one size.
+    constexpr double kUsual = 56.0;
+    const ColorbarEnds ends = colorbar_ends(scale, data_min, data_max);
+    const Font font = theme.tick_font();
+    const double label_w =
+        std::max(tm.measure(ends.lo_label, font).width, tm.measure(ends.hi_label, font).width);
+    return std::max(kUsual, kColorbarGap + kColorbarStripW + kColorbarLabelGap + label_w);
+}
+
 // Shared colorbar drawing, reused by every value-encoded series (heatmap,
 // contour, color-by scatter/bubble, above) and by the treemap and calendar
 // charts' color-by-value legends (structured_chart_layout.cpp) — declared
@@ -3002,19 +3050,16 @@ Group build_radar_panel(const Axes& axes, const RectF& cell, const Theme& theme,
 void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale,
                            double data_min, double data_max, const RectF& plot,
                            const Theme& theme) {
-    const double lo = scale.minimum.value_or(data_min);
-    const double hi = scale.maximum.value_or(data_max);
-    const double range[] = {lo, hi};
-    check_drawable(range, "colour bar");
-    const double x = plot.x + plot.w + 14.0;
+    ColorbarEnds ends = colorbar_ends(scale, data_min, data_max);
+    const double x = plot.x + plot.w + kColorbarGap;
     const double y = plot.y + plot.h * 0.12;
-    const double w = 12.0;
+    const double w = kColorbarStripW;
     const double h = plot.h * 0.76;
     constexpr int steps = 32;
     for (int i = 0; i < steps; ++i) {
         const double t0 = static_cast<double>(i) / steps;
         const double t1 = static_cast<double>(i + 1) / steps;
-        const double value = hi + (lo - hi) * (t0 + t1) / 2.0;
+        const double value = ends.hi + (ends.lo - ends.hi) * (t0 + t1) / 2.0;
         ShapeStyle style;
         style.fill = scale.color(value, data_min, data_max);
         over.emplace_back(std::in_place_type<RectItem>, RectItem{{x, y + h * t0, w, h / steps + 0.5}, style});
@@ -3025,10 +3070,9 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
     over.emplace_back(std::in_place_type<RectItem>, RectItem{{x, y, w, h}, border});
 
     const Font tick_font = theme.tick_font();
-    const std::vector<std::string> ends = value_labels({lo, hi});
     TextItem hi_label;
-    hi_label.pos = {x + w + 5.0, y};
-    hi_label.text = ends[1];
+    hi_label.pos = {x + w + kColorbarLabelGap, y};
+    hi_label.text = std::move(ends.hi_label);
     hi_label.font = tick_font;
     hi_label.color = theme.text_color;
     hi_label.halign = HAlign::Left;
@@ -3036,8 +3080,8 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
     over.emplace_back(std::in_place_type<TextItem>, std::move(hi_label));
 
     TextItem lo_label;
-    lo_label.pos = {x + w + 5.0, y + h};
-    lo_label.text = ends[0];
+    lo_label.pos = {x + w + kColorbarLabelGap, y + h};
+    lo_label.text = std::move(ends.lo_label);
     lo_label.font = tick_font;
     lo_label.color = theme.text_color;
     lo_label.halign = HAlign::Left;

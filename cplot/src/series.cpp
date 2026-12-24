@@ -531,6 +531,20 @@ std::optional<std::string> resolve_trend_label(const std::vector<double>& x,
     return text;
 }
 
+/// Tell the panel where a data line runs, so point labels can keep off it.
+/// Labels stand inside the plot, so nothing else of the line matters, and the
+/// rest may be any distance long.
+void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
+    if (ctx.stroke_segments == nullptr) return;
+    const double edge = width / 2.0 + 1.0;
+    const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
+    const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
+    const RectF seen{left - edge, top - edge, right - left + 2.0 * edge, bottom - top + 2.0 * edge};
+    for (const std::vector<Point>& part : clip_polyline(run, seen))
+        for (std::size_t i = 1; i < part.size(); ++i)
+            ctx.stroke_segments->push_back({part[i - 1], part[i], width / 2.0});
+}
+
 /// Overlay a fitted trend line for a scatter/line series, drawn as a dashed
 /// curve over the fitted x-range. Linear draws its two endpoints exactly as
 /// before (byte-identical `trendline: linear` output); Exponential and
@@ -556,6 +570,7 @@ void emit_trendline(std::vector<SceneItem>& out, const std::vector<double>& x,
     if (kind == FitKind::Linear && straight(ctx.x) && straight(ctx.y)) {
         const Point a{ctx.x.map(fit.x_lo), ctx.y.map(fit.eval(fit.x_lo))};
         const Point b{ctx.x.map(fit.x_hi), ctx.y.map(fit.eval(fit.x_hi))};
+        note_stroke(ctx, {a, b}, style.stroke_width);
         out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{{a, b}, style});
         return;
     }
@@ -567,6 +582,7 @@ void emit_trendline(std::vector<SceneItem>& out, const std::vector<double>& x,
         const double xv = fit.x_lo + t * (fit.x_hi - fit.x_lo);
         points.push_back({ctx.x.map(xv), ctx.y.map(fit.eval(xv))});
     }
+    note_stroke(ctx, points, style.stroke_width);
     out.emplace_back(std::in_place_type<PolylineItem>, PolylineItem{std::move(points), style});
 }
 
@@ -904,20 +920,6 @@ void emit_data_marker(std::vector<SceneItem>& out, const detail::GeomContext& ct
     if (ctx.marker_bounds != nullptr)
         ctx.marker_bounds->push_back(
             {RectF{p.x - r, p.y - r, 2.0 * r, 2.0 * r}, marker == Marker::Circle});
-}
-
-/// Tell the panel where a data line runs, so point labels can keep off it.
-/// Labels stand inside the plot, so nothing else of the line matters, and the
-/// rest may be any distance long.
-void note_stroke(const detail::GeomContext& ctx, const std::vector<Point>& run, double width) {
-    if (ctx.stroke_segments == nullptr) return;
-    const double edge = width / 2.0 + 1.0;
-    const auto [left, right] = std::minmax({ctx.x.pixel_lo(), ctx.x.pixel_hi()});
-    const auto [top, bottom] = std::minmax({ctx.y.pixel_lo(), ctx.y.pixel_hi()});
-    const RectF seen{left - edge, top - edge, right - left + 2.0 * edge, bottom - top + 2.0 * edge};
-    for (const std::vector<Point>& part : clip_polyline(run, seen))
-        for (std::size_t i = 1; i < part.size(); ++i)
-            ctx.stroke_segments->push_back({part[i - 1], part[i], width / 2.0});
 }
 
 /// Hand one point label to the panel's label placement. A point outside the

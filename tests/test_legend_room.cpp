@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <cplot/figure.hpp>
+#include <cplot/text.hpp>
 #include <cworks/microtest.hpp>
 
 #include "chart_probe.hpp"
@@ -85,6 +86,29 @@ TEST_CASE("legend: one with room for all reports nothing") {
     figure.axes().line({0, 1}, {1, 2}).label("two");
     figure.axes().legend(LegendPosition::Right);
     CHECK(figure.build_scene().unplaced_labels.empty());
+}
+
+TEST_CASE("legend: an entry cut short is reported in full") {
+    const std::string name(300, 'w');
+    for (const LegendPosition position : {LegendPosition::TopLeft, LegendPosition::Right}) {
+        Figure figure;
+        figure.size(300, 300).axes().line({0, 1}, {0, 1}).label(name);
+        figure.axes().legend(position);
+        CHECK(figure.build_scene().unplaced_labels == std::vector<std::string>{name});
+    }
+}
+
+TEST_CASE("legend: inside the plot a label wraps only past half of the panel") {
+    const auto lines_of = [](double width) {
+        Figure figure;
+        figure.size(width, 300).axes().line({0, 1}, {0, 1}).label("twelve words");
+        figure.axes().legend(LegendPosition::TopLeft);
+        return texts(figure.build_scene(), "twelve words").size();
+    };
+    const double label = default_text_measurer().measure("twelve words", Theme{}.legend_font()).width;
+    constexpr double kSwatchAndPadding = 60.0;
+    CHECK_EQ(lines_of(2.0 * (label + kSwatchAndPadding)), 1u);
+    CHECK_EQ(lines_of(2.0 * label), 0u);
 }
 
 TEST_CASE("legend: a diagram says which curves its legend leaves out") {

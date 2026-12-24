@@ -106,6 +106,10 @@ void append_colorbar_scale(std::vector<SceneItem>& over, const ColorScale& scale
                            double data_min, double data_max, const RectF& plot,
                            const Theme& theme);
 
+/// The width append_colorbar_scale() needs beside the plot, its labels included.
+double colorbar_width(const ColorScale& scale, double data_min, double data_max,
+                      const Theme& theme, const TextMeasurer& tm);
+
 /// Throws when `policy` requests missing-value interpolation on a series
 /// type that has no notion of an interior gap to interpolate across — only
 /// LineSeries, AreaSeries, and StepSeries do, through the resolve_runs()

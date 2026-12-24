@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- The room beside a colour bar follows the width of its numbers. Long ones were
+  cut off at the edge of the picture.
+- The labels of points keep off a trend line, too.
+- A legend inside the plot wraps its labels only when it would take more than
+  half of the panel's width.
+- A legend entry cut short with "…" is named in `Scene::unplaced_labels` and in
+  the description.
+- The regions of a ZenUML diagram carry the kinds of a sequence diagram
+  (since 0.2.0).
+
 ## 0.2.0 — 2026-12-23
 
 ### Mermaid diagrams
