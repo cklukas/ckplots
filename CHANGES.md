@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.2.1 — 2026-12-24
 
 - The room beside a colour bar follows the width of its numbers. Long ones were
   cut off at the edge of the picture.
