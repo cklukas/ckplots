@@ -32,8 +32,12 @@ jobs:
   # The same tests with the compiler's memory and undefined-behaviour checks,
   # and the fuzz targets' fixed inputs. Without the tests of the limits: checked
   # code takes more steps and more memory.
+  # address-sanitizer is a label for runners that can run AddressSanitizer. It
+  # needs addresses of 47 bits; Raspberry Pi OS with 4 KB pages has 39, and there
+  # even an empty program fails:
+  #   ckgit-admin runner labels NAME linux,arm64,address-sanitizer --config FILE
   - name: memory-checks
-    runs_on: [linux]
+    runs_on: [linux, address-sanitizer]
     needs: [build-test]
     steps:
       - name: configure
