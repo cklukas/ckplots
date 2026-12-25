@@ -1,5 +1,22 @@
 # Changes
 
+## Unreleased
+
+- Every document the YAML writer produces reads back as what was written. Before,
+  some did not: a text that starts or ends with a double quote in a one-line
+  list, a text that starts with `{`, a list as an item of a list. A key may hold
+  a line break or both kinds of quotes; that was refused.
+- The YAML reader takes an apostrophe in a word for what it is. `[it's, new]` was
+  refused, `title: it's new # draft` kept the comment, and `don't: 1` had no key.
+- `''` inside single quotes is one apostrophe. It was read as two.
+- `"a" + "b"` without quotes around it stays as written. It was read as
+  `a" + "b`.
+- A list may start on the line of its item (`- - a`), and the keys of an item may
+  stand any number of blanks behind the dash.
+- Text that goes on behind a closing quote (`'it's new'`) and a bracket that
+  closes a list too early (`[a] b]`, `[a]+[b]`) are reported with their line and
+  what to write instead.
+
 ## 0.2.1 — 2026-12-24
 
 - The room beside a colour bar follows the width of its numbers. Long ones were

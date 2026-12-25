@@ -79,21 +79,42 @@ SourceSpan line_span(const std::string& text, int line) {
 /// leave the string early and then read the rest of the value as structure —
 /// trimming it at a `#`, or splitting a key at a `:` that is part of a
 /// sentence. Backslash escapes apply only inside double quotes; YAML's
-/// single-quoted style escapes by doubling the quote, which the toggle
-/// handles on its own.
+/// single-quoted style escapes by doubling the quote, which closes the text
+/// and opens it again.
+///
+/// Quotes also protect text in the middle of an unquoted value, so that an
+/// expression such as `name == "a, b"` needs no quotes of its own. An
+/// apostrophe right behind a letter or a digit is the exception: it belongs
+/// to the word (`it's`, `the 1960s' cars`) and opens nothing.
 struct QuoteScan {
     bool in_single = false;
     bool in_double = false;
     bool escaped = false;
+    char before = '\0'; // the character before the next one, outside quotes
 
     void consume(char c) {
         if (escaped) { escaped = false; return; }
-        if (in_double && c == '\\') { escaped = true; return; }
-        if (c == '\'' && !in_double) { in_single = !in_single; return; }
-        if (c == '"' && !in_single) { in_double = !in_double; }
+        if (in_double) {
+            if (c == '\\') escaped = true;
+            else if (c == '"') { in_double = false; before = c; }
+            return;
+        }
+        if (in_single) {
+            if (c == '\'') { in_single = false; before = c; }
+            return;
+        }
+        if (c == '"') in_double = true;
+        else if (c == '\'' && !in_word(before)) in_single = true;
+        before = c;
     }
 
     bool inside() const { return in_single || in_double; }
+
+    /// A letter or a digit; every byte of a character beyond ASCII counts.
+    static bool in_word(char c) {
+        const auto byte = static_cast<unsigned char>(c);
+        return byte >= 0x80 || std::isalnum(byte) != 0;
+    }
 };
 
 /// YAML's double-quoted style, escaping what that style escapes. The reader
@@ -150,8 +171,9 @@ struct FlowPart {
     std::size_t begin = 0;
 };
 
-/// Split "a, b, c" on top-level commas (respecting quotes).
-std::vector<FlowPart> split_flow(const std::string& s, const std::string& file, int line,
+/// Split the inside of a flow list or mapping, "a, b, c", on top-level commas
+/// (respecting quotes). `closer` is the bracket that ends it.
+std::vector<FlowPart> split_flow(const std::string& s, char closer, const std::string& file, int line,
                                  const std::function<void()>& checkpoint) {
     std::vector<FlowPart> parts;
     std::string cur;
@@ -165,6 +187,12 @@ std::vector<FlowPart> split_flow(const std::string& s, const std::string& file, 
         if (!scan.inside()) {
             if (c == '[' || c == '{') ++depth;
             if (c == ']' || c == '}') --depth;
+            if (depth < 0) {
+                if (c != closer) fail(file, line, std::string("unexpected '") + c + "'");
+                fail(file, line, std::string(c == ']' ? "the YAML list" : "the YAML mapping") +
+                                     " ends at '" + c + "' and text goes on behind it; a text that begins with '" +
+                                     (c == ']' ? '[' : '{') + "' is written in quotes");
+            }
             if (c == ',' && depth == 0) {
                 const std::string trimmed = trim(cur);
                 if (!trimmed.empty()) {
@@ -188,14 +216,30 @@ std::vector<FlowPart> split_flow(const std::string& s, const std::string& file, 
 }
 
 /// The offset past the quoted scalar that `text` begins with, or npos.
-std::size_t quoted_key_end(const std::string& text) {
+std::size_t quoted_end(const std::string& text, const std::function<void()>& checkpoint) {
     if (text.empty() || (text.front() != '"' && text.front() != '\'')) return std::string::npos;
-    QuoteScan scan;
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        scan.consume(text[i]);
-        if (!scan.inside()) return i + 1;
+    const char quote = text.front();
+    for (std::size_t i = 1; i < text.size(); ++i) {
+        if (i % 1024 == 0) poll(checkpoint);
+        if (quote == '"' && text[i] == '\\') {
+            ++i;
+        } else if (text[i] == quote) {
+            if (quote == '"' || i + 1 == text.size() || text[i + 1] != quote) return i + 1;
+            ++i; // '' is one apostrophe inside the text
+        }
     }
     return std::string::npos;
+}
+
+/// The text of a scalar in single quotes, whose apostrophes are written twice.
+std::string single_quoted_text(const std::string& written) {
+    std::string out;
+    out.reserve(written.size());
+    for (std::size_t i = 0; i < written.size(); ++i) {
+        out.push_back(written[i]);
+        if (written[i] == '\'') ++i;
+    }
+    return out;
 }
 
 constexpr int kMaxYamlNestingDepth = 128;
@@ -222,7 +266,7 @@ YamlNode parse_scalar_text(std::string text, const std::string& file, int line,
     if (text.front() == '[') {
         if (text.back() != ']') fail(file, line, "unterminated flow list");
         n.type = YamlNode::Type::List;
-        for (const FlowPart& part : split_flow(text.substr(1, text.size() - 2), file, line,
+        for (const FlowPart& part : split_flow(text.substr(1, text.size() - 2), ']', file, line,
                                                checkpoint)) {
             n.list.push_back(parse_scalar_text(
                 part.text, file, line, source_begin + 1 + part.begin, checkpoint, depth + 1));
@@ -233,12 +277,12 @@ YamlNode parse_scalar_text(std::string text, const std::string& file, int line,
         if (text.back() != '}') fail(file, line, "unterminated flow mapping");
         n.type = YamlNode::Type::Map;
         std::set<std::string, std::less<>> keys;
-        for (const FlowPart& part : split_flow(text.substr(1, text.size() - 2), file, line,
+        for (const FlowPart& part : split_flow(text.substr(1, text.size() - 2), '}', file, line,
                                                checkpoint)) {
             // A quoted key of a flow mapping may have its value right behind
             // the colon, as JSON is written: {"width":300}.
             std::size_t colon = find_key_colon(part.text, checkpoint);
-            if (const std::size_t end = quoted_key_end(part.text); end != std::string::npos) {
+            if (const std::size_t end = quoted_end(part.text, checkpoint); end != std::string::npos) {
                 const std::size_t next = part.text.find_first_not_of(" \t\r", end);
                 if (next != std::string::npos && part.text[next] == ':') colon = next;
             }
@@ -264,11 +308,17 @@ YamlNode parse_scalar_text(std::string text, const std::string& file, int line,
         return n;
     }
     n.type = YamlNode::Type::Scalar;
-    if (text.size() >= 2 &&
-        ((text.front() == '"' && text.back() == '"') ||
-         (text.front() == '\'' && text.back() == '\''))) {
+    // Text in quotes ends where its quote does. An expression may begin with
+    // one and go on (`"north" == region`); it is unquoted text as a whole.
+    const std::size_t end = quoted_end(text, checkpoint);
+    if (end != std::string::npos && end < text.size() && QuoteScan::in_word(text[end]))
+        fail(file, line, "text goes on behind its closing quote: " + text +
+                             (text.front() == '\'' ? "; an apostrophe inside single quotes is written ''"
+                                                   : "; a quote inside double quotes is written \\\""));
+    if (end == text.size()) {
         n.scalar = text.substr(1, text.size() - 2);
         n.quoted = true;
+        if (text.front() == '\'') n.scalar = single_quoted_text(n.scalar);
         // Undo the writer's escapes for the double-quoted style.
         if (text.front() == '"' && n.scalar.find('\\') != std::string::npos) {
             std::string out;
@@ -418,6 +468,17 @@ private:
                     : ln.source_end;
                 continue;
             }
+            const int rest_indent = indent + 2 + static_cast<int>(rest_leading);
+            if (rest == "-" || rest.rfind("- ", 0) == 0) {
+                // A list as the item: "- - a", its further items below the
+                // second dash.
+                lines_[i].indent = rest_indent;
+                lines_[i].content = rest;
+                lines_[i].source_begin = rest_begin;
+                node.list.push_back(parse_block(i, rest_indent));
+                node.source_end = node.list.back().source_end;
+                continue;
+            }
             if (rest.front() == '{' || rest.front() == '[') {
                 // Flow item: "- {k: v}" / "- [a, b]" — the colon inside
                 // belongs to the flow syntax, not to a block mapping.
@@ -429,14 +490,12 @@ private:
             }
             const std::size_t colon = find_key_colon(rest, checkpoint_);
             if (colon != std::string::npos) {
-                // Map item: "- key: value" plus continuation lines indented
-                // beyond the dash column.
-                const int item_indent = indent + 2;
-                // Rewrite this line as the first line of the item map.
-                lines_[i].indent = item_indent;
+                // Map item: "- key: value" plus continuation lines below
+                // its key. Rewrite this line as the first line of the item map.
+                lines_[i].indent = rest_indent;
                 lines_[i].content = rest;
                 lines_[i].source_begin = rest_begin;
-                YamlNode item = parse_map(i, item_indent);
+                YamlNode item = parse_map(i, rest_indent);
                 node.list.push_back(std::move(item));
             } else {
                 node.list.push_back(parse_scalar_text(raw_rest, file_, ln.number,
@@ -541,59 +600,49 @@ YamlNode parse_yaml_lines(const std::string& text, const std::string& filename,
 
 namespace {
 
-std::string flow_scalar(const YamlNode& node) {
-    bool needs_quote = node.quoted || node.scalar.empty() || node.scalar == "null" ||
-                       node.scalar == "~";
-    // A leading or trailing space is stripped on reparse, so it must be
-    // quoted to round-trip.
-    if (!node.scalar.empty() &&
-        (node.scalar.front() == ' ' || node.scalar.back() == ' '))
-        needs_quote = true;
-    bool has_double = false;
-    bool has_single = false;
-    bool has_control = false;
-    for (const char c : node.scalar) {
-        if (c == ':' || c == '#' || c == '[' || c == ']' || c == '{' || c == '}' || c == ',')
-            needs_quote = true;
-        if (c == '"') has_double = true;
-        if (c == '\'') has_single = true;
-        if (c == '\n' || c == '\r' || c == '\t') has_control = true;
-    }
-    // Text carrying both quote characters cannot be written in either plain
-    // quoting style, so it takes YAML's double-quoted style WITH escapes —
-    // the style that exists for exactly this. Refusing it instead would make
-    // ordinary content (a page of recognized text quoting someone) an error.
-    if ((has_double && has_single) || has_control)
-        return escaped_double_quoted(node.scalar);
-    if (has_single) needs_quote = true;
-    if (!needs_quote) return node.scalar;
-    if (has_double) return "'" + node.scalar + "'";
-    return escaped_double_quoted(node.scalar);
+/// Where a scalar is written: inside `[...]` and `{...}`, or on a line of its
+/// own.
+enum class Place { Flow, Block };
+
+/// Whether `text` without quotes reads back as itself. Quotes nobody asked for
+/// are not harmless: a reader that keeps `quoted` apart, because `"&N"` is a text
+/// and `&N` is an expression, would get another value. A sign that only other
+/// YAML readers give a meaning (`&`, `*`, `!`) therefore needs none.
+bool plain(const std::string& text, Place place) {
+    if (text.empty() || text == "null" || text == "~") return false;
+    // Blanks at the ends are trimmed on reading.
+    if (text.front() == ' ' || text.back() == ' ') return false;
+    // A flow mapping or a list item starts here.
+    if (text.front() == '{') return false;
+    if (text.front() == '-' && (text.size() == 1 || text[1] == ' ')) return false;
+    const std::string_view structure = place == Place::Flow ? ":#[]{},\n\r\t" : ":#[]\n\r\t";
+    if (text.find_first_of(structure) != std::string::npos) return false;
+    // Quotes behind the first character belong to the text, as in
+    // `region == "north"`, once every one of them is closed again.
+    if (text.front() == '"' || text.front() == '\'') return false;
+    QuoteScan scan;
+    for (const char c : text) scan.consume(c);
+    return !scan.inside();
 }
 
+/// `text` as it is written into a document. `quoted` asks for quotes where none
+/// are needed: a TEXT scalar like "null" or "123" must not read back as null or
+/// a number.
+std::string scalar_text(const std::string& text, bool quoted, Place place) {
+    if (!quoted && plain(text, place)) return text;
+    // Text with double quotes is easier to read in single ones. Text with both
+    // kinds, or with a line break or a tab, takes the double-quoted style WITH
+    // escapes — the style that exists for exactly this. Refusing it instead
+    // would make ordinary content (a page of recognized text quoting someone)
+    // an error.
+    const bool has_double = text.find('"') != std::string::npos;
+    if (has_double && text.find_first_of("'\n\r\t") == std::string::npos) return "'" + text + "'";
+    return escaped_double_quoted(text);
+}
+
+/// A key is written alike in a block and in a flow mapping.
 std::string map_key(const std::string& key) {
-    bool needs_quote = key.empty() ||
-                       key.front() == ' ' || key.back() == ' ' ||
-                       key == "-" || key.rfind("- ", 0) == 0;
-    bool has_double = false;
-    bool has_single = false;
-    for (const char c : key) {
-        if (c == ':' || c == '#' || c == '[' || c == ']' || c == '{' ||
-            c == '}' || c == ',' || c == '\t' || c == '\r' || c == '\n') {
-            needs_quote = true;
-        }
-        if (c == '"') has_double = true;
-        if (c == '\'') has_single = true;
-    }
-    if (key.find('\n') != std::string::npos || key.find('\r') != std::string::npos) {
-        throw Error(unsupported("cannot serialize a map key containing a line break: " + key));
-    }
-    if (has_double && has_single) {
-        throw Error(unsupported("cannot serialize a map key containing both \" and ': " + key));
-    }
-    if (has_double) return "'" + key + "'";
-    if (has_single) return escaped_double_quoted(key);
-    return needs_quote ? escaped_double_quoted(key) : key;
+    return scalar_text(key, false, Place::Flow);
 }
 
 } // namespace
@@ -601,7 +650,7 @@ std::string map_key(const std::string& key) {
 std::string dump_yaml_flow(const YamlNode& node) {
     switch (node.type) {
     case YamlNode::Type::Null: return "null";
-    case YamlNode::Type::Scalar: return flow_scalar(node);
+    case YamlNode::Type::Scalar: return scalar_text(node.scalar, node.quoted, Place::Flow);
     case YamlNode::Type::List: {
         std::string out = "[";
         for (std::size_t i = 0; i < node.list.size(); ++i) {
@@ -631,38 +680,9 @@ std::string dump_yaml(const YamlNode& node, int indent) {
     case YamlNode::Type::Null:
         out = "null";
         break;
-    case YamlNode::Type::Scalar: {
-        // node.quoted forces quotes: a TEXT scalar like "null" or
-        // "123" must not reparse as null or a number.
-        bool needs_quote = node.quoted || node.scalar.empty() ||
-                           node.scalar == "null" || node.scalar == "~";
-        // A leading/trailing space is trimmed on reparse, so quote it
-        // to round-trip (mirrors flow_scalar).
-        if (!node.scalar.empty() &&
-            (node.scalar.front() == ' ' || node.scalar.back() == ' '))
-            needs_quote = true;
-        bool has_double = false;
-        bool has_single = false;
-        bool has_control = false;
-        for (const char c : node.scalar) {
-            if (c == ':' || c == '#' || c == '[' || c == ']') needs_quote = true;
-            if (c == '"') has_double = true;
-            if (c == '\'') has_single = true;
-            if (c == '\n' || c == '\r' || c == '\t') has_control = true;
-        }
-        // Text carrying both quote characters takes the double-quoted style
-        // WITH escapes — the style that exists for it. Refusing it would make
-        // ordinary content (recognized text that quotes someone) an error.
-        if ((has_double && has_single) || has_control) {
-            out = escaped_double_quoted(node.scalar);
-            break;
-        }
-        // Otherwise quoted scalars reparse verbatim, so a scalar containing
-        // double quotes wraps in single quotes.
-        if (has_double) out = "'" + node.scalar + "'";
-        else out = needs_quote ? escaped_double_quoted(node.scalar) : node.scalar;
+    case YamlNode::Type::Scalar:
+        out = scalar_text(node.scalar, node.quoted, Place::Block);
         break;
-    }
     case YamlNode::Type::Map: {
         if (node.map.empty()) {
             out = pad + "{}\n";
@@ -678,12 +698,7 @@ std::string dump_yaml(const YamlNode& node, int indent) {
                        (v.is_list() && !v.list[0].is_scalar())) {
                 out += "\n" + dump_yaml(v, indent + 2);
             } else if (v.is_list()) {
-                out += " [";
-                for (std::size_t i = 0; i < v.list.size(); ++i) {
-                    if (i) out += ", ";
-                    out += dump_yaml_flow(v.list[i]); // preserve every element's own type
-                }
-                out += "]\n";
+                out += " " + dump_yaml_flow(v) + "\n";
             } else {
                 out += " " + dump_yaml(v, 0) + "\n";
             }
@@ -700,12 +715,12 @@ std::string dump_yaml(const YamlNode& node, int indent) {
                 out += pad + "- {}\n";
             } else if (item.is_list() && item.list.empty()) {
                 out += pad + "- []\n";
-            } else if (item.is_map()) {
-                std::string body = dump_yaml(item, indent + 2);
-                // Replace the first two spaces of the first line with "- ".
-                if (body.size() > static_cast<std::size_t>(indent) + 2) {
-                    out += pad + "- " + body.substr(static_cast<std::size_t>(indent) + 2);
-                }
+            } else if (item.is_map() || (item.is_list() && !item.list[0].is_scalar())) {
+                // The first line starts behind the dash, the others below it.
+                out += pad + "- " +
+                       dump_yaml(item, indent + 2).substr(static_cast<std::size_t>(indent) + 2);
+            } else if (item.is_list()) {
+                out += pad + "- " + dump_yaml_flow(item) + "\n";
             } else {
                 out += pad + "- " + dump_yaml(item, 0) + "\n";
             }
