@@ -340,7 +340,8 @@ cplot::Scene build_mindmap(const Document& source, const RenderOptions& options)
         // a node means the node, not the difference between its silhouette
         // and the rectangle around it.
         if (options.regions != nullptr)
-            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, bounds});
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, bounds,
+                                        {}, {}, {}, node.line});
         draw_shape(canvas, node.shape, box, style);
         labels[i].draw(canvas, box.center, sty.text);
         if (const LinkDirective* link = find_link(map.links, {node.id, node.text, labels[i].text()}))

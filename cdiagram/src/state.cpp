@@ -749,7 +749,7 @@ private:
             const state::State& state = model_.states[model_.composites[c].state];
             const StyleProps& style = styles_[model_.composites[c].state];
             const RectF frame = frame_rect(c);
-            if (options_.regions != nullptr) options_.regions->push_back({state.id, 2 /* HitRole::Group */, frame});
+            if (options_.regions != nullptr) options_.regions->push_back({state.id, 2 /* HitRole::Group */, frame, {}, {}, {}, model_.composites[c].line});
             if (const LinkDirective* link = find_link(model_.links, {state.id}))
                 canvas_.add_link(frame, link->href, link->title, link->target);
 
@@ -856,14 +856,14 @@ private:
             canvas_.polyline_around(retract_end(route, kArrow - 1.0), gaps, line);
             canvas_.arrow_head(route.back(), route[route.size() - 2], kArrow, 8.0, *line.stroke);
             transition_labels_[k].draw(canvas_, middle(label_rect), label_color(label_rect));
-            if (options_.regions != nullptr) add_region(route, k);
+            if (options_.regions != nullptr) add_region(route, k, model_.transitions[k].line);
         }
     }
 
     /// A connection's clickable region is the box its route occupies, grown so
     /// a one-pixel line is still something a person can hit. Named by ordinal
     /// because connections have no key of their own.
-    void add_region(const std::vector<Point>& route, std::size_t ordinal) const {
+    void add_region(const std::vector<Point>& route, std::size_t ordinal, std::size_t line) const {
         double min_x = route.front().x, max_x = min_x, min_y = route.front().y, max_y = min_y;
         for (const Point& p : route) {
             min_x = std::min(min_x, p.x);
@@ -876,6 +876,7 @@ private:
                            RectF{min_x - kGrip, min_y - kGrip, (max_x - min_x) + 2.0 * kGrip,
                                  (max_y - min_y) + 2.0 * kGrip}};
         region.path = route;
+        region.line = line;
         options_.regions->push_back(std::move(region));
     }
 
@@ -900,6 +901,7 @@ private:
             if (options_.regions != nullptr) {
                 DrawnRegion region{"#" + std::to_string(ordinal++), 0 /* HitRole::Node */, note.box};
                 region.object_kind = "state.note";
+                region.line = note.line;
                 options_.regions->push_back(std::move(region));
             }
         }

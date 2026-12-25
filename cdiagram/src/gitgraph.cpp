@@ -717,7 +717,8 @@ private:
             // accuracy.
             const RectF grip{p.x - 9.0, p.y - 9.0, 18.0, 18.0};
             if (options_.regions != nullptr)
-                options_.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, grip});
+                options_.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, grip,
+                                             {}, {}, {}, commit.line});
             // A commit answers to its id or, failing that, to a tag.
             const LinkDirective* link = commit.id.empty() ? nullptr
                                                           : find_link(history_.links, {commit.id});

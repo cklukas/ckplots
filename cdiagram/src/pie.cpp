@@ -28,7 +28,7 @@ namespace {
 struct Slice {
     std::string label;
     double value;
-    std::size_t source_ordinal;
+    MarkSource source{};
 };
 
 struct PieModel {
@@ -65,7 +65,7 @@ Slice read_slice(const SourceLine& line, const RenderOptions& options) {
     // The label's own quotes are gone here, so none are left to interpret.
     return {plain_text(quoted.substr(1, quoted.size() - 2), {&options, "pie", line.number},
                        {false, false}),
-            value, 0};
+            value, {}};
 }
 
 cplot::LegendPosition legend_position(const FrontMatter& matter, const RenderOptions& options) {
@@ -101,7 +101,7 @@ PieModel parse_pie(const Document& source, const RenderOptions& options) {
         }
         if (line.text.front() != '"' && line.text.front() != '\'') return false;
         Slice slice = read_slice(line, options);
-        slice.source_ordinal = model.slices.size();
+        slice.source = {model.slices.size(), line.number};
         if (!labels.insert(slice.label).second)
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line("pie", line.number,
@@ -130,9 +130,9 @@ cplot::Scene build_pie(const Document& source, const RenderOptions& options) {
 
     // Clockwise in the order they are written, as Mermaid draws them. A slice
     // of zero stays in the legend but draws no sector.
-    std::vector<std::size_t> source_order;
+    std::vector<MarkSource> sources;
     for (const Slice& slice : model.slices)
-        if (slice.value > 0.0) source_order.push_back(slice.source_ordinal);
+        if (slice.value > 0.0) sources.push_back(slice.source);
     cplot::Scene scene = render_chart(
         options, "pie", 680.0, 440.0,
         [model = std::move(model)](cplot::Figure& figure) mutable {
@@ -153,7 +153,7 @@ cplot::Scene build_pie(const Document& source, const RenderOptions& options) {
         });
     // A wedge is not a rectangle, so each slice reports the outline it was
     // drawn with; see cdiagram::HitRegion::shape.
-    report_chart_regions(options, scene, ChartMark::Sector, source_order);
+    report_chart_regions(options, scene, ChartMark::Sector, sources);
     return scene;
 }
 

@@ -256,7 +256,7 @@ void BoxGraphDrawing::draw_frames() {
             continue;
         }
         if (options_.regions != nullptr)
-            options_.regions->push_back({frame.key, 2 /* HitRole::Group */, rect});
+            options_.regions->push_back({frame.key, 2 /* HitRole::Group */, rect, {}, {}, {}, frame.line});
         ShapeStyle style;
         style.fill = frame.style.fill.value_or(colors_.grid.with_alpha(frame_tint(depth[f])));
         style.stroke = frame.style.stroke.value_or(colors_.entity_stroke);
@@ -294,6 +294,7 @@ void BoxGraphDrawing::draw_relation(std::size_t k) {
                            RectF{x0 - kGrip, y0 - kGrip, x1 - x0 + 2.0 * kGrip, y1 - y0 + 2.0 * kGrip}};
         region.path = route;
         region.object_kind = relation.kind;
+        region.line = relation.line;
         options_.regions->push_back(std::move(region));
     }
     const Color color = colors_.entity_stroke;

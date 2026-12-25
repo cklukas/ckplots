@@ -159,6 +159,54 @@ TEST_CASE("a title wraps and widens a picture too narrow for it") {
     CHECK(region.y < a.y && a.y + a.h < region.y + region.h);
 }
 
+TEST_CASE("the parts of a picture name the line of their statement") {
+    const auto lines = [](std::string_view source) {
+        std::string out;
+        for (const cdiagram::DrawnRegion& region : drawn(source).regions)
+            out += (out.empty() ? "" : " ") + region.key + "=" + std::to_string(region.line);
+        return out;
+    };
+    const struct {
+        const char* source;
+        const char* lines;
+    } cases[] = {
+        {"flowchart TD\n  subgraph s\n    A --> B & C\n  end\n  B --> D\n",
+         "s=2 #0=3 #1=3 #2=5 A=0 B=0 C=0 D=0"},
+        {"stateDiagram-v2\n  A --> B\n  note left of A : x\n  B --> A\n", "#0=2 #1=4 #0=3 A=0 B=0"},
+        {"classDiagram\n  A <|-- B\n  note \"n\"\n  B --> C\n", "#0=2 #1=4 A=0 B=0 C=0 note0=3"},
+        {"erDiagram\n  A {\n    int x\n  }\n  A ||--o{ B : has\n", "#0=5 A=0 B=0"},
+        {"C4Context\n  System_Boundary(s, \"S\") {\n    System(a, \"A\")\n  }\n"
+         "  Person(p, \"P\")\n  Rel(p, a, \"asks\")\n",
+         "s=2 #0=6 a=3 p=5"},
+        // Front matter counts.
+        {"---\ntitle: T\n---\nblock-beta\n  a b\n  c\n  a --> c\n", "#0=7 a=5 b=5 c=6"},
+        {"architecture-beta\n  group g(cloud)[G]\n  service a(server)[A] in g\n"
+         "  service b(disk)[B] in g\n  a:R -- L:b\n",
+         "g=2 #0=5 a=3 b=4"},
+        {"requirementDiagram\nrequirement a {\nid: 1\n}\nelement b {\ntype: x\n}\nb - satisfies -> a\n",
+         "#0=8 a=0 b=0"},
+        {"sequenceDiagram\n  A->>B: hi\n  Note over A: n\n  B->>A: ho\n", "A=0 B=0 #0=2 #0=3 #1=4"},
+        // A call and its answer are on one line.
+        {"zenuml\n  A->B: hello\n  x = B->C.get()\n", "A=0 B=0 C=0 #0=2 #1=3 #2=3"},
+        {"mindmap\n  root\n    ::icon(x)\n    leaf\n", "#0=2 #1=4"},
+        {"gitGraph\n  commit\n  branch dev\n  commit\n  checkout main\n  merge dev\n  commit\n",
+         "#0=2 #1=4 #2=6 #3=7"},
+        {"gantt\n  dateFormat YYYY-MM-DD\n  section S\n  a : 2026-01-01, 1d\n  b : 1d\n", "#0=4 #1=5"},
+        {"journey\n  title T\n  section S\n    a: 3: Me\n    b: 4: Me\n", "#0=4 #1=5"},
+        {"timeline\n  title T\n  1800 : a : b\n       : c\n", "#0=3 #1=3 #2=4"},
+        {"kanban\n  todo[To do]\n    a[A]\n  done[Done]\n    b[B]\n", "todo[To do]=2 #0=3 done[Done]=4 #1=5"},
+        {"packet\n  0-7: \"a\"\n  %% spare\n  8-15: \"b\"\n", "#0=2 #1=4"},
+        {"pie\n  \"a\": 1\n  \"none\": 0\n  \"b\": 2\n", "#0=2 #2=4"},
+        {"quadrantChart\n  x-axis l --> r\n  a: [0.2, 0.3]\n  b: [0.7, 0.6]\n", "#0=3 #1=4"},
+        {"radar-beta\n  axis a, b, c\n  curve x{1, 2, 3}\n  curve y{3, 2, 1}\n", "#0=3 #1=4"},
+        {"sankey-beta\nA,B,5\nA,C,0\nA,D,2\n", "#0=2 #2=4"},
+        {"treemap-beta\n\"Root\"\n  \"a\": 5\n  \"b\": 3\n", "#0=2 #1=3 #2=4"},
+        {"xychart-beta\n  x-axis [a]\n  bar [1]\n  bar [2]\n", "#0=3 #1=4"},
+        {"heatmap-beta\n  columns [a]\n  row r [1]\n  separator\n  row s [2]\n", "#0=3 #1=5"},
+    };
+    for (const auto& c : cases) CHECK_EQ(lines(c.source), std::string(c.lines));
+}
+
 TEST_CASE("an element may be called title or accTitle") {
     const probe::Drawing d = drawn("flowchart TD\n  title --> accTitle\n  accTitle[Box]\n");
     CHECK(d.shows("title"));

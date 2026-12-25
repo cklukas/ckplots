@@ -401,7 +401,7 @@ private:
             const StyleProps& style = cluster_styles_[c];
             const RectF frame = shift(layout_.cluster_rects[c]);
             if (options_.regions != nullptr && !cluster.id.empty())
-                options_.regions->push_back({cluster.id, 2 /* HitRole::Group */, frame});
+                options_.regions->push_back({cluster.id, 2 /* HitRole::Group */, frame, {}, {}, {}, cluster.line});
             if (const auto it = model_.links.find(cluster.id); it != model_.links.end() && !cluster.id.empty())
                 canvas_.add_link(frame, it->second->href, it->second->title, it->second->target);
             ShapeStyle fs;
@@ -456,7 +456,7 @@ private:
             canvas_.polyline_around(stroke, gaps, line);
             draw_marker(canvas_, e.end, route.back(), route[route.size() - 2], color);
             draw_marker(canvas_, e.start, route.front(), route[1], color);
-            if (options_.regions != nullptr) add_region(route, ordinal++);
+            if (options_.regions != nullptr) add_region(route, ordinal++, model_.link_words[e.words].line);
             edge_label(k).draw(canvas_, {label_rect.x + label_rect.w / 2.0, label_rect.y + label_rect.h / 2.0},
                                style.text.value_or(style_.muted));
         }
@@ -466,7 +466,7 @@ private:
     /// a one-pixel line is still something a person can hit. Named by ordinal
     /// because connections have no key of their own — the model lists them in
     /// the same source order.
-    void add_region(const std::vector<Point>& route, std::size_t ordinal) const {
+    void add_region(const std::vector<Point>& route, std::size_t ordinal, std::size_t line) const {
         double min_x = route.front().x, max_x = min_x, min_y = route.front().y, max_y = min_y;
         for (const Point& p : route) {
             min_x = std::min(min_x, p.x);
@@ -479,6 +479,7 @@ private:
                            RectF{min_x - kGrip, min_y - kGrip, (max_x - min_x) + 2.0 * kGrip,
                                  (max_y - min_y) + 2.0 * kGrip}};
         region.path = route;
+        region.line = line;
         options_.regions->push_back(std::move(region));
     }
 

@@ -57,6 +57,12 @@ struct DrawnRegion {
     /// Empty uses the grammar's unambiguous role mapping. A supplied kind is
     /// resolved strictly; an unknown kind never selects a different object.
     std::string object_kind{};
+    /// The line of the statement that drew the part, counted from 1. An
+    /// application that reads the source its own way finds the part with it even
+    /// where the two count or name things differently. 0 for a part that several
+    /// statements may speak of and that `key` names: a flowchart's node, a class,
+    /// a state, an entity, a requirement, a participant.
+    std::size_t line = 0;
 };
 
 /// Layout and styling controls. `theme` supplies fonts and layout metrics

@@ -1067,6 +1067,8 @@ cplot::Scene build_xychart(const Document& source,
     cplot::DashPattern y_grid = grid_dash(matter, options, "yAxis");
     const double width = matter.dimension("width", 760.0);
     const double height = matter.dimension("height", 460.0);
+    std::vector<std::size_t> series_lines;
+    for (const Series& entry : series) series_lines.push_back(entry.line.number);
     cplot::Scene scene = render_chart(
         options, "xychart-beta", width, height,
         [horizontal, log_x, log_y, show_legend, legend_at, label_opts,
@@ -1105,6 +1107,7 @@ cplot::Scene build_xychart(const Document& source,
             DrawnRegion region;
             region.key = "#" + std::to_string(hit.id - 1);
             region.bounds = hit.bbox;
+            region.line = series_lines[hit.id - 1];
             options.regions->push_back(std::move(region));
         }
     }

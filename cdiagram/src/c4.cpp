@@ -401,13 +401,15 @@ private:
 
     static RectF moved(RectF r) { return {r.x + kPageEdge, r.y + kPageEdge, r.w, r.h}; }
 
-    void add_region(std::string key, int role, const RectF& bounds, std::vector<Point> path = {}) {
+    void add_region(std::string key, std::size_t line, int role, const RectF& bounds,
+                    std::vector<Point> path = {}) {
         if (options_.regions == nullptr) return;
         DrawnRegion region;
         region.key = std::move(key);
         region.role = role;
         region.bounds = bounds;
         region.path = std::move(path);
+        region.line = line;
         options_.regions->push_back(std::move(region));
     }
     void link_on(const std::string& alias, const RectF& rect) {
@@ -425,7 +427,7 @@ private:
             frame.stroke_width = 1.2;
             if (!boundary.deployment) frame.dash = cplot::DashPattern{{7.0, 5.0}};
             canvas_.rounded_rect(rect, 3.0, frame);
-            add_region(boundary.alias, 2 /* HitRole::Group */, rect);
+            add_region(boundary.alias, boundary.line, 2 /* HitRole::Group */, rect);
         }
     }
 
@@ -600,7 +602,7 @@ private:
                 x1 = std::max(x1, p.x);
                 y1 = std::max(y1, p.y);
             }
-            add_region("#" + std::to_string(k), 1 /* HitRole::Edge */, {x0, y0, x1 - x0, y1 - y0}, route);
+            add_region("#" + std::to_string(k), relation.line, 1 /* HitRole::Edge */, {x0, y0, x1 - x0, y1 - y0}, route);
         }
         for (std::size_t k = 0; k < model_.relations.size(); ++k)
             if (label_places_[k].w > 0.0 && routes_[k].size() >= 2)
@@ -637,7 +639,7 @@ private:
                     y += kPerson;
                 }
             }
-            add_region(element.alias, 0 /* HitRole::Node */, rect);
+            add_region(element.alias, element.line, 0 /* HitRole::Node */, rect);
             link_on(element.alias, rect);
         }
     }

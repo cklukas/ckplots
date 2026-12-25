@@ -16,6 +16,10 @@
 - Text that goes on behind a closing quote (`'it's new'`) and a bracket that
   closes a list too early (`[a] b]`, `[a]+[b]`) are reported with their line and
   what to write instead.
+- `DrawnRegion::line` is the line of the statement that drew a part of a diagram.
+  An application that reads the source its own way finds the part with it, also
+  where the two count differently. A part that several statements may speak of, a
+  flowchart's node or a class, has its name and no line.
 
 ## 0.2.1 — 2026-12-24
 

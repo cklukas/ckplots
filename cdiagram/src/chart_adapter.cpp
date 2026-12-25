@@ -6,7 +6,6 @@
 #include <vector>
 #include <variant>
 #include <algorithm>
-#include <numeric>
 #include <optional>
 
 #include <string>
@@ -62,19 +61,13 @@ cplot::Scene render_chart(const RenderOptions& options,
     throw Error(std::move(*failure));
 }
 
-std::vector<std::size_t> chart_source_order(std::size_t count) {
-    std::vector<std::size_t> order(count);
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    return order;
-}
-
 void report_chart_regions(const RenderOptions& options, const cplot::Scene& scene,
-                          ChartMark mark, std::span<const std::size_t> source_order, int role) {
-    if (options.regions == nullptr || source_order.empty()) return;
+                          ChartMark mark, std::span<const MarkSource> sources, int role) {
+    if (options.regions == nullptr || sources.empty()) return;
 
-    std::size_t ordinal = 0;
+    std::size_t next = 0;
     for (const cplot::PlacedItem& placed : cplot::collect_items(scene.root)) {
-        if (ordinal >= source_order.size()) break;
+        if (next >= sources.size()) break;
         std::vector<cplot::Point> shape;
         cplot::RectF bounds{};
 
@@ -109,12 +102,13 @@ void report_chart_regions(const RenderOptions& options, const cplot::Scene& scen
         }
 
         DrawnRegion region;
-        region.key = "#" + std::to_string(source_order[ordinal]);
+        region.key = "#" + std::to_string(sources[next].ordinal);
         region.role = role;
         region.bounds = bounds;
         region.shape = std::move(shape);
+        region.line = sources[next].line;
         options.regions->push_back(std::move(region));
-        ++ordinal;
+        ++next;
     }
 }
 

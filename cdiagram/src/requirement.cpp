@@ -375,6 +375,7 @@ cplot::Scene build_requirement(const Document& source, const RenderOptions& opti
                                RectF{x0 - kGrip, y0 - kGrip, x1 - x0 + 2.0 * kGrip,
                                      y1 - y0 + 2.0 * kGrip}};
             region.path = route;
+            region.line = r.line;
             options.regions->push_back(std::move(region));
         }
         ShapeStyle line;

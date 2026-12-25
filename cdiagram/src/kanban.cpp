@@ -231,7 +231,8 @@ cplot::Scene build_kanban(const Document& source, const RenderOptions& options) 
         // lane while clicks on the header or unused lane area select the
         // Column itself.
         if (options.regions != nullptr)
-            options.regions->push_back({column.key, 2 /* HitRole::Group */, lane_box});
+            options.regions->push_back(
+                {column.key, 2 /* HitRole::Group */, lane_box, {}, {}, {}, column.line});
         ShapeStyle header;
         header.fill = color.with_alpha(0.85);
         canvas.rounded_rect(RectF{x, margin, column_w, header_h}, 8.0, header);
@@ -257,7 +258,7 @@ cplot::Scene build_kanban(const Document& source, const RenderOptions& options) 
             }
             if (options.regions != nullptr)
                 options.regions->push_back(
-                    {"#" + std::to_string(ordinal++), 0 /* HitRole::Node */, box});
+                    {"#" + std::to_string(ordinal++), 0 /* HitRole::Node */, box, {}, {}, {}, card.line});
             const double middle = box.x + box.w / 2.0;
             placed.text.draw(canvas, {middle, box.y + pad}, sty.text, HAlign::Center, VAlign::Top);
             if (const LinkDirective* link =

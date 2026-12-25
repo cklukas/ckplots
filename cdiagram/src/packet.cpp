@@ -42,6 +42,7 @@ struct Field {
     int start = 0;
     int end = 0;
     RichText label;
+    std::size_t line = 0;
 };
 
 /// The bits a field takes in one row.
@@ -119,7 +120,8 @@ std::vector<Field> parse_packet(const Document& source, const RenderOptions& opt
         next = last + 1;
         fields.push_back({static_cast<int>(first), static_cast<int>(last),
                           parse_label(cworks::trim(line.text.substr(colon + 1)),
-                                      {&options, kType, line.number})});
+                                      {&options, kType, line.number}),
+                          line.number});
         return true;
     });
     if (fields.empty()) throw Error(cworks::validation_failed("packet: no fields"));
@@ -286,7 +288,8 @@ cplot::Scene build_packet(const Document& source, const RenderOptions& options) 
     }
     if (options.regions != nullptr)
         for (std::size_t i = 0; i < fields.size(); ++i)
-            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, *bounds[i]});
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, *bounds[i],
+                                        {}, {}, {}, fields[i].line});
     return canvas.bake();
 }
 

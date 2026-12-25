@@ -665,7 +665,8 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
         frame.dash = cplot::DashPattern{{5.0, 3.0}};
         canvas.rounded_rect(rect, 8.0, frame);
         if (options.regions != nullptr)
-            options.regions->push_back({model.groups[g].id, 2 /* HitRole::Group */, rect});
+            options.regions->push_back({model.groups[g].id, 2 /* HitRole::Group */, rect, {}, {}, {},
+                                        model.groups[g].line});
     }
     // A junction is a dot, and the lines go on through its cell to the dot.
     const auto middle = [](const RectF& r) { return Point{r.x + r.w / 2.0, r.y + r.h / 2.0}; };
@@ -727,6 +728,7 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
             }
             region.bounds = {x0, y0, x1 - x0, y1 - y0};
             region.path = route;
+            region.line = edge.line;
             options.regions->push_back(std::move(region));
         }
     }
@@ -781,7 +783,8 @@ cplot::Scene build_architecture(const Document& source, const RenderOptions& opt
             card.label.draw(canvas, {center.x, y}, sty.text, HAlign::Center, VAlign::Top);
         }
         if (options.regions != nullptr)
-            options.regions->push_back({service.id, 0 /* HitRole::Node */, rect});
+            options.regions->push_back(
+                {service.id, 0 /* HitRole::Node */, rect, {}, {}, {}, service.line});
         link_on(service.id, rect);
     }
     return canvas.bake();

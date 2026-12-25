@@ -114,7 +114,7 @@ cplot::Scene build_sankey(const Document& source, const RenderOptions& options) 
         std::size_t node = 0;
     };
     std::map<std::string, Flow, std::less<>> flows;
-    std::size_t rows = 0;
+    std::vector<std::size_t> row_lines;
     for_each_statement(source, options, known, [&](const SourceLine& line) {
         const std::vector<std::string> row = csv_row(line.text);
         double value = 0.0;
@@ -125,7 +125,7 @@ cplot::Scene build_sankey(const Document& source, const RenderOptions& options) 
                 at_line("sankey", line.number,
                         "the flow from '" + excerpt(row[0]) + "' to '" + excerpt(row[1]) +
                             "' must be a number of 0 or more, not '" + excerpt(row[2]) + "'")));
-        const std::size_t ordinal = rows++;
+        row_lines.push_back(line.number);
         if (value == 0.0) {
             diagnose(options, cworks::Diagnostic::Severity::Warning,
                      at_line("sankey", line.number,
@@ -141,7 +141,7 @@ cplot::Scene build_sankey(const Document& source, const RenderOptions& options) 
         flows[row[0]].out += value;
         flows[row[1]].in += value;
         chart.link(row[0], row[1], value);
-        chart.links.back().hit_id = static_cast<std::uint64_t>(ordinal) + 1;
+        chart.links.back().hit_id = static_cast<std::uint64_t>(row_lines.size());
         return true;
     });
     if (chart.links.empty()) throw Error(cworks::validation_failed("sankey: no links"));
@@ -186,6 +186,7 @@ cplot::Scene build_sankey(const Document& source, const RenderOptions& options) 
             region.key = "#" + std::to_string(hit.id - 1);
             region.bounds = hit.bbox;
             region.shape = hit.shape;
+            region.line = row_lines[hit.id - 1];
             options.regions->push_back(std::move(region));
         }
     }

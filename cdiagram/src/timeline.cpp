@@ -158,10 +158,11 @@ private:
         const Label& text = events_[period][event];
         text.draw(canvas_, {box.x + box.w / 2.0, box.y + box.h / 2.0}, style_.text);
         // Events are counted across all periods, in the order of the source.
-        if (options_.regions != nullptr)
-            options_.regions->push_back({"#" + std::to_string(ordinal_), 0 /* HitRole::Node */, box});
-        ++ordinal_;
         const Text& source = timeline_.periods[period].events[event];
+        if (options_.regions != nullptr)
+            options_.regions->push_back({"#" + std::to_string(ordinal_), 0 /* HitRole::Node */, box,
+                                         {}, {}, {}, source.line});
+        ++ordinal_;
         if (const LinkDirective* link = find_link(timeline_.links, {source.source, text.text()}))
             canvas_.add_link(box, link->href, link->title, link->target);
     }

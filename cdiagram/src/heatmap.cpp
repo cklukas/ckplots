@@ -300,6 +300,7 @@ cplot::Scene build_heatmap(const Document& source, const RenderOptions& options)
     cplot::TableHeatmapChart chart;
     chart.title = plain_text(source.title(), {&options, "heatmap", 0});
     OncePerDiagram once;
+    std::vector<std::size_t> row_lines;
     std::optional<SourceLine> columns_line;
     std::optional<SourceLine> summary_line;
     // A separator waiting for the row it stands above.
@@ -366,6 +367,7 @@ cplot::Scene build_heatmap(const Document& source, const RenderOptions& options)
             chart.rows.back().label = shown(chart.rows.back().label, line);
             chart.rows.back().prefix = shown(chart.rows.back().prefix, line);
             chart.rows.back().hit_id = chart.rows.size();
+            row_lines.push_back(line.number);
             chart.rows.back().separated = separator_line.has_value();
             separator_line.reset();
         } else {
@@ -401,6 +403,7 @@ cplot::Scene build_heatmap(const Document& source, const RenderOptions& options)
             DrawnRegion region;
             region.key = "#" + std::to_string(hit.id - 1);
             region.bounds = hit.bbox;
+            region.line = row_lines[hit.id - 1];
             options.regions->push_back(std::move(region));
         }
     }

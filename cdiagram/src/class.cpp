@@ -260,6 +260,7 @@ private:
         if (options_.regions != nullptr) {
             DrawnRegion region{"note" + std::to_string(i), 0 /* HitRole::Node */, at};
             region.object_kind = "note";
+            region.line = model_.notes[i].line;
             options_.regions->push_back(std::move(region));
         }
         ShapeStyle paper;

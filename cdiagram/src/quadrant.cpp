@@ -248,13 +248,14 @@ cplot::Scene build_quadrant(const Document& source, const RenderOptions& options
     const FrontMatter matter(source, options, "quadrantChart");
     const double width = matter.dimension("chartWidth", 560.0);
     const double height = matter.dimension("chartHeight", 500.0);
-    const std::size_t point_count = chart.points.size();
+    std::vector<MarkSource> sources;
+    for (const PendingStyle& style : pending) sources.push_back({style.point, style.line});
     cplot::Scene scene = render_chart(options, "quadrantChart", width, height,
                         [chart = std::move(chart)](cplot::Figure& figure) mutable {
                             figure.quadrant(std::move(chart));
                         });
     // A plotted point is a marker; the square around it is its hit area.
-    report_chart_regions(options, scene, ChartMark::Circle, chart_source_order(point_count));
+    report_chart_regions(options, scene, ChartMark::Circle, sources);
     return scene;
 }
 

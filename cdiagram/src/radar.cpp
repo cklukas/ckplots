@@ -236,7 +236,8 @@ cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
     // above the minimum when no value is.
     if (!radar.maximum) maximum = cplot::detail::nice_range(radar.minimum, maximum, 5).hi;
 
-    const std::size_t curve_count = radar.curves.size();
+    std::vector<MarkSource> sources;
+    for (const Curve& curve : radar.curves) sources.push_back({sources.size(), curve.line.number});
     const FrontMatter matter(source, options, "radar");
     const double width = matter.dimension("width", 680.0);
     const double height = matter.dimension("height", 560.0);
@@ -260,7 +261,7 @@ cplot::Scene build_radar(const Document& source, const RenderOptions& options) {
         });
     // A radar curve draws as a polygon, which cplot emits as a path rather than
     // a leaf this map can key on; its axis labels are what remain selectable.
-    report_chart_regions(options, scene, ChartMark::Rect, chart_source_order(curve_count));
+    report_chart_regions(options, scene, ChartMark::Rect, sources);
     return scene;
 }
 

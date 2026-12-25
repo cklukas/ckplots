@@ -963,16 +963,17 @@ private:
         for (std::size_t i = 0; i < model_.steps.size(); ++i) {
             const Step& step = model_.steps[i];
             if (step.kind == StepKind::Message) draw_message(step, placed_[i], messages++);
-            else if (step.kind == StepKind::Note) draw_note(placed_[i], notes++);
+            else if (step.kind == StepKind::Note) draw_note(step, placed_[i], notes++);
         }
     }
 
-    void draw_note(const Placed& placed, std::size_t ordinal) {
+    void draw_note(const Step& step, const Placed& placed, std::size_t ordinal) {
         const RectF box{X(placed.x0), placed.y, placed.x1 - placed.x0,
                         std::max(line_height(), placed.label.height()) + 2.0 * kNotePadY};
         if (options_.regions != nullptr) {
             DrawnRegion region{"#" + std::to_string(ordinal), 0 /* HitRole::Node */, box};
             region.object_kind = "sequence.note";
+            region.line = step.line;
             options_.regions->push_back(std::move(region));
         }
         canvas_.rect(box, painted(style_.note_fill, style_.note_stroke));
@@ -1034,7 +1035,7 @@ private:
         const double far = X(x_[step.from]) + kSelfWidth + kBarWidth +
                            (step.activates ? kBarShift : 0.0);
         if (self) path = {start, {far, start.y}, {far, end.y}, end};
-        report_message(ordinal, path);
+        report_message(step, ordinal, path);
         std::vector<Point> stroke = path;
         const double cut_end = draw_arrow_end(step.arrow.end, end, arrives);
         const double cut_start = draw_arrow_end(step.arrow.start, start, -leaves);
@@ -1077,7 +1078,7 @@ private:
                                  message_align_, VAlign::Bottom);
     }
 
-    void report_message(std::size_t ordinal, const std::vector<Point>& path) {
+    void report_message(const Step& step, std::size_t ordinal, const std::vector<Point>& path) {
         if (options_.regions == nullptr) return;
         double min_x = path.front().x, max_x = min_x, min_y = path.front().y, max_y = min_y;
         for (const Point& point : path) {
@@ -1092,6 +1093,7 @@ private:
                                  (max_y - min_y) + 2 * kGrip}};
         region.path = path;
         region.object_kind = "sequence.message";
+        region.line = step.line;
         options_.regions->push_back(std::move(region));
     }
 

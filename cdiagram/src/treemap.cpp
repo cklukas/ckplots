@@ -274,6 +274,7 @@ cplot::Scene build_treemap(const Document& source, const RenderOptions& options)
             DrawnRegion region;
             region.key = "#" + std::to_string(hit.id - 1);
             region.bounds = hit.bbox;
+            region.line = parsed[hit.id - 1].line;
             options.regions->push_back(std::move(region));
         }
     }

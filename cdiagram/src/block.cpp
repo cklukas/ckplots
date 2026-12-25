@@ -382,13 +382,15 @@ private:
         if (const LinkDirective* link = find_link(model_.links, {id}))
             canvas_.add_link(rect, link->href, link->title, link->target);
     }
-    void add_region(std::string key, int role, const RectF& bounds, std::vector<Point> path = {}) {
+    void add_region(std::string key, std::size_t line, int role, const RectF& bounds,
+                    std::vector<Point> path = {}) {
         if (options_.regions == nullptr) return;
         DrawnRegion region;
         region.key = std::move(key);
         region.role = role;
         region.bounds = bounds;
         region.path = std::move(path);
+        region.line = line;
         options_.regions->push_back(std::move(region));
     }
 
@@ -449,7 +451,7 @@ private:
         frame.stroke_width = props.stroke_width.value_or(1.0);
         if (props.dash) frame.dash = *props.dash;
         canvas_.rounded_rect(rect, 4.0, frame);
-        add_region(self.id, 2 /* HitRole::Group */, rect);
+        add_region(self.id, self.line, 2 /* HitRole::Group */, rect);
         link_on(self.id, rect);
     }
 
@@ -476,7 +478,7 @@ private:
             text = {text.x + figure.text.x, text.y + figure.text.y};
         }
         labels_[idx(i)].draw(canvas_, text, props.text.value_or(props.fill ? text_on(*props.fill, sty_) : sty_.text));
-        add_region(self.id, 0 /* HitRole::Node */, drawn);
+        add_region(self.id, self.line, 0 /* HitRole::Node */, drawn);
         link_on(self.id, drawn);
     }
 
@@ -555,7 +557,7 @@ private:
                 x1 = std::max(x1, p.x);
                 y1 = std::max(y1, p.y);
             }
-            add_region("#" + std::to_string(k), 1 /* HitRole::Edge */, {x0, y0, x1 - x0, y1 - y0}, route);
+            add_region("#" + std::to_string(k), edge.line, 1 /* HitRole::Edge */, {x0, y0, x1 - x0, y1 - y0}, route);
         }
     }
 

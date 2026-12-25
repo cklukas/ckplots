@@ -207,7 +207,8 @@ cplot::Scene build_journey(const Document& source, const RenderOptions& options)
         // the task.
         const RectF column{x[i], card_y, width[i], card_h};
         if (options.regions != nullptr)
-            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, column});
+            options.regions->push_back({"#" + std::to_string(i), 0 /* HitRole::Node */, column,
+                                        {}, {}, {}, task.line});
         if (const LinkDirective* link = find_link(journey.links, {task.name, names[i].text()}))
             canvas.add_link(column, link->href, link->title, link->target);
     }

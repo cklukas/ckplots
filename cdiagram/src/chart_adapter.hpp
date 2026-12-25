@@ -32,15 +32,18 @@ namespace cdiagram::detail {
 /// second implementation of cplot's layout, so this reads what was actually
 /// drawn instead.
 ///
-/// Each matched mark is paired with an explicit source-object ordinal. The
-/// adapter must retain this identity when it sorts or omits data before drawing.
+/// Each matched mark is paired with the statement it comes from. The adapter
+/// must retain this identity when it sorts or omits data before drawing.
 enum class ChartMark { Sector, Rect, Circle };
 
-/// Source order for adapters that preserve every datum in its original order.
-std::vector<std::size_t> chart_source_order(std::size_t count);
+/// The statement behind one drawn mark.
+struct MarkSource {
+    std::size_t ordinal = 0; ///< among the diagram's data, in source order
+    std::size_t line = 0;    ///< DrawnRegion::line
+};
 
 void report_chart_regions(const RenderOptions& options, const cplot::Scene& scene,
-                          ChartMark mark, std::span<const std::size_t> source_order,
+                          ChartMark mark, std::span<const MarkSource> sources,
                           int role = 0);
 
 cplot::Scene render_chart(const RenderOptions& options,
